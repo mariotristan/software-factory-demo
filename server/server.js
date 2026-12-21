@@ -17,6 +17,9 @@ const sendJson = (res, status, body) => {
   res.end(JSON.stringify(body));
 };
 
+// Requiring a JSON content type forces browsers to preflight cross-site requests, which we never answer.
+const isJson = (req) => /^application\/json\b/i.test(req.headers['content-type'] ?? '');
+
 function readJson(req) {
   return new Promise((resolve, reject) => {
     let size = 0;
@@ -37,6 +40,7 @@ export function createServer({ llmFactory, srcDir, webDir }) {
   let active = null; // { resolveGate: ((approved:boolean)=>void) | null }
 
   async function handleRun(req, res) {
+    if (!isJson(req)) return sendJson(res, 415, { error: 'Content-Type must be application/json' });
     const llm = llmFactory();
     if (!llm) return sendJson(res, 503, { error: 'ANTHROPIC_API_KEY not set' });
     if (active) return sendJson(res, 409, { error: 'A run is already in progress' });
@@ -46,17 +50,24 @@ export function createServer({ llmFactory, srcDir, webDir }) {
     if (!requirement || requirement.length > MAX_REQUIREMENT) return sendJson(res, 400, { error: 'Requirement must be 1-2000 characters' });
     if (active) return sendJson(res, 409, { error: 'A run is already in progress' });
 
-    const run = { resolveGate: null, closed: false };
+    const run = { resolveGate: null, closed: false, controller: new AbortController() };
     active = run;
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
+    // Disconnect (including the presenter's Reset): reject any waiting gate, cancel the in-flight
+    // model call, and free the slot now so the next Run is not blocked by a run nobody is watching.
     res.on('close', () => {
       run.closed = true;
-      run.resolveGate?.(false);
+      const gate = run.resolveGate;
+      run.resolveGate = null;
+      gate?.(false);
+      run.controller.abort();
+      if (active === run) active = null;
     });
 
-    // After a disconnect, stop spending model calls: the next agent call aborts the run.
     const guardedLlm = {
-      complete: (system, user) => (run.closed ? Promise.reject(new Error('Run cancelled')) : llm.complete(system, user)),
+      complete: (system, user) => (run.closed
+        ? Promise.reject(new Error('Run cancelled'))
+        : llm.complete(system, user, { signal: run.controller.signal })),
     };
     try {
       await runPipeline({
@@ -67,12 +78,13 @@ export function createServer({ llmFactory, srcDir, webDir }) {
         waitForApproval: () => (run.closed ? Promise.resolve(false) : new Promise((resolve) => { run.resolveGate = resolve; })),
       });
     } finally {
-      active = null;
+      if (active === run) active = null;
       if (!res.writableEnded) res.end();
     }
   }
 
   async function handleApprove(req, res) {
+    if (!isJson(req)) return sendJson(res, 415, { error: 'Content-Type must be application/json' });
     let body;
     try { body = await readJson(req); } catch (err) { return sendJson(res, 400, { error: err.message }); }
     if (!active?.resolveGate) return sendJson(res, 409, { error: 'No approval is waiting' });

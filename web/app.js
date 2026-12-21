@@ -148,8 +148,8 @@ async function run() {
 }
 
 function reset() {
-  abort?.abort();
-  decide(true);
+  abort?.abort(); // in live mode this drops the connection, which makes the server reject any waiting gate
+  if (currentMode !== 'live') decide(true); // release a local replay that is held at the gate
   running = false;
   state = initialState();
   selected = null;

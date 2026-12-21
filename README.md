@@ -28,6 +28,8 @@ npm start
 
 If the key is missing, the Live option explains what to do and Recorded keeps working.
 
+**Good to know:** in Live mode the agents write code and tests, and the demo runs those tests on your machine with your user's permissions. The tests run in a throwaway folder with a minimal environment (the API key is not passed to them), but they are not isolated in a container. Use it for your own requests on a laptop you trust, not with untrusted input.
+
 ## Record a new run
 
 ```bash

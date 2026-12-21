@@ -22,3 +22,11 @@ test('complete throws with status on non-2xx', async () => {
   const fetchFn = async () => ({ ok: false, status: 401, text: async () => 'nope' });
   await assert.rejects(createLlm('k', fetchFn).complete('s', 'u'), /401/);
 });
+
+test('complete passes an abort signal to fetch', async () => {
+  let seen;
+  const fetchFn = async (url, init) => { seen = init.signal; return { ok: true, status: 200, json: async () => ({ content: [] }) }; };
+  const ac = new AbortController();
+  await createLlm('k', fetchFn).complete('s', 'u', { signal: ac.signal });
+  assert.equal(seen, ac.signal);
+});

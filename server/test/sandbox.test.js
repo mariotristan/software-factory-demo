@@ -67,3 +67,20 @@ test('cleanup removes dir', async () => {
   await sb.cleanup();
   assert.equal(existsSync(sb.dir), false);
 });
+
+test('model-written tests run without the API key in their environment', () =>
+  withSandbox(async (sb) => {
+    const prev = process.env.ANTHROPIC_API_KEY;
+    process.env.ANTHROPIC_API_KEY = 'secret-for-test';
+    try {
+      await sb.applyFiles([{
+        path: 'test/env.test.js',
+        content: "import { test } from 'node:test'; import assert from 'node:assert'; test('no key', () => assert.equal(process.env.ANTHROPIC_API_KEY, undefined));",
+      }]);
+      const r = await sb.runTests();
+      assert.equal(r.failed, 0);
+      assert.equal(r.passed, 5);
+    } finally {
+      if (prev === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = prev;
+    }
+  }));

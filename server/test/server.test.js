@@ -82,7 +82,7 @@ test('run returns 503 without key', async () => {
 test('run rejects an empty requirement with 400', async () => {
   const s = await start(happyLlm);
   try {
-    const res = await fetch(`${s.base}/api/run`, { method: 'POST', body: JSON.stringify({ requirement: '  ' }) });
+    const res = await fetch(`${s.base}/api/run`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ requirement: '  ' }) });
     assert.equal(res.status, 400);
   } finally { await s.close(); }
 });
@@ -166,5 +166,44 @@ test('static file traversal is refused', async () => {
       http.get({ host: '127.0.0.1', port, path: '/../package.json' }, (r) => { r.resume(); resolve(r.statusCode); });
     });
     assert.ok([403, 404].includes(status), `got ${status}`);
+  } finally { await s.close(); }
+});
+
+test('POST without a JSON content type is refused with 415 (blocks cross-site form posts)', async () => {
+  const s = await start(happyLlm);
+  try {
+    for (const url of ['/api/run', '/api/approve']) {
+      const res = await fetch(`${s.base}${url}`, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: '{"requirement":"x","approved":true}' });
+      assert.equal(res.status, 415, url);
+    }
+  } finally { await s.close(); }
+});
+
+test('a disconnected run releases the slot without waiting for in-flight model calls', async () => {
+  let calls = 0;
+  // First run's model call hangs until aborted; later runs are fast.
+  const factory = () => {
+    calls++;
+    if (calls > 1) return happyLlm();
+    return { complete: (_s, _u, { signal } = {}) => new Promise((_, reject) => signal?.addEventListener('abort', () => reject(new Error('aborted')))) };
+  };
+  const s = await start(factory);
+  try {
+    const ac = new AbortController();
+    const first = fetch(`${s.base}/api/run`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ requirement: 'Add a discount code endpoint' }), signal: ac.signal,
+    }).catch(() => {});
+    await new Promise((r) => setTimeout(r, 200)); // let the run start and hit the hanging call
+    ac.abort();
+    await first;
+    let status;
+    for (let i = 0; i < 20; i++) { // 1s budget; before the fix this stays 409 forever
+      const next = await openRun(s.base);
+      status = next.res.status;
+      if (status === 200) { await next.until(isGateWaiting); await approve(s.base, true); await next.until(isEnd); break; }
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    assert.equal(status, 200);
   } finally { await s.close(); }
 });

@@ -38,8 +38,9 @@ export async function createSandbox(srcDir) {
     },
     runTests() {
       return new Promise((resolve) => {
-        // A parent `node --test` leaks NODE_TEST_CONTEXT, which switches the child to a machine-readable reporter.
-        const { NODE_TEST_CONTEXT, ...env } = process.env;
+        // Minimal environment: model-written tests must never see the API key, and a parent
+        // `node --test` leaks NODE_TEST_CONTEXT, which switches the child to a machine-readable reporter.
+        const env = { PATH: process.env.PATH, HOME: process.env.HOME };
         execFile(process.execPath, ['--test', 'test/*.test.js'], { cwd: dir, env, timeout: 30_000 }, (err, stdout, stderr) => {
           const output = `${stdout}${stderr}`;
           const counts = parseCounts(output);

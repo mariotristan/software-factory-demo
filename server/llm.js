@@ -2,9 +2,10 @@ export const MODEL = 'claude-sonnet-5-5';
 
 export function createLlm(apiKey, fetchFn = fetch) {
   return {
-    async complete(system, user) {
+    async complete(system, user, { signal } = {}) {
       const res = await fetchFn('https://api.anthropic.com/v1/messages', {
         method: 'POST',
+        signal,
         headers: {
           'content-type': 'application/json',
           'x-api-key': apiKey,
