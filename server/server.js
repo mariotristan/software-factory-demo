@@ -58,6 +58,8 @@ function announceConflicts(run) {
   for (const c of findConflicts(lanes)) {
     const shipped = c.runs.filter((r) => run.shipped.has(r));
     if (shipped.length === 2) continue; // both already out: nothing left to decide
+    // An item that started after the other one shipped was built on top of it, so they cannot clash.
+    if (shipped.length === 1 && run.lanes.get(c.runs.find((r) => r !== shipped[0]))?.builtOn?.has(shipped[0])) continue;
     if (run.conflicts.some((k) => k.runs[0] === c.runs[0] && k.runs[1] === c.runs[1] && !k.resolved)) continue;
     const extra = shipped.length ? { shipped: shipped[0] } : {};
     run.conflicts.push({ ...c, resolved: false, ...extra });
@@ -122,10 +124,15 @@ export function createServer({ llmFactory, srcDir, webDir, policy: policyIn }) {
           if (run.closed || lane.stopped) { release(); return; } // stopped while waiting for a slot: already reported
         }
         lane.started = true;
+        // Everything already approved is this item's starting point (later approvals win on the same file).
+        const baseline = {};
+        for (const entry of run.shipped.values()) Object.assign(baseline, entry.changes);
+        lane.builtOn = new Set(run.shipped.keys());
         const laneSignal = AbortSignal.any([run.controller.signal, lane.controller.signal]);
         const laneLlm = { complete: (system, user, opts) => guardedLlm.complete(system, user, { ...opts, signal: laneSignal }) };
         try { await runPipeline({
         policy,
+        baseline,
         llm: laneLlm,
         requirement,
         srcDir,

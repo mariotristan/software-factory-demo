@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, mkdtempSync } from 'node:fs';
+import { readdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { runPipeline } from '../pipeline.js';
@@ -290,4 +290,21 @@ test('the gate is told whether the review was clean, so an auto policy can decid
   const code = coderReply([{ path: 'test/d.test.js', content: passingTest() }]);
   assert.equal((await runWith(base, ['1. plan', code, reviewReply([])])).gateArgs[0].clean, true);
   assert.equal((await runWith(base, ['1. plan', code, reviewReply([{ severity: 'low', note: 'meh' }])])).gateArgs[0].clean, false);
+});
+
+// ---------- starting from a shipped baseline ----------
+
+test('a baseline of shipped files is in the sandbox, in the plan, and counts as the starting point for diffs', async () => {
+  const shippedOrders = `// SHIPPED VERSION\n${readFileSync(path.join(SRC, 'src/orders.js'), 'utf8')}`;
+  const baseline = { 'src/marker.js': 'export const m = 1;', 'src/orders.js': shippedOrders };
+  const usesMarker = "import { test } from 'node:test'; import assert from 'node:assert'; import { m } from '../src/marker.js'; test('marker', () => assert.equal(m, 1));";
+  const editOrders = { path: 'src/orders.js', content: `${shippedOrders}export const added = 1;\n` };
+  const events = [];
+  const llm = fakeLlm('1. plan', coderReply([editOrders, { path: 'test/m.test.js', content: usesMarker }]), reviewReply([]));
+  await runPipeline({ llm, requirement: 'Use the marker', srcDir: SRC, baseline, emit: (e) => events.push(e), waitForApproval: async () => true });
+  assert.match(llm.calls[0].user, /SHIPPED VERSION/, 'the planner reads the shipped code');
+  assert.equal(end(events).outcome, 'deployed', 'the shipped file was present for the tests');
+  const diff = events.find((e) => e.type === 'output' && e.kind === 'diff').content;
+  assert.match(diff, /^\+export const added = 1;/m);
+  assert.doesNotMatch(diff, /SHIPPED VERSION/, 'unchanged shipped lines are not shown as this item\'s change');
 });

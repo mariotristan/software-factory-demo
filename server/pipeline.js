@@ -23,7 +23,7 @@ export function diffFile(file, oldText) {
   ].join('\n');
 }
 
-export async function runPipeline({ llm: model, requirement, srcDir, emit, waitForApproval, onPlan, hold, isStopped, policy = DEFAULT_POLICY, now = Date.now, signal }) {
+export async function runPipeline({ llm: model, requirement, srcDir, emit, waitForApproval, onPlan, hold, isStopped, policy = DEFAULT_POLICY, baseline = {}, now = Date.now, signal }) {
   const t0 = now();
   const send = (e) => emit({ at: now() - t0, ...e });
   const stage = (id, status) => send({ type: 'stage', stage: id, status });
@@ -41,7 +41,8 @@ export async function runPipeline({ llm: model, requirement, srcDir, emit, waitF
     stage('requirement', 'done');
 
     await begin('planner');
-    const sourceText = await readFile(path.join(srcDir, 'src/orders.js'), 'utf8');
+    // `baseline` is what earlier items already shipped: this item starts from it, not from the original source.
+    const sourceText = baseline['src/orders.js'] ?? await readFile(path.join(srcDir, 'src/orders.js'), 'utf8');
     const planText = await plan(llm, requirement, sourceText);
     send({ type: 'output', stage: 'planner', kind: 'plan', content: planText });
     stage('planner', 'done');
@@ -50,7 +51,10 @@ export async function runPipeline({ llm: model, requirement, srcDir, emit, waitF
     await begin('coder');
     const first = await code(llm, planText, sourceText);
     sandbox = await createSandbox(srcDir);
-    const originals = new Map(); // path -> original text from the sample app (null if new)
+    const originals = new Map(Object.entries(baseline)); // path -> text this item started from (null if new)
+    const shippedFiles = Object.entries(baseline).map(([p, content]) => ({ path: p, content }));
+    for (const f of shippedFiles) assertSafePath(f.path);
+    if (shippedFiles.length) await sandbox.applyFiles(shippedFiles);
     const written = new Map(); // path -> latest content written by the agent
     const apply = async (files) => {
       for (const f of files) assertSafePath(f.path); // validate before reading anything from disk

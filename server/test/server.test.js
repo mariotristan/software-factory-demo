@@ -850,3 +850,31 @@ test('an item stopped while it waits for a free slot ends as stopped without run
     assert.equal(b.events.filter((e) => e.run === 1 && e.type === 'stage').length, 0);
   } finally { await s.close(); }
 });
+
+// ---------- later items start from what already shipped ----------
+
+test('an item that starts after another shipped builds on it, and does not clash with it', async () => {
+  const llm = () => ({
+    complete: async (system, user) => {
+      if (system.includes('planning agent')) return `plan:${/Requirement:\n(.*?)\n/.exec(user)[1]}\n1. go`;
+      if (system.includes('comparing agent')) return JSON.stringify({ overlap: false });
+      if (system.includes('security review')) return JSON.stringify({ findings: [] });
+      const first = /Plan:\nplan:Alpha/.test(user);
+      return JSON.stringify({ files: first
+        ? [{ path: 'src/shipping.js', content: 'export const rate = 5;\n' }, { path: 'test/a.test.js', content: "import { test } from 'node:test'; test('a', () => {});" }]
+        : [{ path: 'src/shipping.js', content: 'export const rate = 5;\nexport const free = 50;\n' },
+          { path: 'test/b.test.js', content: "import { test } from 'node:test'; import assert from 'node:assert'; import { rate } from '../src/shipping.js'; test('b', () => assert.equal(rate, 5));" }] });
+    },
+  });
+  const s = await start(llm, { maxParallel: 1 });
+  try {
+    const b = await openBatch(s.base, ['Alpha one', 'Beta two']);
+    await b.untilState((ev) => gateWaiting(ev, 0));
+    await approveRun(s.base, true, 0);
+    await b.untilState((ev) => outcomeOf(ev, 0) && gateWaiting(ev, 1));
+    assert.equal(conflictsIn(b.events, 'found').length, 0, 'it started from the shipped code, so there is nothing to clash with');
+    assert.equal(outcomeOf(b.events, 1), undefined, 'its tests passed using the shipped file and it waits for a person');
+    const diff = b.events.find((e) => e.run === 1 && e.type === 'output' && e.kind === 'diff').content;
+    assert.match(diff, /^\+export const free = 50;/m);
+  } finally { await s.close(); }
+});
