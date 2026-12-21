@@ -1,6 +1,9 @@
-# Demo script (about 4 minutes)
+# Demo script (about 4.5 minutes)
 
 **Before you start:** open the page in Recorded mode, speed 1x. If you want the live version, start the server first and pick Live.
+
+## 0. Meet the team (20 seconds)
+The page opens on "Meet the team". Click two characters, for example the Coder and the Security agent, and read their one-liners. "Six agents, each with one job. You'll see all of them in action in a minute."
 
 ## 1. Set the scene (30 seconds)
 "Here are three requests your team might send in the same afternoon: a discount code, order cancellation, and rejecting empty orders. Normally each one is a ticket, a few days of back and forth, and a deploy window. Let's watch what happens when teams of agents pick them all up at once."

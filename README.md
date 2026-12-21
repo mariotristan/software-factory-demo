@@ -9,6 +9,10 @@ It runs in two modes from the same screen:
 
 The page is animated for learning: a request token travels between stages, agent output types out, test results tick in as squares, and each stage has a plain-language caption (what is happening and why it matters). The sample recording includes a failing test that the coding agent reads and fixes. In Live mode the same loop runs for real: if the tests fail, the coder gets the failure output and tries again, up to two times, before the run stops. Use the **Animations** switch to turn the motion off. It starts off automatically if your system asks for reduced motion.
 
+## Meet the team
+
+Each stage has its own character: Request, Planner, Coder, Tester, Security and Deployer. Before you run anything, the page shows all six with a one-line role each. Click one to hear what it does, in its own words. During a run the characters show what is happening: idle ones are muted, working ones bob, finished ones get a check mark, and a failed one shakes with a red ring. The detail panel shows the selected agent large, with its explanation as a speech bubble. The characters come from one sprite sheet, `web/assets/ai-agent-sprites.webp`, cropped with CSS. They respect the **Animations** switch too.
+
 ## Parallel lanes
 
 A factory works on many things at once, so the page shows one lane per work item, all moving together. Each lane has its own agents, tests, self-fix loop and approval. A shared **Waiting for you** queue collects the approvals, and a summary strip shows how many items shipped, how many stopped, and how long the batch took in parallel compared with one after another.
