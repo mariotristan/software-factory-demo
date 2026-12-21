@@ -407,3 +407,15 @@ test('batch disconnect rejects all gates and frees the slot', async () => {
     assert.equal(status, 200);
   } finally { await s.close(); }
 });
+
+test('JSON bodies that are not objects are refused with 400, never 500', async () => {
+  const s = await start(laneLlm);
+  try {
+    for (const url of ['/api/run', '/api/batch', '/api/approve']) {
+      for (const body of ['null', '[]', '"text"', '42']) {
+        const res = await fetch(`${s.base}${url}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body });
+        assert.equal(res.status, 400, `${url} ${body}`);
+      }
+    }
+  } finally { await s.close(); }
+});

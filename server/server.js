@@ -31,7 +31,10 @@ function readJson(req) {
       chunks.push(c);
     });
     req.on('end', () => {
-      try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')); } catch { reject(new Error('Invalid JSON')); }
+      let data;
+      try { data = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); } catch { reject(new Error('Invalid JSON')); return; }
+      if (data === null || typeof data !== 'object' || Array.isArray(data)) reject(new Error('Body must be a JSON object'));
+      else resolve(data);
     });
     req.on('error', reject);
   });

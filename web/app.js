@@ -18,6 +18,8 @@ let batch = initialBatch([]);
 let lanes = []; // DOM handles, one per lane: { el, items, token, fill, status, title }
 let running = false;
 let mode = 'recorded';
+let runMode = 'recorded'; // the mode the current run started in; approvals follow this, not the radio
+let liveAvailable = false;
 let liveTagged = false; // live batches tag events with `run`; a single live run does not
 let follow = 0; // lane whose stage changes the detail panel follows
 let selected = null; // { lane, stage }
@@ -118,6 +120,7 @@ function renderLanes() {
       const isSel = selected && selected.lane === i && selected.stage === id;
       lane.items[id].className = [st, isSel ? 'selected' : ''].join(' ').trim();
       lane.items[id].querySelector('.st').textContent = STATUS_TEXT[st];
+      lane.items[id].querySelector('button').setAttribute('aria-pressed', String(Boolean(isSel)));
     }
     lane.fill.style.width = `${progressFraction(STAGE_IDS.map((id) => l.state.stages[id].status)) * 100}%`;
     lane.status.textContent = laneLabel(l.state);
@@ -194,7 +197,7 @@ function renderPanel() {
 function renderQueue() {
   const waiting = batch.lanes.map((l, i) => ({ l, i })).filter(({ l }) => l.state.gate === 'waiting' && !l.state.outcome);
   const html = waiting.map(({ l, i }) => `<li data-lane="${i}"><span class="who">${esc(l.title)}</span>
-      <button class="primary" data-act="approve">Approve deploy</button><button data-act="reject">Reject</button></li>`).join('');
+      <button class="primary" data-act="approve" aria-label="Approve deploy: ${esc(l.title)}">Approve deploy</button><button data-act="reject" aria-label="Reject: ${esc(l.title)}">Reject</button></li>`).join('');
   $('queue').hidden = waiting.length === 0;
   if (html !== lastQueueHtml) { $('queue-list').innerHTML = html; lastQueueHtml = html; }
 }
@@ -209,7 +212,7 @@ function renderSummary() {
   $('m-time').textContent = ended.length ? `${t.parallelSeconds}s` : '—';
   $('m-time-note').textContent = ended.length > 1
     ? `in parallel, instead of ${t.sequentialSeconds}s one after another`
-    : 'time from requests to staging';
+    : 'time until the item finished';
   const fixes = batch.lanes.reduce((n, l) => n + (l.state.metrics?.fixes ?? 0), 0);
   $('m-fixes').textContent = ended.length ? String(fixes) : '—';
 }
@@ -220,6 +223,8 @@ function render() {
   renderQueue();
   renderSummary();
   $('run').disabled = running;
+  document.querySelector('input[name=mode][value=recorded]').disabled = running;
+  $('live-radio').disabled = running || !liveAvailable; // the mode cannot change under a run
   const err = batch.lanes.find((l) => l.state.error);
   if (err) showMessage(`Something went wrong${batch.lanes.length > 1 ? ` in "${err.title}"` : ''}: ${err.state.error}`);
   if (animating && !raf) raf = requestAnimationFrame(() => { raf = 0; render(); });
@@ -246,7 +251,7 @@ function onRecordedEvent(e) {
 }
 
 function decide(lane, approved) {
-  if (mode === 'live') {
+  if (runMode === 'live') {
     const body = liveTagged ? { approved, run: lane } : { approved };
     fetch('/api/approve', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
       .catch((err) => showMessage(`Could not reach the server: ${err.message}`));
@@ -293,6 +298,7 @@ async function runLive(signal) {
     showMessage('Live mode needs ANTHROPIC_API_KEY on the server. Switch to Recorded.');
     return;
   }
+  if (signal.aborted) return; // Reset happened while we waited for the status check
   liveTagged = reqs.length > 1;
   buildLanes(reqs.map((r) => shorten(r)));
   render();
@@ -313,12 +319,14 @@ async function runRecorded(signal) {
   const speed = speedFactor();
   if (SINGLE_RECORDING) {
     const events = await loadRecording(SINGLE_RECORDING);
+    if (signal.aborted) return;
     buildLanes(['Work item']);
     render();
     await replay(events, (e) => onRecordedEvent({ ...e, run: 0 }), { speed, signal });
     return;
   }
   const loaded = await loadBatch(MANIFEST_URL);
+  if (signal.aborted) return; // Reset happened while the recordings loaded: do not wipe the next run
   buildLanes(loaded.map((l) => l.title));
   render();
   await replayAll(loaded.map((l) => l.events), onRecordedEvent, { speed, signal });
@@ -341,7 +349,7 @@ async function run() {
   running = true;
   showMessage('');
   clearTransient();
-  mode = document.querySelector('input[name=mode]:checked').value;
+  mode = runMode = document.querySelector('input[name=mode]:checked').value;
   abort = new AbortController();
   const signal = abort.signal;
   render();
@@ -430,7 +438,8 @@ $('live-label').classList.add('disabled');
 $('live-label').title = 'Live mode runs locally';
 fetch('/api/status').then((r) => (r.ok ? r.json() : null)).then((s) => {
   if (!s) return;
-  $('live-radio').disabled = false;
+  liveAvailable = true;
+  $('live-radio').disabled = running;
   $('live-label').classList.remove('disabled');
   $('live-label').title = s.live ? 'Real agents, real tests' : 'Needs ANTHROPIC_API_KEY on the server';
 }).catch(() => {});
