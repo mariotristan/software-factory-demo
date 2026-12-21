@@ -1,0 +1,24 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createLlm, MODEL } from '../llm.js';
+
+test('complete posts to messages API and joins text blocks', async () => {
+  let seen;
+  const fetchFn = async (url, init) => {
+    seen = { url, init, body: JSON.parse(init.body) };
+    return { ok: true, status: 200, json: async () => ({ content: [{ type: 'text', text: 'a' }, { type: 'text', text: 'b' }] }) };
+  };
+  const llm = createLlm('k', fetchFn);
+  assert.equal(await llm.complete('sys', 'hi'), 'ab');
+  assert.equal(seen.url, 'https://api.anthropic.com/v1/messages');
+  assert.equal(seen.init.headers['x-api-key'], 'k');
+  assert.equal(seen.init.headers['anthropic-version'], '2023-06-01');
+  assert.equal(seen.body.model, MODEL);
+  assert.equal(seen.body.system, 'sys');
+  assert.deepEqual(seen.body.messages, [{ role: 'user', content: 'hi' }]);
+});
+
+test('complete throws with status on non-2xx', async () => {
+  const fetchFn = async () => ({ ok: false, status: 401, text: async () => 'nope' });
+  await assert.rejects(createLlm('k', fetchFn).complete('s', 'u'), /401/);
+});
