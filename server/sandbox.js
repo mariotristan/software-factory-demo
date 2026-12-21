@@ -5,7 +5,7 @@ import path from 'node:path';
 const DEFAULT_TMP_ROOT = new URL('../.tmp/', import.meta.url).pathname;
 const ALLOWED_PREFIXES = ['src/', 'test/'];
 
-function assertSafe(p) {
+export function assertSafePath(p) {
   const bad = () => new Error(`Unsafe path: ${JSON.stringify(p)}`);
   if (typeof p !== 'string' || p === '' || p.includes('\\') || p.includes('\0')) throw bad();
   if (path.posix.isAbsolute(p) || p.split('/').includes('..')) throw bad();
@@ -29,7 +29,7 @@ export async function createSandbox(srcDir) {
   return {
     dir,
     async applyFiles(files) {
-      const targets = files.map((f) => ({ rel: assertSafe(f.path), content: f.content }));
+      const targets = files.map((f) => ({ rel: assertSafePath(f.path), content: f.content }));
       for (const { rel, content } of targets) {
         const abs = path.join(dir, rel);
         await mkdir(path.dirname(abs), { recursive: true });

@@ -42,3 +42,10 @@ test('STAGE_NAMES covers every stage id', () => {
   for (const id of STAGE_IDS) assert.ok(STAGE_NAMES[id], id);
   assert.equal(STAGE_NAMES.requirement, 'Request');
 });
+
+import { statSync } from 'node:fs';
+
+test('the sprite sheet is small enough for a fast first load', () => {
+  const size = statSync(new URL('../assets/ai-agent-sprites.webp', import.meta.url)).size;
+  assert.ok(size < 60_000, `sprite sheet is ${size} bytes`);
+});

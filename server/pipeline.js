@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { createSandbox } from './sandbox.js';
+import { createSandbox, assertSafePath } from './sandbox.js';
 import { plan, code, fix, fixSecurity, review } from './agents.js';
 
 export const MAX_FIXES = 2;
@@ -48,6 +48,7 @@ export async function runPipeline({ llm, requirement, srcDir, emit, waitForAppro
     const originals = new Map(); // path -> original text from the sample app (null if new)
     const written = new Map(); // path -> latest content written by the agent
     const apply = async (files) => {
+      for (const f of files) assertSafePath(f.path); // validate before reading anything from disk
       for (const f of files) {
         if (!originals.has(f.path)) originals.set(f.path, await readFile(path.join(srcDir, f.path), 'utf8').catch(() => null));
       }

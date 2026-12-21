@@ -1,5 +1,6 @@
 import { loadRecording, replay, loadScenario, replayAll } from './player.js';
 import { STAGE_IDS, initialBatch, reduceBatch, batchSummary, splitRequirements, blockedLanes, corrections, unfinishedLanes } from './state.js';
+import { toTeam } from './panel.js';
 import { cueFor, notificationFor, titleFor, createSound, canNotify, showNotification } from './alerts.js';
 import { typedSlice, parseTestSummary, progressFraction } from './motion.js';
 import { captionFor, STAGE_INFO } from './captions.js';
@@ -184,6 +185,7 @@ function teamHtml() {
 }
 
 function renderIntro() {
+  $('to-team').hidden = true;
   const info = intro ? STAGE_INFO[intro] : null;
   $('caption').hidden = !info;
   if (info && (captionShown !== info || captionHead !== 'intro')) {
@@ -202,6 +204,7 @@ function renderIntro() {
 function renderPanel() {
   const l = selected && batch.lanes[selected.lane];
   if (!l) return renderIntro();
+  $('to-team').hidden = false;
   const info = captionFor(l.state.stages, selected.stage);
   $('caption').hidden = !info;
   if (info && (captionShown !== info || captionHead !== 'live')) {
@@ -522,6 +525,13 @@ $('queue-list').addEventListener('click', (ev) => {
     return;
   }
   decide(Number(btn.closest('li').dataset.lane), btn.dataset.act === 'approve');
+});
+$('to-team').addEventListener('click', () => {
+  ({ selected, intro, pinned } = toTeam());
+  lastPanelHtml = '';
+  captionShown = null;
+  render();
+  $('panel-title').focus?.();
 });
 $('lanes').addEventListener('click', (ev) => {
   const b = ev.target.closest('button[data-stage]');

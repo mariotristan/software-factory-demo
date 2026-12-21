@@ -134,3 +134,13 @@ test('an already-aborted signal never starts the tests', () =>
     assert.equal(r.passed, 0);
     assert.ok(r.failed >= 1);
   }));
+
+import { assertSafePath } from '../sandbox.js';
+
+test('assertSafePath is exported so callers can validate before touching the disk', () => {
+  assert.equal(assertSafePath('src/a.js'), 'src/a.js');
+  assert.equal(assertSafePath('test/x/y.test.js'), 'test/x/y.test.js');
+  for (const bad of ['../etc/x', 'src/../../x', '/etc/passwd', 'package.json', 'src/', 'src\\a.js', '', null]) {
+    assert.throws(() => assertSafePath(bad), /^Error: Unsafe path/, String(bad));
+  }
+});

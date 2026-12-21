@@ -11,7 +11,7 @@ The page is animated for learning: a request token travels between stages, agent
 
 ## Meet the team
 
-Each stage has its own character: Request, Planner, Coder, Tester, Security and Deployer. Before you run anything, the page shows all six with a one-line role each. Click one to hear what it does, in its own words. During a run the characters show what is happening: idle ones are muted, working ones bob, finished ones get a check mark, and a failed one shakes with a red ring. The detail panel shows the selected agent large, with its explanation as a speech bubble. The characters come from one sprite sheet, `web/assets/ai-agent-sprites.webp`, cropped with CSS. They respect the **Animations** switch too.
+Each stage has its own character: Request, Planner, Coder, Tester, Security and Deployer. Before you run anything, the page shows all six with a one-line role each. Click one to hear what it does, in its own words. During a run the characters show what is happening: idle ones are muted, working ones bob, finished ones get a check mark, and a failed one shakes with a red ring. The detail panel shows the selected agent large, with its explanation as a speech bubble. The characters come from one sprite sheet, `web/assets/ai-agent-sprites.webp`, cropped with CSS (about 47 KB, sized for avatars up to about 100px at 2x density). While you look at a stage, a **Meet the team** button in the panel takes you back to the six characters. They respect the **Animations** switch too.
 
 ## Sounds and notifications
 

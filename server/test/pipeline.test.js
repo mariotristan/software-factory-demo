@@ -211,3 +211,12 @@ test('tests broken by a security fix get the normal test fix loop', async () => 
   assert.equal(m.fixes, 1);
   assert.equal(m.securityFixes, 1);
 });
+
+test('an unsafe coder path stops the run before any file is read or diffed', async () => {
+  const { events } = await run({
+    replies: ['plan', coderReply([{ path: 'test/ok.test.js', content: passingTest() }, { path: '../../../etc/hosts', content: 'x' }])],
+  });
+  assert.equal(end(events).outcome, 'failed');
+  assert.match(events.find((e) => e.type === 'error').message, /Unsafe path/);
+  assert.equal(events.some((e) => e.type === 'output' && e.kind === 'diff'), false);
+});
