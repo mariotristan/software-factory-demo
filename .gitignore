@@ -2,3 +2,5 @@ node_modules
 .env*
 .tmp/
 .superpowers/
+test-results/
+playwright-report/

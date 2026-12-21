@@ -66,6 +66,10 @@ This runs the real pipeline on the canned request and saves it to `web/recording
 
 ## Tests
 
+**Browser tests.** `npm run test:e2e` drives the page in a real browser at desktop (1100px) and mobile (420px) widths, using only the recorded scenarios, so no API key is needed. First run `npx playwright install chromium`, or point at a browser you already have with `PW_CHANNEL=chrome npm run test:e2e` (or `msedge`). They cover first load, running and approving, the security self-fix lane, the conflict scenario, Reset, Animations off, a blocked sprite image, and the switches. In CI they run as a separate `e2e` job that uploads the report and screenshots, and they do not block the deploy yet. Playwright is a dev-only dependency; the app itself still has none.
+
+**Unit and server tests.**
+
 ```bash
 npm test          # player, UI state, sandbox, pipeline, server, recordings
 npm run sample:test   # the sample orders app the agents work on

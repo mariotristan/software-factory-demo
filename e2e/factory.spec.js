@@ -1,0 +1,109 @@
+import { test, expect } from '@playwright/test';
+
+async function open(page) {
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  await page.goto('/');
+  await page.selectOption('#speed', '4');
+  return errors;
+}
+
+const approveAll = async (page) => {
+  for (const b of await page.locator('#queue-list button[data-act=approve]:not([disabled])').all()) await b.click();
+};
+
+test('first load shows the explainer, the logo and the six agents, with no errors or sideways scrolling', async ({ page }, testInfo) => {
+  const errors = await open(page);
+  await expect(page.getByRole('heading', { name: 'What is a software factory?' })).toBeVisible();
+  await expect(page.locator('h1 img.logo')).toBeVisible();
+  await expect(page.locator('.team-card')).toHaveCount(6);
+  await expect(page.locator('link[rel=icon]')).toHaveAttribute('href', /software-factory-logo\.svg/);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+  expect(errors).toEqual([]);
+  await testInfo.attach('first-load', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
+});
+
+test('clicking an agent explains it and the button returns to the team', async ({ page }) => {
+  await open(page);
+  await page.locator('.team-card[data-stage=coder]').click();
+  await expect(page.locator('#caption')).toContainText('What I do.');
+  await page.getByRole('button', { name: /Back to the team/ }).click();
+  await expect(page.locator('.team-card')).toHaveCount(6);
+});
+
+test('three requests run in parallel, wait for approval, and ship after you approve', async ({ page }) => {
+  const errors = await open(page);
+  await page.click('#run');
+  await expect(page.locator('#queue')).toBeVisible();
+  await expect(page).toHaveTitle(/Waiting for you/);
+  await expect(page.locator('#queue-list button[data-act=approve]').first()).toBeEnabled();
+  await expect.poll(async () => { await approveAll(page); return page.locator('#m-shipped').textContent(); }).toBe('3/4');
+  await expect(page.locator('#m-stopped')).toHaveText('1');
+  await expect(page.locator('#m-fixes')).toHaveText('2'); // one test fix + one security fix
+  expect(errors).toEqual([]);
+});
+
+test('a security finding is sent back and the Security stage recovers', async ({ page }) => {
+  await open(page);
+  await page.click('#run');
+  const security = page.locator('.lane').nth(3).locator('button[data-stage=security]');
+  await expect(security).toContainText('failed');
+  await expect(security).toContainText('done');
+});
+
+test('conflicting requests block approval until you keep one side', async ({ page }) => {
+  await open(page);
+  await page.selectOption('#scenario', 'conflict');
+  await page.click('#run');
+  const card = page.locator('li.conflict');
+  await expect(card).toBeVisible();
+  await expect(page.getByRole('button', { name: /Approve deploy: Free shipping/ })).toBeDisabled();
+  await expect(page.getByRole('button', { name: /Approve deploy: Flat \$10/ })).toBeDisabled();
+  await page.getByRole('button', { name: 'Keep: Flat $10 shipping' }).click();
+  await expect(card).toHaveCount(0);
+  await expect(page.locator('.lane').first()).toContainText('stopped by you');
+  await expect.poll(async () => { await approveAll(page); return page.locator('#m-shipped').textContent(); }).toBe('2/3');
+});
+
+test('Reset in the middle of a run returns to idle lanes, and a new run works', async ({ page }) => {
+  await open(page);
+  await page.click('#run');
+  await expect(page.locator('.lane button[data-stage=coder]').first()).toBeVisible();
+  await page.click('#reset');
+  await expect(page.locator('#run')).toBeEnabled();
+  await expect(page.locator('#queue')).toBeHidden();
+  await expect(page.locator('.team-card')).toHaveCount(6);
+  await page.click('#run');
+  await expect(page.locator('#queue')).toBeVisible();
+});
+
+test('with Animations off, nothing animates', async ({ page }) => {
+  await open(page);
+  await page.uncheck('#motion');
+  await expect(page.locator('body')).toHaveClass(/no-motion/);
+  await page.click('#run');
+  await expect(page.locator('.lane button[data-stage=coder]').first()).toBeVisible();
+  const names = await page.$$eval('.lane .avatar', (els) => els.map((e) => getComputedStyle(e).animationName));
+  expect(names.length).toBeGreaterThan(0);
+  expect(names.every((n) => n === 'none')).toBe(true);
+});
+
+test('the page stays usable if the sprite image cannot load', async ({ page }) => {
+  await page.route('**/*.webp', (r) => r.abort());
+  await open(page);
+  await expect(page.locator('.team-card')).toHaveCount(6);
+  await expect(page.locator('.team-card .tn').first()).toBeVisible();
+  await page.click('#run');
+  await expect(page.locator('.lane button[data-stage=coder]').first()).toContainText('Coder');
+});
+
+test('the Sounds and Notifications switches respond', async ({ page }) => {
+  await open(page);
+  await expect(page.locator('#sound')).toBeChecked();
+  await page.uncheck('#sound');
+  await page.reload();
+  await expect(page.locator('#sound')).not.toBeChecked();
+  await expect(page.locator('#notify')).not.toBeChecked();
+});
