@@ -7,7 +7,7 @@ export const MAX_FIXES = 2;
 export const MAX_SECURITY_FIXES = 1; // medium findings go back to the coder this many times; high ones stop the run
 
 // Line-set diff: enough to show a client what changed without a full diff algorithm.
-function diffFile(file, oldText) {
+export function diffFile(file, oldText) {
   const header = [`+++ ${file.path}`];
   const next = file.content.split('\n');
   if (oldText == null) return [...header, ...next.map((l) => `+${l}`)].join('\n');
@@ -114,7 +114,13 @@ export async function runPipeline({ llm, requirement, srcDir, emit, waitForAppro
 
     current = 'deployer';
     send({ type: 'gate', stage: 'deployer', status: 'waiting' });
-    const approved = await waitForApproval({ changes: Object.fromEntries(written), originals: Object.fromEntries(originals) });
+    const decision = await waitForApproval({ changes: Object.fromEntries(written), originals: Object.fromEntries(originals) });
+    if (decision === 'merged') { // another lane's change absorbed this one: nothing of its own to deploy
+      send({ type: 'gate', stage: 'deployer', status: 'merged' });
+      send({ type: 'end', outcome: 'merged' });
+      return;
+    }
+    const approved = decision === true;
     send({ type: 'gate', stage: 'deployer', status: approved ? 'approved' : 'rejected' });
     if (!approved) {
       send({ type: 'end', outcome: 'rejected' });

@@ -529,3 +529,59 @@ test('hangs', () => { writeFileSync(${JSON.stringify(pidFile)}, String(process.p
     await waitFor(() => !alive());
   } finally { await s.close(); }
 });
+
+// ---------- agent merge ----------
+
+const passing = "import { test } from 'node:test'; test('s', () => {});";
+// Like clashLlm, plus a merging agent. MERGE_BAD makes the merged tests fail; MERGE_FIX repairs them.
+const mergeLlm = (mode = 'good') => {
+  const base = clashLlm();
+  let mergeCalls = 0;
+  return {
+    mergeCalls: () => mergeCalls,
+    complete: async (system, user, opts) => {
+      if (system.includes('merging agent')) {
+        mergeCalls++;
+        const body = mode === 'bad' ? "import { test } from 'node:test'; import assert from 'node:assert'; test('bad', () => assert.equal(1, 2));" : passing;
+        return JSON.stringify({ files: [
+          { path: 'src/shipping.js', content: 'export const rule = "free over 100, otherwise flat 10";' },
+          { path: 'test/merged.test.js', content: body },
+        ] });
+      }
+      if (system.includes('tests just failed')) return JSON.stringify({ files: [{ path: 'test/merged.test.js', content: mode === 'bad' ? "import { test } from 'node:test'; import assert from 'node:assert'; test('bad', () => assert.equal(1, 2));" : passing }] });
+      return base.complete(system, user, opts);
+    },
+  };
+};
+
+test('asking an agent to merge: merged change replaces both, one lane deploys and the other ends merged', async () => {
+  const llm = mergeLlm('good');
+  const s = await start(() => llm);
+  try {
+    const b = await openBatch(s.base, ['free shipping over 100', 'flat 10 shipping']);
+    await b.untilState((ev) => conflictsIn(ev, 'found').length > 0);
+    assert.equal((await resolveRun(s.base, { runs: [0, 1], keep: 'merge' })).status, 200);
+    await b.untilState((ev) => conflictsIn(ev, 'resolved').length > 0);
+    assert.equal(conflictsIn(b.events, 'merging').length, 1);
+    assert.equal(conflictsIn(b.events, 'resolved')[0].keep, 'merged');
+    await b.untilState((ev) => outcomeOf(ev, 1) === 'merged');
+    const diff = b.events.find((e) => e.run === 0 && e.kind === 'diff' && /free over 100/.test(e.content ?? ''));
+    assert.ok(diff, 'lane 0 shows the merged change');
+    assert.equal((await approveRun(s.base, true, 0)).status, 200);
+    await b.untilState((ev) => outcomeOf(ev, 0) === 'deployed');
+    assert.equal(llm.mergeCalls(), 1);
+  } finally { await s.close(); }
+});
+
+test('a merge whose tests keep failing reopens the conflict so you can still keep one side', async () => {
+  const s = await start(() => mergeLlm('bad'));
+  try {
+    const b = await openBatch(s.base, ['free shipping over 100', 'flat 10 shipping']);
+    await b.untilState((ev) => conflictsIn(ev, 'found').length > 0);
+    await resolveRun(s.base, { runs: [0, 1], keep: 'merge' });
+    await b.untilState((ev) => conflictsIn(ev, 'merge-failed').length > 0);
+    assert.equal((await approveRun(s.base, true, 0)).status, 409, 'still blocked');
+    assert.equal((await resolveRun(s.base, { runs: [0, 1], keep: 0 })).status, 200, 'keeping one side still works');
+    await b.untilState((ev) => outcomeOf(ev, 1) === 'rejected');
+  } finally { await s.close(); }
+});

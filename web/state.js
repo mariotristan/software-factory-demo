@@ -61,8 +61,14 @@ function reduceConflict(batch, e) {
     const conflict = { runs: [...e.runs], files: e.files ?? [], details: e.details ?? [], status: 'open', keep: null };
     return { ...batch, conflicts: [...(batch.conflicts ?? []), conflict] };
   }
+  if (e.status === 'merging') {
+    return { ...batch, conflicts: (batch.conflicts ?? []).map((c) => (same(c) && c.status === 'open' ? { ...c, status: 'merging', note: null } : c)) };
+  }
+  if (e.status === 'merge-failed') {
+    return { ...batch, conflicts: (batch.conflicts ?? []).map((c) => (same(c) && c.status === 'merging' ? { ...c, status: 'open', note: e.reason ?? 'The merge did not work.' } : c)) };
+  }
   if (e.status === 'resolved') {
-    return { ...batch, conflicts: (batch.conflicts ?? []).map((c) => (same(c) && c.status === 'open' ? { ...c, status: 'resolved', keep: e.keep } : c)) };
+    return { ...batch, conflicts: (batch.conflicts ?? []).map((c) => (same(c) && (c.status === 'open' || c.status === 'merging') ? { ...c, status: 'resolved', keep: e.keep } : c)) };
   }
   return batch;
 }
@@ -72,7 +78,7 @@ export function blockedLanes(batch) {
   const waiting = (i) => batch.lanes[i].state.gate === 'waiting' && !batch.lanes[i].state.outcome;
   const out = new Set();
   for (const c of batch.conflicts ?? []) {
-    if (c.status === 'open' && c.runs.every(waiting)) c.runs.forEach((r) => out.add(r));
+    if ((c.status === 'open' || c.status === 'merging') && c.runs.every(waiting)) c.runs.forEach((r) => out.add(r));
   }
   return out;
 }
@@ -103,7 +109,7 @@ export function batchSummary(batch) {
   const times = batch.lanes.map((l) => laneActiveMs(l.events));
   const outcomes = batch.lanes.map((l) => l.state.outcome);
   return {
-    shipped: outcomes.filter((o) => o === 'deployed').length,
+    shipped: outcomes.filter((o) => o === 'deployed' || o === 'merged').length, // a merged item shipped inside the merged change
     stopped: outcomes.filter((o) => o === 'rejected' || o === 'failed').length,
     running: batch.lanes.filter((l) => !l.state.outcome && l.events.length > 0).length,
     parallelSeconds: Math.round(Math.max(0, ...times) / 1000),

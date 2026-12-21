@@ -220,3 +220,14 @@ test('an unsafe coder path stops the run before any file is read or diffed', asy
   assert.match(events.find((e) => e.type === 'error').message, /Unsafe path/);
   assert.equal(events.some((e) => e.type === 'output' && e.kind === 'diff'), false);
 });
+
+test('a gate that resolves "merged" ends the lane as merged, without deploying', async () => {
+  const events = [];
+  await runPipeline({
+    llm: fakeLlm(...happy()), requirement: 'x', srcDir: SRC, emit: (e) => events.push(e),
+    waitForApproval: async () => 'merged',
+  });
+  assert.equal(end(events).outcome, 'merged');
+  assert.ok(events.some((e) => e.type === 'gate' && e.status === 'merged'));
+  assert.equal(stagesOf(events).includes('deployer:running'), false);
+});

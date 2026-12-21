@@ -107,3 +107,17 @@ test('the Sounds and Notifications switches respond', async ({ page }) => {
   await expect(page.locator('#sound')).not.toBeChecked();
   await expect(page.locator('#notify')).not.toBeChecked();
 });
+
+test('asking an agent to merge ships both requests as one change', async ({ page }) => {
+  await open(page);
+  await page.selectOption('#scenario', 'conflict');
+  await page.click('#run');
+  await expect(page.locator('li.conflict')).toBeVisible();
+  await page.getByRole('button', { name: 'Ask an agent to merge both changes' }).click();
+  await expect(page.locator('li.conflict')).toContainText('An agent is merging');
+  await expect(page.getByRole('button', { name: /Approve deploy: Free shipping/ })).toBeDisabled();
+  await expect(page.locator('li.conflict')).toHaveCount(0);
+  await expect(page.locator('.lane').nth(1)).toContainText('merged into the other item');
+  await expect.poll(async () => { await approveAll(page); return page.locator('#m-shipped').textContent(); }).toBe('3/3');
+  await expect(page.locator('#m-stopped')).toHaveText('0');
+});

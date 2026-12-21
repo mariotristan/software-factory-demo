@@ -209,3 +209,26 @@ test('unfinishedLanes lists lanes that never reported an outcome', () => {
   assert.deepEqual(unfinishedLanes(b), [0, 2]);
   assert.deepEqual(unfinishedLanes(rb2(rb2(rb2(ib2(['A']), { at: 1, type: 'end', outcome: 'failed', run: 0 }), { at: 2, type: 'log', stage: 'coder', text: 'x', run: 0 }), { at: 3, type: 'end', outcome: 'deployed', run: 0 })), []);
 });
+
+test('a merged lane counts as shipped (its change went out inside the merged one)', () => {
+  let b = ib2(['A', 'B']);
+  b = rb2(b, { at: 1, type: 'end', outcome: 'deployed', run: 0 });
+  b = rb2(b, { at: 2, type: 'end', outcome: 'merged', run: 1 });
+  const s = batchSummary(b);
+  assert.equal(s.shipped, 2);
+  assert.equal(s.stopped, 0);
+});
+
+test('merging keeps both lanes blocked until it finishes, and a failed merge reopens the choice', () => {
+  let b = atGate(atGate(rb2(ib2(['A', 'B']), found), 0), 1);
+  b = rb2(b, { at: 2, type: 'conflict', status: 'merging', runs: [0, 1] });
+  assert.equal(b.conflicts[0].status, 'merging');
+  assert.deepEqual([...blockedLanes(b)].sort(), [0, 1]);
+  const failed = rb2(b, { at: 3, type: 'conflict', status: 'merge-failed', runs: [0, 1], reason: 'tests failed' });
+  assert.equal(failed.conflicts[0].status, 'open');
+  assert.equal(failed.conflicts[0].note, 'tests failed');
+  const ok = rb2(b, { at: 3, type: 'conflict', status: 'resolved', runs: [0, 1], keep: 'merged' });
+  assert.equal(ok.conflicts[0].status, 'resolved');
+  assert.equal(ok.conflicts[0].keep, 'merged');
+  assert.equal(blockedLanes(ok).size, 0);
+});

@@ -7,6 +7,8 @@ const FIXER = `You are the coding agent, and the tests just failed. You get the 
 
 const SECURITY_FIXER = `You are the coding agent, and the security review found problems in your change. You get the plan, the files you wrote, and the findings. Fix every finding in the code. Reply with ONLY a JSON object: {"files":[{"path":"...","content":"<full new file content>"}]} containing the complete content of every file you change. Paths must start with src/ or test/. Keep the tests passing; do not delete or weaken tests.`;
 
+const MERGER = `You are the merging agent. Two work items were coded in parallel from the same starting point and their changes clash. You get both requirements, the original files, and each side's version of the files. Combine both intentions into one change that satisfies BOTH requirements as far as they can both be true; where they contradict, choose the most sensible combination and keep it simple. Reply with ONLY a JSON object: {"files":[{"path":"...","content":"<full new file content>"}]} with the complete content of every file you change, including a test for each requirement. Paths must start with src/ or test/.`;
+
 const REVIEWER = `You are the security review agent. Review the diff of a small orders API for security and robustness problems. Reply with ONLY a JSON object: {"findings":[{"severity":"low|medium|high","note":"<one sentence>"}]}. Use "high" only for exploitable issues. An empty list is fine.`;
 
 function parseJson(text, what) {
@@ -45,6 +47,18 @@ export async function fixSecurity(llm, planText, files, findingsText) {
   const data = parseJson(reply, 'Coder');
   const ok = Array.isArray(data?.files) && data.files.every((f) => typeof f?.path === 'string' && typeof f?.content === 'string');
   if (!ok) throw new Error('Coder returned invalid JSON');
+  return { files: data.files };
+}
+
+export async function merge(llm, { requirements, originals, changesA, changesB }) {
+  const show = (title, files) => `${title}\n${Object.entries(files).map(([p, c]) => `--- ${p}\n${c ?? '(new file)'}`).join('\n\n')}`;
+  const reply = await llm.complete(MERGER, [
+    `Requirement A:\n${requirements[0]}`, `Requirement B:\n${requirements[1]}`,
+    show('Original files:', originals), show('Version A:', changesA), show('Version B:', changesB),
+  ].join('\n\n'));
+  const data = parseJson(reply, 'Merger');
+  const ok = Array.isArray(data?.files) && data.files.length > 0 && data.files.every((f) => typeof f?.path === 'string' && typeof f?.content === 'string');
+  if (!ok) throw new Error('Merger returned invalid JSON');
   return { files: data.files };
 }
 

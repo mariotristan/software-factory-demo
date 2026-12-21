@@ -3,7 +3,9 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createLlm } from './llm.js';
-import { runPipeline } from './pipeline.js';
+import { runPipeline, diffFile, MAX_FIXES } from './pipeline.js';
+import { merge, fix } from './agents.js';
+import { createSandbox, assertSafePath } from './sandbox.js';
 import { findConflicts } from './conflicts.js';
 
 const MIME = {
@@ -60,7 +62,7 @@ export function createServer({ llmFactory, srcDir, webDir }) {
 
   // Starts every requirement at once. `tag` adds the lane index as `run` on each event (batch mode).
   async function startRuns(res, llm, requirements, tag) {
-    const run = { closed: false, controller: new AbortController(), gates: new Map(), changes: new Map(), conflicts: [], t0: Date.now(), write: null };
+    const run = { closed: false, controller: new AbortController(), gates: new Map(), changes: new Map(), conflicts: [], t0: Date.now(), write: null, llm: null, requirements };
     active = run;
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
 
@@ -83,6 +85,7 @@ export function createServer({ llmFactory, srcDir, webDir }) {
         ? Promise.reject(new Error('Run cancelled'))
         : llm.complete(system, user, { signal: run.controller.signal })),
     };
+    run.llm = guardedLlm;
     try {
       // Each run is independent: runPipeline never throws, it reports failures as events.
       await Promise.all(requirements.map((requirement, i) => runPipeline({
@@ -155,16 +158,72 @@ export function createServer({ llmFactory, srcDir, webDir }) {
     sendJson(res, 200, { ok: true });
   }
 
+  // Asks the merging agent to combine two clashing changes, proves the result with both lanes' tests,
+  // then lets the first lane carry the merged change to approval while the second ends as merged.
+  async function mergeLanes(run, conflict) {
+    const [a, b] = conflict.runs;
+    const at = () => Date.now() - run.t0;
+    run.write({ at: at(), type: 'conflict', status: 'merging', runs: conflict.runs });
+    let sandbox;
+    try {
+      const A = run.changes.get(a);
+      const B = run.changes.get(b);
+      const originals = { ...B.originals, ...A.originals };
+      const { files } = await merge(run.llm, {
+        requirements: [run.requirements[a], run.requirements[b]], originals, changesA: A.changes, changesB: B.changes,
+      });
+      for (const f of files) assertSafePath(f.path);
+      sandbox = await createSandbox(srcDir);
+      const written = new Map();
+      const apply = async (fs) => { await sandbox.applyFiles(fs); for (const f of fs) written.set(f.path, f.content); };
+      // Both lanes' own tests run first, so the merged code has to satisfy both requirements.
+      const tests = [...Object.entries(A.changes), ...Object.entries(B.changes)].filter(([p]) => p.startsWith('test/')).map(([path, content]) => ({ path, content }));
+      await apply(tests);
+      await apply(files);
+      for (let attempt = 0; ; attempt++) {
+        const result = await sandbox.runTests({ signal: run.controller.signal });
+        if (result.failed === 0) break;
+        if (attempt >= MAX_FIXES) throw new Error('The merged change still fails its tests.');
+        const fixed = await fix(run.llm, `Merge these two requests into one change.\nA: ${run.requirements[a]}\nB: ${run.requirements[b]}`,
+          [...written].map(([path, content]) => ({ path, content })), result.output);
+        for (const f of fixed.files) assertSafePath(f.path);
+        await apply(fixed.files);
+      }
+      const merged = Object.fromEntries(written);
+      run.changes.set(a, { changes: merged, originals });
+      run.changes.delete(b);
+      const diff = [...written].map(([path, content]) => diffFile({ path, content }, originals[path])).join('\n\n');
+      run.write({ run: a, at: at(), type: 'log', stage: 'coder', text: `Merged with "${run.requirements[b]}": one change now covers both requests.` });
+      run.write({ run: a, at: at(), type: 'output', stage: 'coder', kind: 'diff', content: diff });
+      conflict.resolved = true;
+      run.write({ at: at(), type: 'conflict', status: 'resolved', runs: conflict.runs, keep: 'merged' });
+      const release = run.gates.get(b);
+      run.gates.delete(b);
+      release?.('merged');
+    } catch (err) {
+      conflict.merging = false;
+      run.write({ at: at(), type: 'conflict', status: 'merge-failed', runs: conflict.runs, reason: err.message });
+    } finally {
+      await sandbox?.cleanup();
+    }
+  }
+
   async function handleResolve(req, res) {
     if (!isJson(req)) return sendJson(res, 415, { error: 'Content-Type must be application/json' });
     let body;
     try { body = await readJson(req); } catch (err) { return sendJson(res, 400, { error: err.message }); }
     const { runs, keep } = body;
-    if (!Array.isArray(runs) || runs.length !== 2 || !runs.every(Number.isInteger) || !runs.includes(keep)) {
-      return sendJson(res, 400, { error: 'Send runs: [a, b] and keep: a or b' });
+    if (!Array.isArray(runs) || runs.length !== 2 || !runs.every(Number.isInteger) || !(keep === 'merge' || runs.includes(keep))) {
+      return sendJson(res, 400, { error: 'Send runs: [a, b] and keep: a, b or "merge"' });
     }
     const conflict = active && openConflicts(active).find((c) => c.runs[0] === runs[0] && c.runs[1] === runs[1]);
     if (!conflict) return sendJson(res, 409, { error: 'No such conflict is waiting' });
+    if (conflict.merging) return sendJson(res, 409, { error: 'The merge is already running' });
+    if (keep === 'merge') {
+      conflict.merging = true;
+      mergeLanes(active, conflict); // runs in the background; progress arrives as conflict events
+      return sendJson(res, 200, { ok: true });
+    }
     conflict.resolved = true;
     active.write({ at: Date.now() - active.t0, type: 'conflict', status: 'resolved', runs: conflict.runs, keep });
     const drop = conflict.runs.find((r) => r !== keep);

@@ -93,7 +93,7 @@ function placeToken(lane, state) {
   let at = statuses.findIndex((s) => s === 'running' || s === 'waiting');
   if (at < 0) {
     const failedAt = statuses.indexOf('failed');
-    at = state.outcome === 'rejected' ? STAGE_IDS.indexOf('deployer') : failedAt >= 0 ? failedAt : Math.max(0, statuses.lastIndexOf('done'));
+    at = state.outcome === 'rejected' || state.outcome === 'merged' ? STAGE_IDS.indexOf('deployer') : failedAt >= 0 ? failedAt : Math.max(0, statuses.lastIndexOf('done'));
   }
   const li = items[STAGE_IDS[at]];
   // When the chips wrap onto several rows (narrow screens), sit on the target chip's top edge so
@@ -105,15 +105,16 @@ function placeToken(lane, state) {
   if (first) token.style.transition = 'none';
   token.style.transform = `translate(${x}px, ${y}px)`;
   const fixing = !state.outcome && statuses[STAGE_IDS.indexOf('coder')] === 'running' && statuses[STAGE_IDS.indexOf('tester')] === 'failed';
-  token.textContent = { deployed: 'Shipped', rejected: 'Stopped', failed: 'Stopped' }[state.outcome] || (fixing ? 'Fixing' : 'Request');
+  token.textContent = { deployed: 'Shipped', merged: 'Merged', rejected: 'Stopped', failed: 'Stopped' }[state.outcome] || (fixing ? 'Fixing' : 'Request');
   token.classList.toggle('fixing', fixing);
-  token.classList.toggle('shipped', state.outcome === 'deployed');
+  token.classList.toggle('shipped', state.outcome === 'deployed' || state.outcome === 'merged');
   token.classList.toggle('stopped', state.outcome === 'rejected' || state.outcome === 'failed');
   if (first) { void token.offsetWidth; token.style.transition = ''; token.classList.remove('idle'); }
 }
 
 function laneLabel(state) {
   if (state.outcome === 'deployed') return 'shipped';
+  if (state.outcome === 'merged') return 'merged into the other item';
   if (state.outcome === 'rejected') return 'stopped by you';
   if (state.outcome === 'failed') return 'stopped';
   if (state.gate === 'waiting') return 'needs you';
@@ -137,7 +138,7 @@ function renderLanes() {
     }
     lane.fill.style.width = `${progressFraction(STAGE_IDS.map((id) => l.state.stages[id].status)) * 100}%`;
     lane.status.textContent = laneLabel(l.state);
-    lane.el.classList.toggle('shipped', l.state.outcome === 'deployed');
+    lane.el.classList.toggle('shipped', l.state.outcome === 'deployed' || l.state.outcome === 'merged');
     lane.el.classList.toggle('stopped', l.state.outcome === 'rejected' || l.state.outcome === 'failed');
     placeToken(lane, l.state);
   });
@@ -230,7 +231,7 @@ function renderPanel() {
   });
   let html = (logs.length ? `<ul class="log">${logs.join('')}</ul>` : '') + outs.join('') || '<p class="muted">Nothing yet.</p>';
   if (l.state.outcome) {
-    const text = { deployed: 'Deployed to staging.', rejected: 'You stopped the deploy. Nothing shipped.', failed: 'The run stopped before deploy. Nothing shipped.' }[l.state.outcome];
+    const text = { deployed: 'Deployed to staging.', merged: 'An agent merged this change with the other item. It ships as one change.', rejected: 'You stopped the deploy. Nothing shipped.', failed: 'The run stopped before deploy. Nothing shipped.' }[l.state.outcome];
     html += `<p class="outcome">${text}</p>`;
   }
   if (html !== lastPanelHtml) { $('panel-body').innerHTML = html; lastPanelHtml = html; }
@@ -240,15 +241,21 @@ function renderPanel() {
 // ---------- approval queue and summary ----------
 
 function conflictCardsHtml() {
-  return batch.conflicts.filter((c) => c.status === 'open' && c.runs.every((r) => blockedLanes(batch).has(r))).map((c) => {
+  const blocked = blockedLanes(batch);
+  return batch.conflicts.filter((c) => (c.status === 'open' || c.status === 'merging') && c.runs.every((r) => blocked.has(r))).map((c) => {
     const [a, b] = c.runs;
+    const merging = c.status === 'merging';
     const side = (run) => {
       const d = c.details.find((x) => x.run === run);
       return `<div class="side"><h4>${esc(batch.lanes[run].title)}</h4>${d ? `<pre>${esc(d.snippet)}</pre>` : ''}
-        <button data-act="keep" data-runs="${a},${b}" data-keep="${run}" aria-label="Keep: ${esc(batch.lanes[run].title)}">Keep this one</button></div>`;
+        ${merging ? '' : `<button data-act="keep" data-runs="${a},${b}" data-keep="${run}" aria-label="Keep: ${esc(batch.lanes[run].title)}">Keep this one</button>`}</div>`;
     };
-    return `<li class="conflict" data-runs="${a},${b}"><p class="who"><strong>Two changes conflict.</strong> Both rewrite ${esc(c.files.join(', ') || 'the same code')}, and only one can ship. Choose which one to keep. The other is stopped before deploy.</p>
-      <div class="sides">${side(a)}${side(b)}</div></li>`;
+    const hasMerge = !SINGLE_RECORDING && (mode === 'live' || recordedConflicts.some((k) => k.runs[0] === a && k.runs[1] === b && k.merge));
+    const mergeBtn = hasMerge && !merging
+      ? `<button class="primary" data-act="merge" data-runs="${a},${b}" aria-label="Ask an agent to merge both changes">Ask an agent to merge both</button>` : '';
+    return `<li class="conflict" data-runs="${a},${b}"><p class="who"><strong>Two changes conflict.</strong> Both rewrite ${esc(c.files.join(', ') || 'the same code')}, and only one can ship as it is. ${merging ? 'An agent is merging both into one change and running the tests on it&hellip;' : 'Keep one (the other is stopped before deploy), or ask an agent to combine them.'}</p>
+      ${c.note ? `<p class="note">The merge did not work: ${esc(c.note)} You can still keep one side.</p>` : ''}
+      <div class="sides">${side(a)}${side(b)}</div>${mergeBtn ? `<p class="merge-row">${mergeBtn}</p>` : ''}</li>`;
   }).join('');
 }
 
@@ -340,6 +347,7 @@ function announceRecordedConflicts() {
 
 // The presenter (or you, live) keeps one of two clashing changes; the other is not shipped.
 function resolveConflict(runs, keep) {
+  if (keep === 'merge' && runMode !== 'live') { playRecordedMerge(runs); return; }
   const drop = runs.find((r) => r !== keep);
   if (runMode === 'live') {
     fetch('/api/resolve', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ runs, keep }) })
@@ -348,6 +356,27 @@ function resolveConflict(runs, keep) {
   }
   apply({ at: batch.lanes[keep].events.at(-1)?.at ?? 0, type: 'conflict', status: 'resolved', runs, keep });
   decide(drop, false);
+}
+
+// Recorded mode: plays the merge the scenario declares (an agent combines both changes, the second item ends merged).
+async function playRecordedMerge(runs) {
+  const [a, b] = runs;
+  const script = recordedConflicts.find((k) => k.runs[0] === a && k.runs[1] === b)?.merge;
+  if (!script) return;
+  const last = (r) => batch.lanes[r].events.at(-1)?.at ?? 0;
+  const signal = abort?.signal;
+  apply({ at: Math.max(last(a), last(b)), type: 'conflict', status: 'merging', runs });
+  await new Promise((resolve) => setTimeout(resolve, (script.delayMs ?? 2000) / speedFactor()));
+  if (signal?.aborted || !running) return;
+  apply({ run: a, at: last(a), type: 'log', stage: 'coder', text: script.log });
+  apply({ run: a, at: last(a), type: 'output', stage: 'coder', kind: 'diff', content: script.diff });
+  apply({ at: Math.max(last(a), last(b)), type: 'conflict', status: 'resolved', runs, keep: 'merged' });
+  apply({ run: b, at: last(b), type: 'gate', stage: 'deployer', status: 'merged' });
+  apply({ run: b, at: last(b), type: 'stage', stage: 'deployer', status: 'idle' });
+  apply({ run: b, at: last(b), type: 'end', outcome: 'merged' });
+  dropped.add(b);
+  heldGates.get(b)?.();
+  heldGates.delete(b);
 }
 
 function decide(lane, approved) {
@@ -520,8 +549,8 @@ $('requirement').addEventListener('input', () => { if (!running && mode === 'liv
 $('queue-list').addEventListener('click', (ev) => {
   const btn = ev.target.closest('button[data-act]');
   if (!btn) return;
-  if (btn.dataset.act === 'keep') {
-    resolveConflict(btn.dataset.runs.split(',').map(Number), Number(btn.dataset.keep));
+  if (btn.dataset.act === 'keep' || btn.dataset.act === 'merge') {
+    resolveConflict(btn.dataset.runs.split(',').map(Number), btn.dataset.act === 'merge' ? 'merge' : Number(btn.dataset.keep));
     return;
   }
   decide(Number(btn.closest('li').dataset.lane), btn.dataset.act === 'approve');

@@ -99,3 +99,10 @@ test('security-fix.json shows a medium finding sent back to the coder, then a cl
   assert.ok(after.some((e) => e.type === 'stage' && e.stage === 'security' && e.status === 'done'));
   assert.equal(events.find((e) => e.type === 'metrics').securityFixes, 1);
 });
+
+test('conflict-batch.json scripts an agent merge that covers both requests', () => {
+  const [c] = load('conflict-batch.json').conflicts;
+  assert.ok(c.merge && c.merge.log && c.merge.diff.includes('+++ src/orders.js'));
+  assert.match(c.merge.diff, /free/i);
+  assert.match(c.merge.diff, /\$?10|flat/i);
+});
