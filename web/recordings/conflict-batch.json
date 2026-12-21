@@ -38,5 +38,14 @@
     "diff": "+++ src/orders.js\n-      const order = { id, items, total };\n+      const shipping = total > 100 ? 0 : 10;\n+      const order = { id, items, total, shipping };\n\n+++ test/shipping.test.js\n+test('orders over $100 ship free', () => { assert.equal(createStore().create([{ price: 150, qty: 1 }]).shipping, 0); });\n+test('smaller orders pay a flat $10', () => { assert.equal(createStore().create([{ price: 20, qty: 1 }]).shipping, 10); });"
    }
   }
+ ],
+ "warnings": [
+  {
+   "runs": [
+    0,
+    1
+   ],
+   "reason": "Both plans change how shipping is calculated."
+  }
  ]
 }

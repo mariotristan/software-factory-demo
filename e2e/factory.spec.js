@@ -278,3 +278,16 @@ test('a change that clashes with already shipped work offers a rebase or a rejec
   await expect.poll(() => resolved).toEqual({ runs: [0, 1], keep: 'rebase' });
   await expect(page.getByRole('button', { name: /Reject: Flat 10 shipping/ }).first()).toBeVisible();
 });
+
+test('the early overlap warning shows on both lanes right after planning, and blocks nothing', async ({ page }) => {
+  await open(page);
+  await page.selectOption('#scenario', 'conflict');
+  await page.click('#run');
+  const warnings = page.locator('.lane-warning:not([hidden])');
+  await expect(warnings).toHaveCount(2);
+  await expect(warnings.first()).toContainText('Heads up');
+  await expect(warnings.first()).toContainText('shipping');
+  // It appears while the lanes are still working, not at the approval gate.
+  await expect(page.locator('li.conflict')).toHaveCount(0);
+  await expect(page.locator('#announcer')).toContainText(/Heads up|conflict/);
+});

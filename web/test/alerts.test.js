@@ -120,3 +120,9 @@ test('the notifier sends the first at once and groups the rest of the burst into
   n.push(approval('D'));
   assert.equal(sent.length, 3, 'a quiet period resets the window');
 });
+
+test('an overlap warning is announced as a heads-up, with no sound', () => {
+  const w = { type: 'conflict', status: 'warning', runs: [0, 1], reason: 'x' };
+  assert.equal(announcementFor(w, ''), 'Heads up: two items may change the same code.');
+  assert.equal(cueFor(w), null);
+});

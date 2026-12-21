@@ -634,3 +634,53 @@ test('a change that does not touch shipped code is not flagged, and rejecting a 
     assert.equal((await approveRun(s.base, true, 1)).status, 200);
   } finally { await s.close(); }
 });
+
+// ---------- early overlap warning (after planning, before coding) ----------
+
+// Planner replies are marked by requirement; the comparing agent says overlap only when told to by `verdict`.
+const warnLlm = (verdict) => {
+  const base = clashLlm();
+  return {
+    complete: async (system, user, opts) => {
+      if (system.includes('comparing agent')) return typeof verdict === 'function' ? verdict(user) : verdict;
+      return base.complete(system, user, opts);
+    },
+  };
+};
+const warningsIn = (events) => conflictsIn(events, 'warning');
+
+test('overlapping plans produce one advisory warning before any coding, and nothing is blocked', async () => {
+  const s = await start(() => warnLlm(JSON.stringify({ overlap: true, reason: 'Both change shipping rules.' })));
+  try {
+    const b = await openBatch(s.base, ['Free shipping over 50', 'Flat shipping of 5']);
+    await b.untilState((ev) => gateWaiting(ev, 0) && gateWaiting(ev, 1) && conflictsIn(ev, 'found').length > 0);
+    const [w, ...more] = warningsIn(b.events);
+    assert.equal(more.length, 0, 'one warning per pair');
+    assert.deepEqual(w.runs, [0, 1]);
+    assert.equal(w.reason, 'Both change shipping rules.');
+    assert.equal(w.run, undefined, 'a warning belongs to the batch, not to a lane');
+    assert.ok(b.events.some((e) => e.type === 'stage' && e.stage === 'planner' && e.status === 'done'), 'it follows planning');
+  } finally { await s.close(); }
+});
+
+test('no warning when the comparing agent says the plans are independent, or answers badly', async () => {
+  for (const verdict of [JSON.stringify({ overlap: false, reason: '' }), 'not json at all']) {
+    const s = await start(() => warnLlm(verdict));
+    try {
+      const b = await openBatch(s.base, ['Free shipping over 50', 'Flat shipping of 5']);
+      await b.untilState((ev) => gateWaiting(ev, 0) && gateWaiting(ev, 1));
+      assert.equal(warningsIn(b.events).length, 0);
+      assert.equal(outcomeOf(b.events, 0), undefined, 'a failed comparison never stops a lane');
+    } finally { await s.close(); }
+  }
+});
+
+test('a single requirement is never compared', async () => {
+  let compared = 0;
+  const s = await start(() => warnLlm(() => { compared += 1; return '{}'; }));
+  try {
+    const b = await openBatch(s.base, ['Only one']);
+    await b.untilState((ev) => gateWaiting(ev, 0));
+    assert.equal(compared, 0);
+  } finally { await s.close(); }
+});

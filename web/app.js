@@ -56,6 +56,7 @@ function saveFile(name, data) {
 }
 
 const manifestUrl = () => SCENARIOS[$('scenario').value] ?? SCENARIOS.three;
+let recordedWarnings = []; // early heads-ups the scenario declares; shown once both plans are done
 let recordedConflicts = []; // clashes the loaded recorded scenario declares; announced once both lanes wait
 const MAX_LANES = 4;
 const LIVE_PREFILL = [
@@ -112,6 +113,7 @@ function buildLanes(titles) {
   $('lanes').innerHTML = titles.map((t, i) => `
     <article class="lane" data-lane="${i}" aria-labelledby="lane-title-${i}">
       <header><h3 id="lane-title-${i}">${esc(t)}</h3><span class="lane-status">waiting</span></header>
+      <p class="lane-warning" hidden></p>
       <div class="flow">
         <div class="track" aria-hidden="true"><div class="track-fill"></div></div>
         <div class="token idle" aria-hidden="true">Request</div>
@@ -125,6 +127,7 @@ function buildLanes(titles) {
     token: el.querySelector('.token'),
     fill: el.querySelector('.track-fill'),
     status: el.querySelector('.lane-status'),
+    warning: el.querySelector('.lane-warning'),
   }));
 }
 
@@ -182,6 +185,12 @@ function renderLanes() {
     }
     lane.fill.style.width = `${progressFraction(STAGE_IDS.map((id) => l.state.stages[id].status)) * 100}%`;
     lane.status.textContent = laneLabel(l.state);
+    const heads = (batch.warnings ?? []).filter((w) => w.runs.includes(i));
+    lane.warning.hidden = heads.length === 0;
+    lane.warning.textContent = heads.map((w) => {
+      const other = batch.lanes[w.runs.find((r) => r !== i)]?.title ?? 'another item';
+      return `Heads up: this may change the same code as "${other}". ${w.reason}`.trim();
+    }).join(' ');
     lane.el.classList.toggle('shipped', l.state.outcome === 'deployed' || l.state.outcome === 'merged');
     lane.el.classList.toggle('stopped', l.state.outcome === 'rejected' || l.state.outcome === 'failed');
     placeToken(lane, l.state);
@@ -415,10 +424,19 @@ function apply(e) {
 function onRecordedEvent(e) {
   if (dropped.has(e.run)) return;
   apply(e);
+  if (e.type === 'stage' && e.stage === 'planner' && e.status === 'done') announceRecordedWarnings();
   if (e.type === 'gate' && e.status === 'waiting') {
     const held = new Promise((resolve) => { heldGates.set(e.run, resolve); });
     announceRecordedConflicts();
     return held;
+  }
+}
+
+function announceRecordedWarnings() {
+  const planned = (i) => batch.lanes[i]?.state.stages.planner.status === 'done';
+  for (const w of recordedWarnings) {
+    if (!w.runs.every(planned) || batch.warnings.some((k) => k.runs[0] === w.runs[0] && k.runs[1] === w.runs[1])) continue;
+    apply({ at: 0, type: 'conflict', status: 'warning', runs: w.runs, reason: w.reason });
   }
 }
 
@@ -549,6 +567,7 @@ async function runRecorded(signal) {
   const loaded = await loadSelected();
   if (signal.aborted) return; // Reset happened while the recordings loaded: do not wipe the next run
   recordedConflicts = loaded.conflicts;
+  recordedWarnings = loaded.warnings ?? [];
   buildLanes(loaded.lanes.map((l) => l.title));
   render();
   await replayAll(loaded.lanes.map((l) => l.events), onRecordedEvent, { speed, signal });

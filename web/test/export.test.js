@@ -75,3 +75,14 @@ test('a run that is too large to store is skipped instead of breaking the page',
   const full = { getItem: () => null, setItem: () => { throw new Error('quota'); } };
   assert.equal(saveRun(full, scenarioBundle(batch)), false);
 });
+
+test('overlap warnings are saved with the run and read back, and bad ones are rejected', async () => {
+  const { scenarioBundle, parseBundle } = await import('../export.js');
+  const ev = [{ at: 0, type: 'end', outcome: 'deployed' }];
+  const batch = { lanes: [{ title: 'A', events: ev }, { title: 'B', events: ev }], conflicts: [], warnings: [{ runs: [0, 1], reason: 'same code' }] };
+  const bundle = scenarioBundle(batch);
+  assert.deepEqual(bundle.warnings, [{ runs: [0, 1], reason: 'same code' }]);
+  assert.deepEqual(parseBundle(bundle).warnings, [{ runs: [0, 1], reason: 'same code' }]);
+  assert.deepEqual(parseBundle({ ...bundle, warnings: undefined }).warnings, []);
+  assert.throws(() => parseBundle({ ...bundle, warnings: [{ runs: [0, 9], reason: 'x' }] }), /warning/);
+});

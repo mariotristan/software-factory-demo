@@ -52,7 +52,7 @@ export function reduce(state, e) {
 // ---------- batch (parallel lanes) ----------
 
 export function initialBatch(titles) {
-  return { lanes: titles.map((title) => ({ title, state: initialState(), events: [] })), conflicts: [] };
+  return { lanes: titles.map((title) => ({ title, state: initialState(), events: [] })), conflicts: [], warnings: [] };
 }
 
 const validRun = (batch, r) => Number.isInteger(r) && r >= 0 && r < batch.lanes.length;
@@ -61,6 +61,11 @@ const validRun = (batch, r) => Number.isInteger(r) && r >= 0 && r < batch.lanes.
 function reduceConflict(batch, e) {
   if (!Array.isArray(e.runs) || e.runs.length !== 2 || !e.runs.every((r) => validRun(batch, r))) return batch;
   const same = (c) => c.runs[0] === e.runs[0] && c.runs[1] === e.runs[1];
+  if (e.status === 'warning') {
+    // An early heads-up from the plans. It is advice only: it never blocks anything.
+    if ((batch.warnings ?? []).some(same)) return batch;
+    return { ...batch, warnings: [...(batch.warnings ?? []), { runs: [...e.runs], reason: typeof e.reason === 'string' ? e.reason : '' }] };
+  }
   if (e.status === 'found') {
     if ((batch.conflicts ?? []).some((c) => same(c) && c.status === 'open')) return batch;
     const shipped = Number.isInteger(e.shipped) && e.runs.includes(e.shipped) ? e.shipped : null; // set when one side already shipped

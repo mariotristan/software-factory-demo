@@ -22,7 +22,7 @@ export function diffFile(file, oldText) {
   ].join('\n');
 }
 
-export async function runPipeline({ llm: model, requirement, srcDir, emit, waitForApproval, now = Date.now, signal }) {
+export async function runPipeline({ llm: model, requirement, srcDir, emit, waitForApproval, onPlan, now = Date.now, signal }) {
   const t0 = now();
   const send = (e) => emit({ at: now() - t0, ...e });
   const stage = (id, status) => send({ type: 'stage', stage: id, status });
@@ -43,6 +43,7 @@ export async function runPipeline({ llm: model, requirement, srcDir, emit, waitF
     const planText = await plan(llm, requirement, sourceText);
     send({ type: 'output', stage: 'planner', kind: 'plan', content: planText });
     stage('planner', 'done');
+    await onPlan?.(planText);
 
     begin('coder');
     const first = await code(llm, planText, sourceText);

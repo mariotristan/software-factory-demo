@@ -205,3 +205,14 @@ test('loadScenario rejects a conflict that names a lane that does not exist', as
     : j([{ at: 0, type: 'end', outcome: 'deployed' }]));
   await assert.rejects(loadScenario('r/s.json', fetchFn), /Recording/);
 });
+
+test('loadScenario returns declared warnings and rejects ones that name a missing lane', async () => {
+  const j = (v) => ({ ok: true, json: async () => v });
+  const mk = (warnings) => async (url) => (url.endsWith('s.json')
+    ? j({ lanes: [{ title: 'A', url: 'a.json' }, { title: 'B', url: 'b.json' }], warnings })
+    : j([{ at: 0, type: 'end', outcome: 'deployed' }]));
+  const ok = await loadScenario('r/s.json', mk([{ runs: [0, 1], reason: 'same code' }]));
+  assert.equal(ok.warnings[0].reason, 'same code');
+  assert.deepEqual((await loadScenario('r/s.json', mk(undefined))).warnings, []);
+  await assert.rejects(loadScenario('r/s.json', mk([{ runs: [0, 5], reason: 'x' }])), /Recording/);
+});

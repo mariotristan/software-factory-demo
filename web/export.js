@@ -14,6 +14,7 @@ export function scenarioBundle(batch, now = new Date()) {
     savedAt: now.toISOString(),
     lanes: batch.lanes.map((l, i) => ({ title: l.title, events: laneRecording(batch, i) })),
     conflicts: (batch.conflicts ?? []).map(({ runs, files, details }) => ({ runs, files, details })),
+    warnings: (batch.warnings ?? []).map(({ runs, reason }) => ({ runs, reason })),
   };
 }
 
@@ -36,7 +37,7 @@ export function parseBundle(data) {
   if (Array.isArray(data)) {
     const problems = validateEvents(data);
     if (problems.length) throw fail(`is not a valid recording: ${problems[0]}`);
-    return { lanes: [{ title: 'Work item', events: data }], conflicts: [] };
+    return { lanes: [{ title: 'Work item', events: data }], conflicts: [], warnings: [] };
   }
   if (!data || typeof data !== 'object' || !Array.isArray(data.lanes) || data.lanes.length < 1 || data.lanes.length > 4) {
     throw fail('must be a recording or a saved run with 1 to 4 items');
@@ -51,7 +52,11 @@ export function parseBundle(data) {
   if (!conflicts.every((c) => c && Array.isArray(c.runs) && c.runs.length === 2 && c.runs.every(okRun))) {
     throw fail('has a conflict that names a missing item');
   }
-  return { lanes: data.lanes.map(({ title, events }) => ({ title, events })), conflicts };
+  const warnings = Array.isArray(data.warnings) ? data.warnings : [];
+  if (!warnings.every((w) => w && Array.isArray(w.runs) && w.runs.length === 2 && w.runs.every(okRun))) {
+    throw fail('has a warning that names a missing item');
+  }
+  return { lanes: data.lanes.map(({ title, events }) => ({ title, events })), conflicts, warnings };
 }
 
 export function listRuns(storage) {

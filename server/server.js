@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createLlm } from './llm.js';
 import { runPipeline, diffFile, MAX_FIXES } from './pipeline.js';
-import { merge, fix } from './agents.js';
+import { merge, fix, compare } from './agents.js';
 import { createSandbox, assertSafePath } from './sandbox.js';
 import { findConflicts } from './conflicts.js';
 
@@ -94,12 +94,25 @@ export function createServer({ llmFactory, srcDir, webDir }) {
     };
     run.llm = guardedLlm;
     try {
+      // As each plan arrives it is compared with the plans already in, so overlap is flagged before any coding.
+      const plans = new Map();
+      const onPlan = (i) => async (planText) => {
+        const earlier = [...plans.entries()];
+        plans.set(i, planText);
+        for (const [j] of earlier) {
+          if (run.closed) return;
+          const [a, b] = j < i ? [j, i] : [i, j];
+          const verdict = await compare(guardedLlm, { requirements: [requirements[a], requirements[b]], plans: [plans.get(a), plans.get(b)] });
+          if (verdict.overlap && !run.closed) write({ at: Date.now() - run.t0, type: 'conflict', status: 'warning', runs: [a, b], reason: verdict.reason });
+        }
+      };
       // Each run is independent: runPipeline never throws, it reports failures as events.
       await Promise.all(requirements.map((requirement, i) => runPipeline({
         llm: guardedLlm,
         requirement,
         srcDir,
         signal: run.controller.signal,
+        onPlan: requirements.length > 1 ? onPlan(i) : undefined,
         emit: (e) => write(tag ? { ...e, run: i } : e),
         waitForApproval: ({ changes, originals } = {}) => (run.closed
           ? Promise.resolve(false)

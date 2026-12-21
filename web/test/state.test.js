@@ -252,3 +252,22 @@ test('a shipped conflict stops blocking when the waiting lane is rejected', () =
   b = rb2(rb2(b, foundShipped), { at: 7, type: 'end', outcome: 'rejected', run: 1 });
   assert.equal(blockedLanes(b).size, 0);
 });
+
+// ---------- early overlap warnings ----------
+
+const warn = { at: 3, type: 'conflict', status: 'warning', runs: [0, 1], reason: 'Both plans change how shipping is calculated.' };
+
+test('an overlap warning is kept on the batch, once per pair, and blocks nothing', () => {
+  let b = rb2(ib2(['A', 'B']), warn);
+  b = rb2(b, warn);
+  assert.equal(b.warnings.length, 1);
+  assert.deepEqual(b.warnings[0].runs, [0, 1]);
+  assert.match(b.warnings[0].reason, /shipping/);
+  assert.equal(b.conflicts.length, 0);
+  assert.equal(blockedLanes(atGate(atGate(b, 0), 1)).size, 0, 'a warning never blocks approval');
+});
+
+test('overlap warnings with bad lane numbers are ignored', () => {
+  assert.equal(rb2(ib2(['A']), { ...warn, runs: [0, 4] }).warnings.length, 0);
+  assert.equal(rb2(ib2(['A', 'B']), { type: 'conflict', status: 'warning' }).warnings.length, 0);
+});

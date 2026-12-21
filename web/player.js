@@ -63,12 +63,16 @@ export async function loadScenario(manifestUrl, fetchFn = fetch) {
   if (!Array.isArray(conflicts) || !conflicts.every((c) => c && Array.isArray(c.runs) && c.runs.length === 2 && c.runs.every(okRun))) {
     throw fail('list has a conflict that names a lane that does not exist');
   }
+  const warnings = Array.isArray(manifest) ? [] : (manifest?.warnings ?? []);
+  if (!Array.isArray(warnings) || !warnings.every((w) => w && Array.isArray(w.runs) && w.runs.length === 2 && w.runs.every(okRun))) {
+    throw fail('list has a warning that names a lane that does not exist');
+  }
   const valid = (v) => typeof v === 'string' && v.trim().length > 0;
   if (!entries.every((m) => m && valid(m.title) && valid(m.url))) throw fail('list entries need a title and a url');
   const dir = manifestUrl.slice(0, manifestUrl.lastIndexOf('/') + 1);
   const resolve = (u) => (/^(https?:)?\/\//.test(u) || u.startsWith('/') ? u : dir + u);
   const lanes = await Promise.all(entries.map(async (m) => ({ title: m.title, events: await loadRecording(resolve(m.url), fetchFn) })));
-  return { lanes, conflicts };
+  return { lanes, conflicts, warnings };
 }
 
 export async function loadBatch(manifestUrl, fetchFn = fetch) {

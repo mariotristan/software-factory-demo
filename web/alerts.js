@@ -47,6 +47,7 @@ export function announcementFor(e, title) {
     if (e.stage === 'security') return `${title}: security found a problem.`;
   }
   if (e.type === 'conflict') {
+    if (e.status === 'warning') return 'Heads up: two items may change the same code.';
     if (e.status === 'found') return 'Two items conflict. Choose which to keep, or ask an agent to merge them.';
     if (e.status === 'resolved') return e.keep === 'merged' ? 'The conflict was resolved by merging both items.' : 'The conflict was resolved.';
   }

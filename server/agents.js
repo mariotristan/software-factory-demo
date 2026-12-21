@@ -9,6 +9,8 @@ const SECURITY_FIXER = `You are the coding agent, and the security review found 
 
 const MERGER = `You are the merging agent. Two work items were coded in parallel from the same starting point and their changes clash. You get both requirements, the original files, and each side's version of the files. Combine both intentions into one change that satisfies BOTH requirements as far as they can both be true; where they contradict, choose the most sensible combination and keep it simple. Reply with ONLY a JSON object: {"files":[{"path":"...","content":"<full new file content>"}]} with the complete content of every file you change, including a test for each requirement. Paths must start with src/ or test/.`;
 
+const COMPARER = `You are the comparing agent. Two work items were planned in parallel for the same small Node.js orders API, and nobody has written code yet. You get both requirements and both plans. Decide whether the two plans would change the same behavior or the same part of the code, so that the results are likely to clash. Reply with ONLY a JSON object: {"overlap":true|false,"reason":"<one plain sentence naming the shared area>"}. Say false when the plans touch different things.`;
+
 const REVIEWER = `You are the security review agent. Review the diff of a small orders API for security and robustness problems. Reply with ONLY a JSON object: {"findings":[{"severity":"low|medium|high","note":"<one sentence>"}]}. Use "high" only for exploitable issues. An empty list is fine.`;
 
 function parseJson(text, what) {
@@ -67,4 +69,15 @@ export async function review(llm, diffText) {
   const ok = Array.isArray(data?.findings) && data.findings.every((f) => ['low', 'medium', 'high'].includes(f?.severity) && typeof f?.note === 'string');
   if (!ok) throw new Error('Reviewer returned invalid JSON');
   return { findings: data.findings };
+}
+
+// Advisory only: returns {overlap, reason}. Any trouble (bad JSON, a failed call) counts as "no overlap",
+// because a warning is a heads-up and must never get in the way of a run.
+export async function compare(llm, { requirements, plans }) {
+  try {
+    const reply = await llm.complete(COMPARER, `Requirement A:\n${requirements[0]}\n\nPlan A:\n${plans[0]}\n\nRequirement B:\n${requirements[1]}\n\nPlan B:\n${plans[1]}`);
+    const data = parseJson(reply, 'Comparer');
+    if (data?.overlap === true && typeof data.reason === 'string' && data.reason.trim()) return { overlap: true, reason: data.reason.trim().slice(0, 300) };
+  } catch { /* advisory: ignore */ }
+  return { overlap: false, reason: '' };
 }
