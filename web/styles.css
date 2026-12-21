@@ -14,7 +14,7 @@ h2 { font-size: 1.15rem; }
 .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
 .mode { border: 0; padding: 0; margin: 0; display: flex; gap: 12px; }
 .mode label.disabled { opacity: .6; }
-.motion { display: inline-flex; gap: 6px; align-items: center; }
+.motion, .sound, .notify { display: inline-flex; gap: 6px; align-items: center; }
 button, select { font: inherit; border-radius: 999px; border: 2px solid #fff; background: transparent; color: #fff; padding: 8px 18px; cursor: pointer; }
 select { padding: 6px 10px; }
 select option { color: #000; }

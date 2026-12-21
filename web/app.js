@@ -1,5 +1,6 @@
 import { loadRecording, replay, loadBatch, replayAll } from './player.js';
 import { STAGE_IDS, initialBatch, reduceBatch, batchSummary, splitRequirements } from './state.js';
+import { cueFor, notificationFor, titleFor, createSound, canNotify, showNotification } from './alerts.js';
 import { typedSlice, parseTestSummary, progressFraction } from './motion.js';
 import { captionFor, STAGE_INFO } from './captions.js';
 import { avatarHtml, avatarPosition, STAGE_NAMES, TEAM } from './avatars.js';
@@ -31,6 +32,10 @@ let abort = null;
 let recordedTitles = null;
 const heldGates = new Map(); // lane -> resolve (recorded mode: replay is held at the approval gate)
 const dropped = new Set(); // recorded lanes the presenter rejected: ignore their remaining events
+const baseTitle = document.title;
+const sound = createSound();
+let soundOn = true;
+let notifyOn = false;
 let motion = !matchMedia('(prefers-reduced-motion: reduce)').matches;
 const startedAt = new Map(); // `${lane}:${stage}:log|out:${i}` -> performance.now() when it arrived
 let raf = 0;
@@ -231,6 +236,7 @@ function renderQueue() {
   const html = waiting.map(({ l, i }) => `<li data-lane="${i}"><span class="who">${esc(l.title)}</span>
       <button class="primary" data-act="approve" aria-label="Approve deploy: ${esc(l.title)}">Approve deploy</button><button data-act="reject" aria-label="Reject: ${esc(l.title)}">Reject</button></li>`).join('');
   $('queue').hidden = waiting.length === 0;
+  document.title = titleFor(baseTitle, waiting.length);
   if (html !== lastQueueHtml) { $('queue-list').innerHTML = html; lastQueueHtml = html; }
 }
 
@@ -264,11 +270,20 @@ function render() {
 
 // ---------- events ----------
 
+function alertFor(e, title) {
+  if (soundOn) { const cue = cueFor(e); if (cue) sound.play(cue); }
+  if (notifyOn && document.hidden && Notification.permission === 'granted') {
+    const n = notificationFor(e, title);
+    if (n) showNotification(n);
+  }
+}
+
 function apply(e) {
   const lane = e.run === undefined ? 0 : e.run;
   batch = reduceBatch(batch, e);
   const l = batch.lanes[lane];
   if (!l) return;
+  alertFor(e, l.title);
   if (e.type === 'log') startedAt.set(`${lane}:${e.stage}:log:${l.state.stages[e.stage].logs.length - 1}`, performance.now());
   if (e.type === 'output') startedAt.set(`${lane}:${e.stage}:out:${l.state.stages[e.stage].outputs.length - 1}`, performance.now());
   if (e.type === 'stage' && e.status !== 'idle' && !pinned && lane === follow) selected = { lane, stage: e.stage };
@@ -474,6 +489,27 @@ $('motion').addEventListener('change', () => {
   render();
 });
 addEventListener('resize', () => render());
+
+try { soundOn = localStorage.getItem('sf-sound') !== 'off'; } catch { /* storage blocked */ }
+$('sound').checked = soundOn;
+$('sound').addEventListener('change', () => {
+  soundOn = $('sound').checked;
+  try { localStorage.setItem('sf-sound', soundOn ? 'on' : 'off'); } catch { /* storage blocked */ }
+  if (soundOn) { sound.unlock(); sound.play('done'); }
+});
+$('run').addEventListener('click', () => sound.unlock());
+if (!canNotify()) {
+  $('notify').disabled = true;
+  $('notify-label').title = 'This browser does not support notifications';
+} else {
+  $('notify').addEventListener('change', async () => {
+    if (!$('notify').checked) { notifyOn = false; return; }
+    const result = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
+    notifyOn = result === 'granted';
+    $('notify').checked = notifyOn;
+    if (!notifyOn) showMessage('Notifications are blocked for this site. Allow them in your browser settings to get alerts when this tab is in the background.');
+  });
+}
 
 $('live-label').classList.add('disabled');
 $('live-label').title = 'Live mode runs locally';

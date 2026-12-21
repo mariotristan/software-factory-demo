@@ -13,6 +13,10 @@ The page is animated for learning: a request token travels between stages, agent
 
 Each stage has its own character: Request, Planner, Coder, Tester, Security and Deployer. Before you run anything, the page shows all six with a one-line role each. Click one to hear what it does, in its own words. During a run the characters show what is happening: idle ones are muted, working ones bob, finished ones get a check mark, and a failed one shakes with a red ring. The detail panel shows the selected agent large, with its explanation as a speech bubble. The characters come from one sprite sheet, `web/assets/ai-agent-sprites.webp`, cropped with CSS. They respect the **Animations** switch too.
 
+## Sounds and notifications
+
+Short synthesized tones (no audio files) mark the moments that matter: a stage finishing, a failing test, an item waiting for approval, and an item shipping or stopping. The **Sounds** switch is on by default and your choice is remembered. Parallel lanes are rate-limited so they do not pile up. The **Notifications** switch asks the browser for permission and then shows a desktop notification when an item needs your approval or finishes while this tab is in the background. Either way, the tab title shows `(N) Waiting for you` while items need a decision. The mapping from events to cues lives in `web/alerts.js` and is tested.
+
 ## Parallel lanes
 
 A factory works on many things at once, so the page shows one lane per work item, all moving together. Each lane has its own agents, tests, self-fix loop and approval. A shared **Waiting for you** queue collects the approvals, and a summary strip shows how many items shipped, how many stopped, and how long the batch took in parallel compared with one after another.
