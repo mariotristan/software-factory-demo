@@ -81,9 +81,9 @@ export function createServer({ llmFactory, srcDir, webDir }) {
     run.write = write;
 
     const guardedLlm = {
-      complete: (system, user) => (run.closed
+      complete: (system, user, opts) => (run.closed
         ? Promise.reject(new Error('Run cancelled'))
-        : llm.complete(system, user, { signal: run.controller.signal })),
+        : llm.complete(system, user, { ...opts, signal: run.controller.signal })),
     };
     run.llm = guardedLlm;
     try {

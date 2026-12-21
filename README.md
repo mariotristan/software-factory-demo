@@ -27,6 +27,10 @@ Live mode does the same on its own. When two items wait at the gate, the server 
 
 When a run has finished, **Save this run** (under "What this means for you") downloads every item as one JSON file, and **Save this item's recording** in an item's detail panel downloads just that item (a plain recording that also works with `?rec=<url>`). In Recorded mode, **Load a saved run** opens such a file and adds it to the Scenario list, so you can replay it. Live runs are also kept in your browser (the newest five) and appear in the Scenario list as "Saved run". Nothing leaves your machine. Before anything is written, the page refuses to save text that looks like an API key, the key variable, or a home folder path. Limits: replaying a run you stopped or merged ends the same way it did, and a run bigger than about 500 KB is not kept in the browser list.
 
+## Cost and delivery numbers
+
+Under "What this means for you" the page shows four more figures once items finish: **average time from request to shipped** (time spent working, not waiting for you), **the share of finished items stopped before deploy** (the change failure rate in the DORA research linked on the page), **average wait for your approval**, and an **estimated model cost**. In Live mode the cost comes from the token counts the model API returns for every call. The rates in `web/metrics.js` ($3 in / $15 out per million tokens) are an illustrative assumption, not a quote: put your own contract rates there. Recorded runs include sample token counts, and the page says so. Per-lane token totals are on each lane's events as `usage` entries.
+
 ## Parallel lanes
 
 A factory works on many things at once, so the page shows one lane per work item, all moving together. Each lane has its own agents, tests, self-fix loop and approval. A shared **Waiting for you** queue collects the approvals, and a summary strip shows how many items shipped, how many stopped, and how long the batch took in parallel compared with one after another.

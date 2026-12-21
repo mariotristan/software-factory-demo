@@ -6,7 +6,7 @@ import { laneActiveMs } from '../state.js';
 import { validateEvents } from '../validate.js';
 
 const DIR = new URL('../recordings/', import.meta.url);
-const TYPES = new Set(['stage', 'log', 'output', 'gate', 'metrics', 'error', 'end']);
+const TYPES = new Set(['stage', 'log', 'output', 'gate', 'metrics', 'usage', 'error', 'end']);
 const STAGES = new Set(['requirement', 'planner', 'coder', 'tester', 'security', 'deployer']);
 const files = readdirSync(DIR).filter((f) => f.endsWith('.json') && f !== 'batch.json' && f !== 'conflict-batch.json');
 const EXPECTED_OUTCOME = { 'security-stop.json': 'failed' }; // every other recording ends deployed

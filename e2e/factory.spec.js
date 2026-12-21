@@ -162,3 +162,14 @@ test('one item can be saved from its detail panel', async ({ page }) => {
   expect(Array.isArray(events)).toBe(true);
   expect(events.at(-1).type).toBe('end');
 });
+
+test('delivery metrics and an estimated cost appear when items finish, labelled as sample numbers', async ({ page }) => {
+  await open(page);
+  await expect(page.locator('#m-cost')).toHaveText('—');
+  await page.click('#run');
+  await expect.poll(async () => { await approveAll(page); return page.locator('#m-shipped').textContent(); }).toBe('3/4');
+  await expect(page.locator('#m-lead')).toHaveText(/^\d+(\.\d)?s$/);
+  await expect(page.locator('#m-fail')).toHaveText('25%'); // one of four items was stopped
+  await expect(page.locator('#m-cost')).toHaveText(/^\$\d/);
+  await expect(page.locator('#metrics-note')).toContainText('sample numbers');
+});

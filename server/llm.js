@@ -2,7 +2,7 @@ export const MODEL = 'claude-sonnet-5-5';
 
 export function createLlm(apiKey, fetchFn = fetch) {
   return {
-    async complete(system, user, { signal } = {}) {
+    async complete(system, user, { signal, onUsage } = {}) {
       const res = await fetchFn('https://api.anthropic.com/v1/messages', {
         method: 'POST',
         signal,
@@ -20,6 +20,9 @@ export function createLlm(apiKey, fetchFn = fetch) {
       });
       if (!res.ok) throw new Error(`Model API error (HTTP ${res.status})`);
       const data = await res.json();
+      if (onUsage && Number.isFinite(data.usage?.input_tokens) && Number.isFinite(data.usage?.output_tokens)) {
+        onUsage({ inputTokens: data.usage.input_tokens, outputTokens: data.usage.output_tokens });
+      }
       return data.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
     },
   };

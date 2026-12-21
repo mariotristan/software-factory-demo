@@ -22,11 +22,13 @@ export function diffFile(file, oldText) {
   ].join('\n');
 }
 
-export async function runPipeline({ llm, requirement, srcDir, emit, waitForApproval, now = Date.now, signal }) {
+export async function runPipeline({ llm: model, requirement, srcDir, emit, waitForApproval, now = Date.now, signal }) {
   const t0 = now();
   const send = (e) => emit({ at: now() - t0, ...e });
   const stage = (id, status) => send({ type: 'stage', stage: id, status });
   let current = 'requirement';
+  // Every model call reports its token usage, tagged with the stage that asked.
+  const llm = { complete: (system, user, opts) => model.complete(system, user, { ...opts, onUsage: (u) => send({ type: 'usage', stage: current, ...u }) }) };
   let sandbox;
 
   const begin = (id) => { current = id; stage(id, 'running'); };

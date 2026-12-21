@@ -1,6 +1,7 @@
 import { loadRecording, replay, loadScenario, replayAll } from './player.js';
 import { STAGE_IDS, initialBatch, reduceBatch, batchSummary, splitRequirements, blockedLanes, corrections, unfinishedLanes } from './state.js';
 import { toTeam } from './panel.js';
+import { deliveryMetrics, PRICES } from './metrics.js';
 import { laneRecording, scenarioBundle, findSecrets, parseBundle, saveRun, listRuns } from './export.js';
 import { cueFor, notificationFor, titleFor, createSound, canNotify, showNotification } from './alerts.js';
 import { typedSlice, parseTestSummary, progressFraction } from './motion.js';
@@ -321,6 +322,17 @@ function renderSummary() {
   $('m-time-note').textContent = ended.length > 1
     ? `in parallel, instead of ${t.sequentialSeconds}s one after another`
     : 'time until the item finished';
+  const dm = deliveryMetrics(batch);
+  const secs = (v) => (v === null ? '—' : `${v}s`);
+  $('m-lead').textContent = secs(dm.leadSeconds);
+  $('m-fail').textContent = dm.failureRate === null ? '—' : `${Math.round(dm.failureRate * 100)}%`;
+  $('m-wait').textContent = secs(dm.approvalWaitSeconds);
+  $('m-cost').textContent = dm.costUsd === null ? '—' : `$${dm.costUsd < 0.1 ? dm.costUsd.toFixed(3) : dm.costUsd.toFixed(2)}`;
+  $('m-cost-note').textContent = dm.costUsd === null ? 'estimated model cost' : `estimated model cost (${dm.tokens.toLocaleString()} tokens)`;
+  $('metrics-note').hidden = dm.ended === 0;
+  $('metrics-note').textContent = runMode === 'live'
+    ? `Cost is an estimate at illustrative rates ($${PRICES.input} in / $${PRICES.output} out per million tokens). Put your own rates in web/metrics.js.`
+    : 'These figures come from a recorded run, so they are sample numbers. Run live mode to see your own. Cost uses illustrative rates.';
   const fixes = batch.lanes.reduce((n, l) => n + corrections(l.state.metrics), 0);
   $('m-fixes').textContent = ended.length ? String(fixes) : '—';
 }

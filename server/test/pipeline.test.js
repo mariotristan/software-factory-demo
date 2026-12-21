@@ -231,3 +231,13 @@ test('a gate that resolves "merged" ends the lane as merged, without deploying',
   assert.ok(events.some((e) => e.type === 'gate' && e.status === 'merged'));
   assert.equal(stagesOf(events).includes('deployer:running'), false);
 });
+
+test('model usage is reported as usage events tagged with the stage that asked', async () => {
+  const events = [];
+  const replies = happy();
+  const llm = { complete: async (s, u, opts) => { opts?.onUsage?.({ inputTokens: 100, outputTokens: 10 }); return replies.shift(); } };
+  await runPipeline({ llm, requirement: 'x', srcDir: SRC, emit: (e) => events.push(e), waitForApproval: async () => true });
+  const usage = events.filter((e) => e.type === 'usage');
+  assert.deepEqual(usage.map((e) => e.stage), ['planner', 'coder', 'security']);
+  assert.ok(usage.every((e) => e.inputTokens === 100 && e.outputTokens === 10));
+});

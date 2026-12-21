@@ -37,6 +37,13 @@
   "status": "done"
  },
  {
+  "at": 1300,
+  "type": "usage",
+  "stage": "planner",
+  "inputTokens": 1200,
+  "outputTokens": 260
+ },
+ {
   "at": 1500,
   "type": "stage",
   "stage": "coder",
@@ -60,6 +67,13 @@
   "type": "stage",
   "stage": "coder",
   "status": "done"
+ },
+ {
+  "at": 2700,
+  "type": "usage",
+  "stage": "coder",
+  "inputTokens": 2600,
+  "outputTokens": 1500
  },
  {
   "at": 2900,
@@ -106,6 +120,13 @@
   "status": "failed"
  },
  {
+  "at": 5200,
+  "type": "usage",
+  "stage": "security",
+  "inputTokens": 1900,
+  "outputTokens": 240
+ },
+ {
   "at": 5500,
   "type": "stage",
   "stage": "coder",
@@ -129,6 +150,13 @@
   "type": "stage",
   "stage": "coder",
   "status": "done"
+ },
+ {
+  "at": 6600,
+  "type": "usage",
+  "stage": "coder",
+  "inputTokens": 2600,
+  "outputTokens": 1500
  },
  {
   "at": 6800,
@@ -173,6 +201,13 @@
   "type": "stage",
   "stage": "security",
   "status": "done"
+ },
+ {
+  "at": 9000,
+  "type": "usage",
+  "stage": "security",
+  "inputTokens": 1900,
+  "outputTokens": 240
  },
  {
   "at": 9200,

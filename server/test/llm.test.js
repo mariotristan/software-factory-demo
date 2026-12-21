@@ -30,3 +30,12 @@ test('complete passes an abort signal to fetch', async () => {
   await createLlm('k', fetchFn).complete('s', 'u', { signal: ac.signal });
   assert.equal(seen, ac.signal);
 });
+
+test('complete reports token usage to onUsage, and tolerates a reply without usage', async () => {
+  const ok = (extra) => async () => ({ ok: true, status: 200, json: async () => ({ content: [{ type: 'text', text: 'x' }], ...extra }) });
+  const seen = [];
+  await createLlm('k', ok({ usage: { input_tokens: 120, output_tokens: 45 } })).complete('s', 'u', { onUsage: (u) => seen.push(u) });
+  assert.deepEqual(seen, [{ inputTokens: 120, outputTokens: 45 }]);
+  await createLlm('k', ok({})).complete('s', 'u', { onUsage: (u) => seen.push(u) });
+  assert.equal(seen.length, 1, 'no usage in the reply means no callback');
+});

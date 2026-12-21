@@ -35,6 +35,11 @@ export function reduce(state, e) {
     }
     case 'metrics':
       return { ...state, metrics: { cycleSeconds: e.cycleSeconds, checksPassed: e.checksPassed, checksTotal: e.checksTotal, fixes: e.fixes ?? 0, securityFixes: e.securityFixes ?? 0 } };
+    case 'usage': {
+      if (!Number.isFinite(e.inputTokens) || !Number.isFinite(e.outputTokens)) return state;
+      const u = state.usage ?? { inputTokens: 0, outputTokens: 0, calls: 0 };
+      return { ...state, usage: { inputTokens: u.inputTokens + e.inputTokens, outputTokens: u.outputTokens + e.outputTokens, calls: u.calls + 1 } };
+    }
     case 'error':
       return { ...state, error: e.message };
     case 'end':

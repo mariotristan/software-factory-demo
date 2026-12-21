@@ -1,0 +1,53 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { initialBatch, reduceBatch, reduce, initialState } from '../state.js';
+import { costUsd, deliveryMetrics, approvalWaitMs, PRICES } from '../metrics.js';
+
+test('usage events add up per lane', () => {
+  let s = initialState();
+  s = reduce(s, { at: 1, type: 'usage', stage: 'planner', inputTokens: 100, outputTokens: 20 });
+  s = reduce(s, { at: 2, type: 'usage', stage: 'coder', inputTokens: 50, outputTokens: 5 });
+  assert.deepEqual(s.usage, { inputTokens: 150, outputTokens: 25, calls: 2 });
+  assert.equal(reduce(initialState(), { at: 0, type: 'usage', inputTokens: 'x', outputTokens: 1 }).usage, undefined, 'bad numbers are ignored');
+});
+
+test('costUsd multiplies tokens by the per-million rates', () => {
+  assert.equal(costUsd({ inputTokens: 1_000_000, outputTokens: 1_000_000 }, { input: 3, output: 15 }), 18);
+  assert.equal(costUsd({ inputTokens: 0, outputTokens: 0 }), 0);
+  assert.ok(PRICES.input > 0 && PRICES.output > 0);
+});
+
+test('approvalWaitMs is the time between a gate waiting and its decision', () => {
+  const ev = [{ at: 0, type: 'stage' }, { at: 1000, type: 'gate', status: 'waiting' }, { at: 4000, type: 'gate', status: 'approved' }];
+  assert.equal(approvalWaitMs(ev), 3000);
+  assert.equal(approvalWaitMs([{ at: 1, type: 'gate', status: 'waiting' }]), 0, 'still waiting counts as nothing yet');
+});
+
+const lane = (run, events) => events.map((e) => ({ ...e, run }));
+const build = (...groups) => groups.flat().reduce(reduceBatch, initialBatch(['A', 'B', 'C']));
+
+test('deliveryMetrics: lead time, failure rate, correction rate, wait and cost', () => {
+  const b = build(
+    lane(0, [
+      { at: 0, type: 'usage', stage: 'planner', inputTokens: 1000, outputTokens: 100 },
+      { at: 1000, type: 'gate', status: 'waiting' }, { at: 3000, type: 'gate', status: 'approved' },
+      { at: 5000, type: 'metrics', cycleSeconds: 3, checksPassed: 1, checksTotal: 1, fixes: 1 },
+      { at: 5000, type: 'end', outcome: 'deployed' }]),
+    lane(1, [{ at: 0, type: 'end', outcome: 'failed' }]),
+  );
+  const m = deliveryMetrics(b);
+  assert.equal(m.ended, 2);
+  assert.equal(m.leadSeconds, 3, 'active time of the shipped item, minus the time waiting for you');
+  assert.equal(m.failureRate, 0.5);
+  assert.equal(m.correctionRate, 0.5);
+  assert.equal(m.approvalWaitSeconds, 2);
+  assert.equal(m.tokens, 1100);
+  assert.ok(m.costUsd > 0);
+});
+
+test('deliveryMetrics returns nulls before anything has ended', () => {
+  const m = deliveryMetrics(initialBatch(['A']));
+  assert.equal(m.ended, 0);
+  for (const k of ['leadSeconds', 'failureRate', 'correctionRate', 'approvalWaitSeconds']) assert.equal(m[k], null, k);
+  assert.equal(m.costUsd, null, 'no usage means no cost figure');
+});
