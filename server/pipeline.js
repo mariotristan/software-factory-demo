@@ -22,7 +22,7 @@ function diffFile(file, oldText) {
   ].join('\n');
 }
 
-export async function runPipeline({ llm, requirement, srcDir, emit, waitForApproval, now = Date.now }) {
+export async function runPipeline({ llm, requirement, srcDir, emit, waitForApproval, now = Date.now, signal }) {
   const t0 = now();
   const send = (e) => emit({ at: now() - t0, ...e });
   const stage = (id, status) => send({ type: 'stage', stage: id, status });
@@ -68,7 +68,7 @@ export async function runPipeline({ llm, requirement, srcDir, emit, waitForAppro
       for (;;) {
         begin('tester');
         send({ type: 'log', stage: 'tester', text: fixes || securityFixes ? 'Running the tests again...' : 'Running the test suite...' });
-        tests = await sandbox.runTests();
+        tests = await sandbox.runTests({ signal });
         send({ type: 'output', stage: 'tester', kind: 'tests', content: `${tests.passed} passed, ${tests.failed} failed` });
         if (tests.failed === 0) break;
         stage('tester', 'failed');

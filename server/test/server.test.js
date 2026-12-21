@@ -499,3 +499,33 @@ test('resolve validates its input', async () => {
     assert.equal((await resolveRun(s.base, { runs: [0, 2], keep: 0 })).status, 409, 'no such conflict');
   } finally { await s.close(); }
 });
+
+// ---------- cancelling a run stops its tests ----------
+
+import { mkdtempSync as mkd, readFileSync as readf, existsSync as ex } from 'node:fs';
+import { tmpdir as tdir } from 'node:os';
+import nodePath from 'node:path';
+
+test('a disconnect kills the test processes of a run that is still testing', async () => {
+  const pidFile = nodePath.join(mkd(nodePath.join(tdir(), 'factory-srv-')), 'pid');
+  const hanging = `import { test } from 'node:test'; import { writeFileSync } from 'node:fs';
+test('hangs', () => { writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); for (;;) {} });`;
+  const llm = () => ({
+    complete: async (system) => {
+      if (system.includes('planning agent')) return 'plan\n1. add tests';
+      return JSON.stringify({ files: [{ path: 'test/hang.test.js', content: hanging }] });
+    },
+  });
+  const s = await start(llm);
+  const ac = new AbortController();
+  try {
+    const run = await openBatch(s.base, ['one', 'two'], ac.signal);
+    const waitFor = async (fn) => { const t0 = Date.now(); while (!fn()) { if (Date.now() - t0 > 20000) throw new Error('timed out'); await new Promise((r) => setTimeout(r, 50)); } };
+    await waitFor(() => ex(pidFile));
+    const pid = Number(readf(pidFile, 'utf8'));
+    ac.abort(); // the presenter pressed Reset
+    run.res.body?.cancel?.().catch(() => {});
+    const alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
+    await waitFor(() => !alive());
+  } finally { await s.close(); }
+});

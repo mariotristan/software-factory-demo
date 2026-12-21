@@ -84,3 +84,53 @@ test('model-written tests run without the API key in their environment', () =>
       if (prev === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = prev;
     }
   }));
+
+// ---------- runaway tests are killed with their whole process group ----------
+
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+const until = async (fn, ms = 5000) => { const t0 = Date.now(); while (!fn()) { if (Date.now() - t0 > ms) return false; await new Promise((r) => setTimeout(r, 50)); } return true; };
+
+// A test file that records its own pid and then never finishes.
+const hangingTest = (pidFile) => `import { test } from 'node:test'; import { writeFileSync } from 'node:fs';
+test('hangs', () => { writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); for (;;) {} });`;
+const pidFileIn = () => path.join(mkdtempSync(path.join(tmpdir(), 'factory-pid-')), 'pid');
+const readPid = (f) => Number(readFileSync(f, 'utf8'));
+import { existsSync as exists } from 'node:fs';
+
+test('the timeout kills the test subprocess too, and reports a failure', () =>
+  withSandbox(async (sb) => {
+    const pidFile = pidFileIn();
+    await sb.applyFiles([{ path: 'test/hang.test.js', content: hangingTest(pidFile) }]);
+    const r = await sb.runTests({ timeoutMs: 1500 });
+    assert.ok(r.failed >= 1);
+    assert.ok(exists(pidFile), 'the hanging test started');
+    assert.ok(await until(() => !alive(readPid(pidFile))), 'the hanging test process is gone');
+  }));
+
+test('aborting stops the tests quickly and kills their processes', () =>
+  withSandbox(async (sb) => {
+    const pidFile = pidFileIn();
+    await sb.applyFiles([{ path: 'test/hang.test.js', content: hangingTest(pidFile) }]);
+    const ac = new AbortController();
+    const pending = sb.runTests({ signal: ac.signal });
+    assert.ok(await until(() => exists(pidFile)), 'the hanging test started');
+    const t0 = Date.now();
+    ac.abort();
+    const r = await pending;
+    assert.ok(Date.now() - t0 < 3000, 'returned well before the 30s timeout');
+    assert.ok(r.failed >= 1);
+    assert.ok(await until(() => !alive(readPid(pidFile))), 'the hanging test process is gone');
+  }));
+
+test('an already-aborted signal never starts the tests', () =>
+  withSandbox(async (sb) => {
+    const ac = new AbortController();
+    ac.abort();
+    const r = await sb.runTests({ signal: ac.signal });
+    assert.equal(r.passed, 0);
+    assert.ok(r.failed >= 1);
+  }));

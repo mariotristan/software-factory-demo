@@ -89,6 +89,7 @@ export function createServer({ llmFactory, srcDir, webDir }) {
         llm: guardedLlm,
         requirement,
         srcDir,
+        signal: run.controller.signal,
         emit: (e) => write(tag ? { ...e, run: i } : e),
         waitForApproval: ({ changes, originals } = {}) => (run.closed
           ? Promise.resolve(false)

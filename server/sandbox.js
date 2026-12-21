@@ -1,5 +1,5 @@
 import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { execFile } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import path from 'node:path';
 
 const DEFAULT_TMP_ROOT = new URL('../.tmp/', import.meta.url).pathname;
@@ -36,16 +36,38 @@ export async function createSandbox(srcDir) {
         await writeFile(abs, content);
       }
     },
-    runTests() {
+    // Runs the sandbox tests in their own process group, so a timeout or an abort kills `node --test`
+    // and every test subprocess it started (a runaway test must not outlive its run).
+    runTests({ signal, timeoutMs = 30_000 } = {}) {
       return new Promise((resolve) => {
+        const finish = (output, code, stopped) => {
+          const counts = parseCounts(output);
+          if ((stopped || code !== 0) && counts.failed === 0 && counts.passed === 0) counts.failed = 1; // crash, timeout or abort
+          resolve({ ...counts, output });
+        };
+        if (signal?.aborted) return finish('Run cancelled\n', 1, true);
         // Minimal environment: model-written tests must never see the API key, and a parent
         // `node --test` leaks NODE_TEST_CONTEXT, which switches the child to a machine-readable reporter.
         const env = { PATH: process.env.PATH, HOME: process.env.HOME };
-        execFile(process.execPath, ['--test', '--test-reporter=tap', 'test/*.test.js'], { cwd: dir, env, timeout: 30_000 }, (err, stdout, stderr) => {
-          const output = `${stdout}${stderr}`;
-          const counts = parseCounts(output);
-          if (err && counts.failed === 0 && counts.passed === 0) counts.failed = 1; // crash or timeout
-          resolve({ ...counts, output });
+        const child = spawn(process.execPath, ['--test', '--test-reporter=tap', 'test/*.test.js'], {
+          cwd: dir, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'],
+        });
+        let output = '';
+        let stopped = false;
+        const collect = (d) => { if (output.length < 1_000_000) output += d; };
+        child.stdout.on('data', collect);
+        child.stderr.on('data', collect);
+        const killGroup = () => {
+          stopped = true;
+          try { process.kill(-child.pid, 'SIGKILL'); } catch { /* already gone */ }
+        };
+        const timer = setTimeout(killGroup, timeoutMs);
+        signal?.addEventListener('abort', killGroup, { once: true });
+        child.on('error', () => { clearTimeout(timer); finish(output, 1, true); });
+        child.on('close', (code) => {
+          clearTimeout(timer);
+          signal?.removeEventListener('abort', killGroup);
+          finish(output, code, stopped);
         });
       });
     },
