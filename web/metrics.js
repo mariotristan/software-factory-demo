@@ -1,4 +1,5 @@
 import { laneActiveMs, corrections } from './state.js';
+import { MODELS } from './settings.js';
 
 // Illustrative rates in US dollars per million tokens. They are an assumption, not a quote:
 // replace them with the rates on your own contract for the model in server/llm.js.
@@ -9,6 +10,20 @@ export const PRICES = { input: 3, output: 15 };
 export const DEFAULT_MANUAL_MINUTES = 180;
 
 export const formatUsd = (v) => (v === null || v === undefined ? '—' : `$${v < 0.1 ? v.toFixed(3) : v.toFixed(2)}`);
+
+// Cost of a lane's usage. Calls that name a model use that model's price; anything else uses the default rates.
+export function costOf(usage, prices = PRICES) {
+  if (!usage) return 0;
+  const by = usage.byModel ?? {};
+  let named = { inputTokens: 0, outputTokens: 0 };
+  let total = 0;
+  for (const [id, u] of Object.entries(by)) {
+    const p = MODELS.find((m) => m.id === id)?.prices ?? prices;
+    total += costUsd(u, p);
+    named = { inputTokens: named.inputTokens + u.inputTokens, outputTokens: named.outputTokens + u.outputTokens };
+  }
+  return total + costUsd({ inputTokens: usage.inputTokens - named.inputTokens, outputTokens: usage.outputTokens - named.outputTokens }, prices);
+}
 
 export const costUsd = (usage, prices = PRICES) =>
   ((usage?.inputTokens ?? 0) * prices.input + (usage?.outputTokens ?? 0) * prices.output) / 1_000_000;
@@ -38,6 +53,7 @@ export function deliveryMetrics(batch) {
     outputTokens: u.outputTokens + (l.state.usage?.outputTokens ?? 0),
     calls: u.calls + (l.state.usage?.calls ?? 0),
   }), { inputTokens: 0, outputTokens: 0, calls: 0 });
+  const cost = batch.lanes.reduce((n, l) => n + costOf(l.state.usage), 0);
   const secs = (ms) => (ms === null ? null : Math.round(ms / 100) / 10);
   return {
     ended: ended.length,
@@ -46,7 +62,7 @@ export function deliveryMetrics(batch) {
     correctionRate: ended.length ? ended.filter((l) => corrections(l.state.metrics) > 0).length / ended.length : null,
     approvalWaitSeconds: secs(mean(waits)),
     tokens: usage.inputTokens + usage.outputTokens,
-    costUsd: usage.calls ? costUsd(usage) : null,
+    costUsd: usage.calls ? cost : null,
   };
 }
 
@@ -57,7 +73,7 @@ export function itemCosts(batch) {
     return {
       title: l.title,
       tokens: (u?.inputTokens ?? 0) + (u?.outputTokens ?? 0),
-      costUsd: u?.calls ? costUsd(u) : null,
+      costUsd: u?.calls ? costOf(u) : null,
       seconds: Math.round(laneActiveMs(l.events) / 100) / 10,
       outcome: l.state.outcome ?? null,
     };

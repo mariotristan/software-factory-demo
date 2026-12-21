@@ -54,9 +54,24 @@ The rules live in an optional `factory.config.json` next to `package.json` (copy
 
 The page explains the active rules in "The rules this factory follows" (recorded runs show the defaults). Not configurable yet: the list of stages itself. Adding or removing a stage also needs an avatar, a caption and test hooks, so it is a follow-up on issue #17.
 
-### Five tabs: Intro, Set up, Run, Results and Audit trail
+### Six tabs: Intro, Set up, Run, Results, Audit trail and Settings
 
-The page opens on **Intro**: what a software factory is, with links to learn more, and six ideas to look for (one agent one job, parallel lanes, self-correction, a person decides, conflicts, rules). **Set up** holds the factory's rules, Meet the team and the requests. **Run** holds the work items and the approval queue. **Results** holds what shipped, the delivery numbers, a comparison of rule sets, cost per item and the Save this run and Copy replay link buttons. **Audit trail** lists every action, item by item. Pressing **Run pipeline** switches to Run by itself, a **See the results** button appears on Run when every item has finished, and **Reset** goes back to Set up. While you are on another tab, the Run tab shows a badge with how many items wait for your approval. The tabs work with the keyboard (left and right arrows, Home and End), error messages show above all of them, and presenter steps switch to the right tab on their own.
+The page opens on **Intro**: what a software factory is, with links to learn more, and six ideas to look for (one agent one job, parallel lanes, self-correction, a person decides, conflicts, rules). **Set up** holds the factory's rules, Meet the team and the requests. **Run** holds the work items and the approval queue. **Results** holds what shipped, the delivery numbers, a comparison of rule sets, cost per item and the Save this run and Copy replay link buttons. **Audit trail** lists every action, item by item. **Settings** is where you configure the factory (below). Pressing **Run pipeline** switches to Run by itself, a **See the results** button appears on Run when every item has finished, and **Reset** goes back to Set up. While you are on another tab, the Run tab shows a badge with how many items wait for your approval. The tabs work with the keyboard (left and right arrows, Home and End), error messages show above all of them, and presenter steps switch to the right tab on their own.
+
+## Settings: configure each agent
+
+The **Settings** tab edits the factory's rules (fix attempts, security strictness, approvals, items at once) and, for each of the agents (planner, coder, fixer, security fixer, merger, comparer, security reviewer and intake):
+
+- **Model**, from a short list (`MODELS` in `web/settings.js`, with illustrative prices you should replace with your own rates). Cost on Results uses the price of the model each call used.
+- **Extra instructions**, up to 2000 characters, added after the built-in prompt. The built-in prompt states the reply format the pipeline parses, and the format is restated after your text, so extra instructions cannot break it.
+- **Longest reply** in tokens (256 to 8192).
+- **Run this agent**, for the two optional agents only: switch off the comparer (no early overlap warning) or the security reviewer (that step is skipped, and the page says so). Required agents cannot be switched off.
+
+Every changed field is marked "Changed from default", a line at the top says how many settings differ, and Save, Discard changes and Reset to defaults work as they say. Errors appear next to the field, are announced to screen readers and move focus to the first one; Save is never disabled. You can download the settings as `factory.config.json` and load one from a file (it is checked, and applied to the form only until you press Save). The Meet the team cards and the rules panel show each agent's model and whether it has extra instructions.
+
+Saving writes `factory.config.json` (git-ignored; see `factory.config.example.json`) in one step, through a temporary file, and applies to the next run. A run already going keeps its settings, so saving is refused while one is in progress. On the recorded demo there is no server, so the tab is read-only and shows the defaults. The same checks run in the page and on the server (`web/settings.js`).
+
+How it is kept safe: the server only accepts a change from this machine (loopback address and a local `Host` header), only from this page (the `Origin` must be the server itself, which stops other websites and DNS rebinding), only as JSON, and refuses text that looks like an API key or a home-folder path. The API key never goes through the page: it stays in `ANTHROPIC_API_KEY` in your shell. `GET /api/settings` and `PUT /api/settings` are the API.
 
 ## Saving and loading runs
 

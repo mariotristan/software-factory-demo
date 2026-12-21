@@ -89,3 +89,37 @@ test('formatUsd keeps small amounts readable', () => {
   assert.equal(formatUsd(0.0123), '$0.012');
   assert.equal(formatUsd(1.234), '$1.23');
 });
+
+import { costOf } from '../metrics.js';
+
+test('usage events with a model are kept per model, and cost uses each model\'s own price', () => {
+  let s = initialState();
+  s = reduce(s, { at: 1, type: 'usage', stage: 'planner', model: 'claude-haiku-5-5', inputTokens: 1_000_000, outputTokens: 0 });
+  s = reduce(s, { at: 2, type: 'usage', stage: 'coder', model: 'claude-opus-5-5', inputTokens: 1_000_000, outputTokens: 0 });
+  s = reduce(s, { at: 3, type: 'usage', stage: 'coder', inputTokens: 1_000_000, outputTokens: 0 });
+  assert.equal(s.usage.inputTokens, 3_000_000);
+  assert.equal(s.usage.calls, 3);
+  assert.deepEqual(s.usage.byModel, { 'claude-haiku-5-5': { inputTokens: 1_000_000, outputTokens: 0 }, 'claude-opus-5-5': { inputTokens: 1_000_000, outputTokens: 0 } });
+  // haiku $1 + opus $5 + the unlabelled call at the default rate $3
+  assert.equal(costOf(s.usage), 9);
+});
+
+test('usage without any model keeps its old shape and the default price', () => {
+  const s = reduce(initialState(), { at: 1, type: 'usage', inputTokens: 1_000_000, outputTokens: 1_000_000 });
+  assert.deepEqual(s.usage, { inputTokens: 1_000_000, outputTokens: 1_000_000, calls: 1 });
+  assert.equal(costOf(s.usage), 18);
+  assert.equal(costOf(undefined), 0);
+});
+
+test('an unknown model name is priced at the default rate rather than breaking the totals', () => {
+  const s = reduce(initialState(), { at: 1, type: 'usage', model: 'mystery', inputTokens: 1_000_000, outputTokens: 0 });
+  assert.equal(costOf(s.usage), 3);
+});
+
+test('deliveryMetrics and itemCosts use the per-model price', () => {
+  const b = build(lane(0, [
+    { at: 0, type: 'usage', stage: 'planner', model: 'claude-haiku-5-5', inputTokens: 1_000_000, outputTokens: 0 },
+    { at: 5, type: 'end', outcome: 'deployed' }]));
+  assert.equal(deliveryMetrics(b).costUsd, 1);
+  assert.equal(itemCosts(b)[0].costUsd, 1);
+});

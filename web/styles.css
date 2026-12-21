@@ -293,3 +293,26 @@ select.plain { color: #000; border: 2px solid var(--dark); background: #fff; }
 .intake { margin-top: 16px; border-top: 2px solid var(--light); padding-top: 12px; }
 .intake summary { cursor: pointer; font-weight: 700; }
 .intake textarea { margin: 6px 0; }
+
+/* Settings tab */
+.settings-summary { font-weight: 700; color: var(--dark); margin: 4px 0 12px; }
+.settings-group { border: 2px solid var(--light); border-radius: var(--radius); padding: 12px 16px 16px; margin: 0 0 16px; min-width: 0; }
+.settings-group legend { font-weight: 800; padding: 0 8px; }
+.field-grid, .agent-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px 20px; }
+.agent-grid .settings-group { margin: 0; }
+.field { margin: 8px 0; min-width: 0; }
+.field-head { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-bottom: 4px; }
+.field-label { font-weight: 700; }
+.field input[type=number], .field select, .field textarea { width: 100%; max-width: 100%; font: inherit; padding: 8px 10px; border: 2px solid var(--light); border-radius: 10px; background: #fff; color: #000; }
+.field select.plain { border-radius: 10px; }
+.field input[aria-invalid=true], .field select[aria-invalid=true], .field textarea[aria-invalid=true] { border-color: var(--coral-dark); }
+.field-help { margin: 4px 0 0; font-size: .85rem; }
+.format-note { margin: 2px 0 0; font-size: .8rem; }
+.field-error { color: var(--coral-dark); font-weight: 700; margin: 4px 0 0; }
+.check { display: inline-flex; gap: 8px; align-items: center; }
+.file-button { display: inline-flex; gap: 8px; align-items: center; font-size: .9rem; }
+.file-button.disabled { opacity: .5; }
+.file-button input[type=file]::file-selector-button { font: inherit; border-radius: 999px; border: 2px solid var(--dark); background: #fff; color: var(--dark); padding: 6px 16px; margin-right: 8px; cursor: pointer; }
+.team-card .tm { display: block; margin-top: 4px; font-size: .75rem; color: var(--dark); font-weight: 600; }
+.card textarea { max-width: 100%; }
+.pill[hidden] { display: none; }

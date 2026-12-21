@@ -67,3 +67,30 @@ test('changedFields lists what differs from the defaults, by path', () => {
   const { settings } = validateSettings({ maxFixes: 0, agents: { coder: { model: 'claude-haiku-5-5' }, comparer: { enabled: false } } });
   assert.deepEqual(changedFields(settings).sort(), ['agents.coder.model', 'agents.comparer.enabled', 'maxFixes']);
 });
+
+import { describeAgents, teamNote, modelLabel } from '../settings.js';
+
+test('modelLabel gives a friendly name and falls back to the id', () => {
+  assert.equal(modelLabel('claude-haiku-5-5'), 'Claude Haiku 5.5');
+  assert.equal(modelLabel('mystery'), 'mystery');
+});
+
+test('describeAgents says plainly what differs from the defaults', () => {
+  assert.deepEqual(describeAgents(DEFAULT_SETTINGS.agents), ['Every agent uses Claude Sonnet 5.5 with no extra instructions.']);
+  const { settings } = validateSettings({ agents: { coder: { model: 'claude-haiku-5-5', instructions: 'Use two-space indents.' }, reviewer: { enabled: false }, comparer: { enabled: false } } });
+  const lines = describeAgents(settings.agents);
+  assert.ok(lines.some((l) => /coder.*Claude Haiku 5\.5/i.test(l)));
+  assert.ok(lines.some((l) => /coder.*extra instructions \(22 characters\)/i.test(l)));
+  assert.ok(lines.some((l) => /security reviewer is switched off/i.test(l)));
+  assert.ok(lines.some((l) => /comparer is switched off.*early overlap warning/i.test(l)));
+  assert.ok(!lines.some((l) => /planner/i.test(l)), 'agents on the defaults are not listed');
+});
+
+test('teamNote shows the model and extra instructions on the agents that have a model', () => {
+  const { settings } = validateSettings({ agents: { planner: { model: 'claude-haiku-5-5', instructions: 'Short plans.' }, reviewer: { enabled: false } } });
+  assert.equal(teamNote('planner', settings.agents), 'Model: Claude Haiku 5.5. Extra instructions set.');
+  assert.equal(teamNote('coder', settings.agents), 'Model: Claude Sonnet 5.5.');
+  assert.equal(teamNote('security', settings.agents), 'Switched off in the settings.');
+  assert.equal(teamNote('tester', settings.agents), '', 'the tester and deployer are not model agents');
+  assert.equal(teamNote('requirement', settings.agents), '');
+});

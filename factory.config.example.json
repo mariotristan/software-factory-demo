@@ -2,5 +2,15 @@
   "maxFixes": 2,
   "securityBlocksOn": "high",
   "approvals": 1,
-  "maxParallel": 4
+  "maxParallel": 4,
+  "agents": {
+    "coder": {
+      "model": "claude-sonnet-5-5",
+      "instructions": "Use two-space indents and keep functions short.",
+      "maxTokens": 4096
+    },
+    "reviewer": {
+      "enabled": true
+    }
+  }
 }

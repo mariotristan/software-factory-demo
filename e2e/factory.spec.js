@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { DEFAULT_SETTINGS, validateSettings } from '../web/settings.js';
 
 async function open(page, tab = 'setup') {
   const errors = [];
@@ -343,6 +344,127 @@ test('live mode: the intake agent failing is reported without losing the ticket'
   await expect(page.locator('#intake-run')).toBeEnabled();
 });
 
+// The Settings tab is tested against a stand-in for /api/settings, so these tests never write the real config file.
+async function mockSettings(page, { canEdit = true, initial = {} } = {}) {
+  const state = { saved: validateSettings(initial).settings, puts: [] };
+  await page.route('**/api/settings', async (route) => {
+    const req = route.request();
+    if (req.method() === 'GET') return route.fulfill({ json: { settings: state.saved, defaults: DEFAULT_SETTINGS, canEdit } });
+    const body = req.postDataJSON();
+    state.puts.push(body);
+    const { settings, errors } = validateSettings(body);
+    if (errors.length) return route.fulfill({ status: 400, json: { error: errors[0].message, errors } });
+    state.saved = settings;
+    return route.fulfill({ json: { settings, defaults: DEFAULT_SETTINGS, canEdit } });
+  });
+  return state;
+}
+
+test('Settings: change fix attempts, save, and the rules panel shows the new rule', async ({ page }) => {
+  const state = await mockSettings(page);
+  await page.goto('/');
+  await page.getByRole('tab', { name: 'Settings' }).click();
+  await expect(page.locator('#settings-summary')).toHaveText('No settings differ from the defaults.');
+  await page.fill('#f-maxFixes', '0');
+  await expect(page.locator('[data-field=maxFixes] .changed')).toBeVisible();
+  await expect(page.locator('[data-field=maxParallel] .changed')).toBeHidden();
+  await expect(page.locator('#settings-summary')).toHaveText('1 setting differs from the defaults.');
+  await page.click('#settings-save');
+  await expect(page.locator('#settings-summary')).toContainText('Saved.');
+  expect(state.puts).toEqual([{ maxFixes: 0 }]);
+  await page.getByRole('tab', { name: 'Set up' }).click();
+  await page.locator('#policy summary').click();
+  await expect(page.locator('#policy-list')).toContainText('does not fix its own work');
+});
+
+test('Settings: an agent on another model and with instructions shows in the rules and on its team card', async ({ page }) => {
+  await mockSettings(page);
+  await page.goto('/');
+  await page.getByRole('tab', { name: 'Settings' }).click();
+  await page.selectOption('#f-agents-coder-model', 'claude-haiku-5-5');
+  await page.fill('#f-agents-coder-instructions', 'Use two-space indents.');
+  await expect(page.locator('[data-counter="agents.coder.instructions"]')).toHaveText('22 / 2000');
+  await page.uncheck('#f-agents-reviewer-enabled');
+  await page.click('#settings-save');
+  await expect(page.locator('#settings-summary')).toContainText('3 settings differ');
+  await page.getByRole('tab', { name: 'Set up' }).click();
+  await page.locator('#policy summary').click();
+  await expect(page.locator('#policy-list')).toContainText('The coder uses Claude Haiku 5.5.');
+  await expect(page.locator('#policy-list')).toContainText('security reviewer is switched off');
+  await expect(page.locator('.team-card[data-stage=coder] .tm')).toHaveText('Model: Claude Haiku 5.5. Extra instructions set.');
+  await expect(page.locator('.team-card[data-stage=security] .tm')).toHaveText('Switched off in the settings.');
+});
+
+test('Settings: a bad value shows an error next to the field, is announced, and nothing is sent', async ({ page }) => {
+  const state = await mockSettings(page);
+  await page.goto('/');
+  await page.getByRole('tab', { name: 'Settings' }).click();
+  await page.fill('#f-maxFixes', '9');
+  await page.fill('#f-agents-planner-maxTokens', '5');
+  await expect(page.locator('#settings-save')).toBeEnabled(); // never disabled, so keyboard users can find the errors
+  await page.click('#settings-save');
+  await expect(page.locator('#e-f-maxFixes')).toContainText('maxFixes must be a whole number from 0 to 5');
+  await expect(page.locator('#e-f-agents-planner-maxTokens')).toBeVisible();
+  await expect(page.locator('#f-maxFixes')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('#f-maxFixes')).toBeFocused();
+  await expect(page.locator('#settings-problems')).toContainText('2 problems found, so nothing was saved');
+  await expect(page.locator('#settings-problems')).toHaveAttribute('role', 'alert');
+  expect(state.puts).toEqual([]);
+  await page.fill('#f-maxFixes', '3');
+  await expect(page.locator('#e-f-maxFixes')).toBeHidden();
+});
+
+test('Settings: Discard changes and Reset to defaults', async ({ page }) => {
+  await mockSettings(page, { initial: { maxFixes: 1 } });
+  await page.goto('/');
+  await page.getByRole('tab', { name: 'Settings' }).click();
+  await expect(page.locator('#f-maxFixes')).toHaveValue('1');
+  await page.fill('#f-maxFixes', '4');
+  await page.click('#settings-discard');
+  await expect(page.locator('#f-maxFixes')).toHaveValue('1');
+  await page.click('#settings-reset');
+  await expect(page.locator('#f-maxFixes')).toHaveValue('2');
+  await expect(page.locator('#settings-summary')).toHaveText('No settings differ from the defaults.');
+});
+
+test('Settings: read-only on the recorded demo, and says why', async ({ page }) => {
+  await page.route('**/api/settings', (r) => r.fulfill({ status: 404, body: '' }));
+  await page.goto('/');
+  await page.getByRole('tab', { name: 'Settings' }).click();
+  await expect(page.locator('#settings-note')).toContainText('recorded demo');
+  await expect(page.locator('#f-maxFixes')).toBeDisabled();
+  await expect(page.locator('#f-agents-coder-model')).toBeDisabled();
+  await expect(page.locator('#settings-save')).toBeDisabled();
+});
+
+test('Settings: keyboard only, a value is typed and Enter saves it', async ({ page }) => {
+  const state = await mockSettings(page);
+  await page.goto('/');
+  await page.getByRole('tab', { name: 'Settings' }).focus();
+  await page.keyboard.press('Enter');
+  await page.locator('#f-maxParallel').fill('2');
+  await page.keyboard.press('Enter'); // implicit submit from a number field
+  await expect(page.locator('#settings-summary')).toContainText('Saved.');
+  expect(state.puts).toEqual([{ maxParallel: 2 }]);
+});
+
+test('Settings: download the config, and load one from a file without saving it', async ({ page }) => {
+  const state = await mockSettings(page);
+  await page.goto('/');
+  await page.getByRole('tab', { name: 'Settings' }).click();
+  await page.fill('#f-maxFixes', '1');
+  const [file] = await Promise.all([page.waitForEvent('download'), page.click('#settings-export')]);
+  expect(file.suggestedFilename()).toBe('factory.config.json');
+  await page.setInputFiles('#settings-import', { name: 'c.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ approvals: 2, agents: { merger: { maxTokens: 2048 } } })) });
+  await expect(page.locator('#f-approvals')).toHaveValue('2');
+  await expect(page.locator('#f-maxFixes')).toHaveValue('2');
+  await expect(page.locator('#f-agents-merger-maxTokens')).toHaveValue('2048');
+  expect(state.puts).toEqual([]); // loading does not save
+  await page.setInputFiles('#settings-import', { name: 'bad.json', mimeType: 'application/json', buffer: Buffer.from('{"maxFixes": 99}') });
+  await expect(page.locator('#settings-problems')).toContainText('That file was not loaded');
+  await expect(page.locator('#f-approvals')).toHaveValue('2'); // the form keeps what it had
+});
+
 test('a broken replay link says so instead of failing silently', async ({ page }) => {
   await page.goto('/#run=AAAA');
   await expect(page.locator('#message')).toContainText('does not contain a run');
@@ -574,6 +696,7 @@ test('clicking an agent in an item shows its result inside that item, not in the
 
 test('the rules panel explains the default policy, and the live server policy replaces it', async ({ page }) => {
   await page.route('**/api/status', (r) => r.fulfill({ json: { live: false, policy: { maxFixes: 0, securityBlocksOn: 'medium', approvals: 2, maxParallel: 1 } } }));
+  await page.route('**/api/settings', (r) => r.fulfill({ status: 404, body: '' }));
   await page.goto('/');
   await page.getByRole('tab', { name: 'Set up' }).click();
   await page.getByText('The rules this factory follows').click();
@@ -583,11 +706,13 @@ test('the rules panel explains the default policy, and the live server policy re
 
 test('the rules panel shows the default rules on the static site', async ({ page }) => {
   await page.route('**/api/status', (r) => r.fulfill({ status: 404, body: '' }));
+  await page.route('**/api/settings', (r) => r.fulfill({ status: 404, body: '' }));
   await page.goto('/');
   await page.getByRole('tab', { name: 'Set up' }).click();
   await page.getByText('The rules this factory follows').click();
-  await expect(page.locator('#policy-list li')).toHaveCount(4);
+  await expect(page.locator('#policy-list li')).toHaveCount(5); // four rules and one line about the agents
   await expect(page.locator('#policy-list')).toContainText('one person approves');
+  await expect(page.locator('#policy-list')).toContainText('Every agent uses Claude Sonnet 5.5 with no extra instructions.');
 });
 
 test('Run pipeline switches to the Run tab; the tabs work with the keyboard; Reset goes back', async ({ page }) => {
@@ -615,7 +740,7 @@ test('Run pipeline switches to the Run tab; the tabs work with the keyboard; Res
 test('the Results tab is last and holds the delivery numbers; a button offers it when every item has finished', async ({ page }) => {
   await open(page);
   const tabNames = await page.getByRole('tab').allTextContents();
-  expect(tabNames.map((t) => t.trim().split(' ')[0])).toEqual(['Intro', 'Set', 'Run', 'Results', 'Audit']);
+  expect(tabNames.map((t) => t.trim().split(' ')[0])).toEqual(['Intro', 'Set', 'Run', 'Results', 'Audit', 'Settings']);
   await page.click('#run');
   await expect(page.locator('#see-results-row')).toBeHidden();
   await expect.poll(async () => { await approveAll(page); return page.locator('#see-results-row').isVisible(); }).toBe(true);

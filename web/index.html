@@ -45,6 +45,7 @@
     <button type="button" role="tab" id="tab-run" data-tab="run" aria-controls="view-run" aria-selected="false" tabindex="-1">Run <span id="tab-badge" class="tab-badge"></span></button>
     <button type="button" role="tab" id="tab-results" data-tab="results" aria-controls="view-results" aria-selected="false" tabindex="-1">Results</button>
     <button type="button" role="tab" id="tab-audit" data-tab="audit" aria-controls="view-audit" aria-selected="false" tabindex="-1">Audit trail</button>
+    <button type="button" role="tab" id="tab-settings" data-tab="settings" aria-controls="view-settings" aria-selected="false" tabindex="-1">Settings</button>
   </div>
 
   <div id="view-intro" role="tabpanel" aria-labelledby="tab-intro" tabindex="-1">
@@ -192,6 +193,16 @@
       <thead><tr><th scope="col">Item</th><th scope="col">Time</th><th scope="col">Who</th><th scope="col">What</th></tr></thead>
       <tbody></tbody>
     </table></div>
+  </section>
+  </div>
+  <div id="view-settings" role="tabpanel" aria-labelledby="tab-settings" tabindex="-1" hidden>
+  <section class="card" aria-labelledby="settings-title">
+    <h2 id="settings-title">Settings</h2>
+    <p id="settings-note" class="lead">Loading the settings…</p>
+    <p class="muted">Pick a model per agent from a short list. Prices shown in the cost table on Results are illustrative, so use your own rates.</p>
+    <p id="settings-summary" class="settings-summary" role="status" aria-live="polite"></p>
+    <p id="settings-problems" class="field-error" role="alert" hidden></p>
+    <form id="settings-form" novalidate></form>
   </section>
   </div>
 </main>

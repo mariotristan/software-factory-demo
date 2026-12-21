@@ -39,7 +39,13 @@ export function reduce(state, e) {
     case 'usage': {
       if (!Number.isFinite(e.inputTokens) || !Number.isFinite(e.outputTokens)) return state;
       const u = state.usage ?? { inputTokens: 0, outputTokens: 0, calls: 0 };
-      return { ...state, usage: { inputTokens: u.inputTokens + e.inputTokens, outputTokens: u.outputTokens + e.outputTokens, calls: u.calls + 1 } };
+      const next = { inputTokens: u.inputTokens + e.inputTokens, outputTokens: u.outputTokens + e.outputTokens, calls: u.calls + 1 };
+      if (u.byModel) next.byModel = u.byModel;
+      if (typeof e.model === 'string' && e.model) { // kept per model so each model's own price can be used
+        const m = u.byModel?.[e.model] ?? { inputTokens: 0, outputTokens: 0 };
+        next.byModel = { ...u.byModel, [e.model]: { inputTokens: m.inputTokens + e.inputTokens, outputTokens: m.outputTokens + e.outputTokens } };
+      }
+      return { ...state, usage: next };
     }
     case 'error':
       return { ...state, error: e.message };

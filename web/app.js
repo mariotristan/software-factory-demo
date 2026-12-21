@@ -2,6 +2,8 @@ import { loadRecording, replay, loadScenario, replayAll } from './player.js';
 import { requestText, STAGE_IDS, initialBatch, reduceBatch, batchSummary, splitRequirements, blockedLanes, corrections, unfinishedLanes } from './state.js';
 import { toTeam } from './panel.js';
 import { diffHtml } from './diff.js';
+import { initSettings } from './settings-ui.js';
+import { DEFAULT_SETTINGS, describeAgents, teamNote } from './settings.js';
 import { validateTheme, applyTheme } from './theme.js';
 import { shareUrl, decodeRun, runFromHash } from './share.js';
 import { PRESETS, compare } from './whatif.js';
@@ -257,7 +259,7 @@ function setPanelAvatar(stage) {
 
 function teamHtml() {
   return `<p class="muted">Six agents work on every request. Click one to hear what it does, or press <strong>Run pipeline</strong> to watch them work.</p>
-    <div class="team">${TEAM.map((t) => `<button class="team-card" data-stage="${t.stage}">${avatarHtml(t.stage, 'md')}<span class="tn">${esc(t.name)}</span><span class="tr">${esc(t.role)}</span></button>`).join('')}</div>`;
+    <div class="team">${TEAM.map((t) => `<button class="team-card" data-stage="${t.stage}">${avatarHtml(t.stage, 'md')}<span class="tn">${esc(t.name)}</span><span class="tr">${esc(t.role)}</span>${teamNote(t.stage, agents) ? `<span class="tm">${esc(teamNote(t.stage, agents))}</span>` : ''}</button>`).join('')}</div>`;
 }
 
 function renderIntro() {
@@ -357,8 +359,9 @@ function conflictCardsHtml() {
 }
 
 let policy = DEFAULT_POLICY; // replaced by the server's when it answers /api/status
+let agents = DEFAULT_SETTINGS.agents; // the per-agent settings (the defaults until the server answers)
 function renderPolicy() {
-  $('policy-list').innerHTML = describePolicy(policy).map((t) => `<li>${esc(t)}</li>`).join('');
+  $('policy-list').innerHTML = [...describePolicy(policy), ...describeAgents(agents)].map((t) => `<li>${esc(t)}</li>`).join('');
 }
 
 function renderQueue() {
@@ -1014,6 +1017,12 @@ fetch('/api/status').then((r) => (r.ok ? r.json() : null)).then((s) => {
 }).catch(() => {});
 applyMode();
 renderPolicy();
+const settingsTab = initSettings({
+  announce,
+  saveFile,
+  onSettings: (s) => { policy = { ...DEFAULT_POLICY, ...s.policy }; agents = s.agents; renderPolicy(); render(); },
+});
+settingsTab.load();
 openSharedRun();
 // Optional per-client branding (web/theme.json). The file ships with the default values.
 fetch('theme.json').then((r) => (r.ok ? r.json() : null)).then((raw) => {

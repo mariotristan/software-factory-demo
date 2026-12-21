@@ -104,3 +104,32 @@ export function toConfig(settings) {
   if (Object.keys(agents).length) cfg.agents = agents;
   return cfg;
 }
+
+export const modelLabel = (id) => MODELS.find((m) => m.id === id)?.label ?? id;
+
+// Plain sentences about the agents that are not on the defaults, for the rules panel.
+export function describeAgents(agents) {
+  const lines = [];
+  for (const n of AGENT_NAMES) {
+    const a = agents[n];
+    const label = AGENT_LABELS[n].replace(/ \(.*\)$/, '');
+    const the = `The ${label.toLowerCase()}`;
+    if (a.enabled === false) {
+      lines.push(n === 'comparer' ? `${the} is switched off, so there is no early overlap warning.` : `${the} is switched off, so that step is skipped.`);
+      continue;
+    }
+    if (a.model !== DEFAULT_MODEL) lines.push(`${the} uses ${modelLabel(a.model)}.`);
+    if (a.instructions.trim()) lines.push(`${the} follows extra instructions (${a.instructions.trim().length} characters).`);
+  }
+  return lines.length ? lines : [`Every agent uses ${modelLabel(DEFAULT_MODEL)} with no extra instructions.`];
+}
+
+// The stage cards in "Meet the team": the three stages run by a model show which one.
+const STAGE_AGENT = { planner: 'planner', coder: 'coder', security: 'reviewer' };
+export function teamNote(stage, agents) {
+  const name = STAGE_AGENT[stage];
+  if (!name || !agents?.[name]) return '';
+  const a = agents[name];
+  if (a.enabled === false) return 'Switched off in the settings.';
+  return `Model: ${modelLabel(a.model)}.${a.instructions.trim() ? ' Extra instructions set.' : ''}`;
+}

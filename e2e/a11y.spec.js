@@ -110,3 +110,28 @@ test('none on the Audit trail tab after a run', async ({ page }) => {
   await expect(page.locator('#audit-table')).toBeVisible();
   await scan(page, 'on the audit trail tab');
 });
+
+test('none on the Settings tab', async ({ page }) => {
+  await start(page);
+  await page.getByRole('tab', { name: 'Settings' }).click();
+  await expect(page.locator('#f-maxFixes')).toBeVisible();
+  await scan(page, 'on the settings tab');
+});
+
+test('none on the Settings tab with errors showing', async ({ page }) => {
+  await start(page);
+  await page.getByRole('tab', { name: 'Settings' }).click();
+  await expect(page.locator('#settings-note')).toContainText('factory.config.json');
+  await page.fill('#f-maxFixes', '9');
+  await page.click('#settings-save');
+  await expect(page.locator('#e-f-maxFixes')).toBeVisible();
+  await scan(page, 'on the settings tab with errors');
+});
+
+test('none on the read-only Settings tab', async ({ page }) => {
+  await page.route('**/api/settings', (r) => r.fulfill({ status: 404, body: '' }));
+  await start(page);
+  await page.getByRole('tab', { name: 'Settings' }).click();
+  await expect(page.locator('#settings-note')).toContainText('recorded demo');
+  await scan(page, 'on the read-only settings tab');
+});
