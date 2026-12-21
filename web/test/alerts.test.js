@@ -57,3 +57,12 @@ test('announcementFor words the moments a screen reader user needs, and stays qu
     assert.equal(announcementFor(quiet, 'x'), null);
   }
 });
+
+import { soundDefault } from '../alerts.js';
+
+test('sounds start off for people who asked for reduced motion, unless they chose otherwise', () => {
+  assert.equal(soundDefault({ saved: null, reducedMotion: false }), true);
+  assert.equal(soundDefault({ saved: null, reducedMotion: true }), false);
+  assert.equal(soundDefault({ saved: 'on', reducedMotion: true }), true);
+  assert.equal(soundDefault({ saved: 'off', reducedMotion: false }), false);
+});

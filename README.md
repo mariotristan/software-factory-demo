@@ -33,7 +33,7 @@ Under "What this means for you" the page shows four more figures once items fini
 
 ## Keyboard and screen readers
 
-Everything is reachable with the keyboard. When you approve, reject or settle a conflict, focus stays in the "Waiting for you" list (on the same button if it is still there, otherwise the next one) and moves to the work items when the list is empty, so you never lose your place. A hidden live region announces what needs attention in short sentences ("Discount code needs your approval", "Two items conflict", "Discount code shipped"), and choosing an agent or a stage reads out what it does. Stage buttons are named "Coder: done" style, work items are labelled groups, and decorative characters are hidden from assistive technology. The wider audit is issue #20.
+Everything is reachable with the keyboard. When you approve, reject or settle a conflict, focus stays in the "Waiting for you" list (on the same button if it is still there, otherwise the next one) and moves to the work items when the list is empty, so you never lose your place. A hidden live region announces what needs attention in short sentences ("Discount code needs your approval", "Two items conflict", "Discount code shipped"), and choosing an agent or a stage reads out what it does. Stage buttons read as "Coder done", work items are labelled groups, and decorative characters are hidden from assistive technology. The audit and what it fixed are in `docs/accessibility.md`, and axe runs in the browser tests on every push.
 
 ## Parallel lanes
 

@@ -53,6 +53,9 @@ export function announcementFor(e, title) {
   return null;
 }
 
+// Sounds are on by default, except for people who asked their system for reduced motion. A saved choice wins.
+export const soundDefault = ({ saved, reducedMotion }) => (saved === 'on' ? true : saved === 'off' ? false : !reducedMotion);
+
 export function titleFor(base, waiting) {
   return waiting > 0 ? `(${waiting}) Waiting for you · ${base}` : base;
 }

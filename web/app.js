@@ -3,7 +3,7 @@ import { STAGE_IDS, initialBatch, reduceBatch, batchSummary, splitRequirements, 
 import { toTeam } from './panel.js';
 import { deliveryMetrics, PRICES } from './metrics.js';
 import { laneRecording, scenarioBundle, findSecrets, parseBundle, saveRun, listRuns } from './export.js';
-import { announcementFor, cueFor, notificationFor, titleFor, createSound, canNotify, showNotification } from './alerts.js';
+import { soundDefault, announcementFor, cueFor, notificationFor, titleFor, createSound, canNotify, showNotification } from './alerts.js';
 import { typedSlice, parseTestSummary, progressFraction } from './motion.js';
 import { captionFor, STAGE_INFO } from './captions.js';
 import { avatarHtml, avatarPosition, STAGE_NAMES, TEAM } from './avatars.js';
@@ -114,7 +114,7 @@ function buildLanes(titles) {
         <div class="track" aria-hidden="true"><div class="track-fill"></div></div>
         <div class="token idle" aria-hidden="true">Request</div>
         <ol class="timeline" aria-label="Pipeline stages for ${esc(t)}">${STAGE_IDS.map((id) =>
-          `<li data-id="${id}"><button data-stage="${id}">${avatarHtml(id, 'sm')}<span class="name">${STAGE_NAMES[id]}</span><span class="st"></span></button></li>`).join('')}</ol>
+          `<li data-id="${id}"><button data-stage="${id}">${avatarHtml(id, 'sm')}<span class="name">${STAGE_NAMES[id]}</span> <span class="st"></span></button></li>`).join('')}</ol>
       </div>
     </article>`).join('');
   lanes = [...$('lanes').children].map((el) => ({
@@ -177,7 +177,6 @@ function renderLanes() {
       lane.items[id].querySelector('.st').textContent = STATUS_TEXT[st];
       const chip = lane.items[id].querySelector('button');
       chip.setAttribute('aria-pressed', String(Boolean(isSel)));
-      chip.setAttribute('aria-label', `${STAGE_NAMES[id]}: ${STATUS_TEXT[st]}`);
     }
     lane.fill.style.width = `${progressFraction(STAGE_IDS.map((id) => l.state.stages[id].status)) * 100}%`;
     lane.status.textContent = laneLabel(l.state);
@@ -199,7 +198,7 @@ function renderOutput(o, id) {
         const kind = k >= shown ? 'pending' : k < sum.passed ? 'pass' : 'fail';
         return `<span class="tick ${kind}"></span>`;
       }).join('');
-      return { html: `<div><span class="kind">tests</span><div class="ticks" aria-label="${esc(o.content)}">${ticks}</div><pre>${esc(o.content)}</pre></div>`, animating: shown < total };
+      return { html: `<div><span class="kind">tests</span><div class="ticks" role="img" aria-label="${esc(o.content)}">${ticks}</div><pre>${esc(o.content)}</pre></div>`, animating: shown < total };
     }
   }
   const text = typedSlice(o.content, elapsed(id), cps());
@@ -291,7 +290,7 @@ function conflictCardsHtml() {
     const side = (run) => {
       const d = c.details.find((x) => x.run === run);
       return `<div class="side"><h4>${esc(batch.lanes[run].title)}</h4>${d ? `<pre>${esc(d.snippet)}</pre>` : ''}
-        ${merging ? '' : `<button data-act="keep" data-runs="${a},${b}" data-keep="${run}" aria-label="Keep: ${esc(batch.lanes[run].title)}">Keep this one</button>`}</div>`;
+        ${merging ? '' : `<button data-act="keep" data-runs="${a},${b}" data-keep="${run}" aria-label="Keep this one: ${esc(batch.lanes[run].title)}">Keep this one</button>`}</div>`;
     };
     const hasMerge = !SINGLE_RECORDING && (mode === 'live' || recordedConflicts.some((k) => k.runs[0] === a && k.runs[1] === b && k.merge));
     const mergeBtn = hasMerge && !merging
@@ -702,7 +701,9 @@ $('motion').addEventListener('change', () => {
 });
 addEventListener('resize', () => render());
 
-try { soundOn = localStorage.getItem('sf-sound') !== 'off'; } catch { /* storage blocked */ }
+let savedSound = null;
+try { savedSound = localStorage.getItem('sf-sound'); } catch { /* storage blocked */ }
+soundOn = soundDefault({ saved: savedSound, reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches });
 $('sound').checked = soundOn;
 $('sound').addEventListener('change', () => {
   soundOn = $('sound').checked;

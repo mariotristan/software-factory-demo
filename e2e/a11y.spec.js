@@ -1,0 +1,75 @@
+import { test, expect } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+
+const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
+
+async function scan(page, label) {
+  const { violations } = await new AxeBuilder({ page }).withTags(TAGS).analyze();
+  const summary = violations.map((v) => `${v.id} (${v.impact}): ${v.nodes.length} node(s), e.g. ${v.nodes[0].target.join(' ')}`);
+  expect(summary, `axe violations ${label}`).toEqual([]);
+}
+
+async function start(page, scenario) {
+  await page.goto('/');
+  await page.selectOption('#speed', '4');
+  await page.uncheck('#motion'); // scan settled colors, not the middle of a transition
+  if (scenario) await page.selectOption('#scenario', scenario);
+}
+
+test('no automated accessibility violations on first load', async ({ page }) => {
+  await start(page);
+  await scan(page, 'on first load');
+});
+
+test('none while an agent is explained', async ({ page }) => {
+  await start(page);
+  await page.locator('.team-card[data-stage=tester]').click();
+  await scan(page, 'with an agent selected');
+});
+
+test('none while items wait for approval', async ({ page }) => {
+  await start(page);
+  await page.click('#run');
+  await expect(page.locator('#queue')).toBeVisible();
+  await page.waitForTimeout(500);
+  await scan(page, 'with the approval queue open');
+});
+
+test('none on the conflict card', async ({ page }) => {
+  await start(page, 'conflict');
+  await page.click('#run');
+  await expect(page.locator('li.conflict')).toBeVisible();
+  await scan(page, 'on the conflict card');
+});
+
+test('none after a run has finished', async ({ page }) => {
+  await start(page);
+  await page.click('#run');
+  await expect.poll(async () => {
+    await page.evaluate(() => document.querySelectorAll('#queue-list button[data-act=approve]:not([disabled])').forEach((b) => b.click()));
+    return page.locator('#save-row').isVisible();
+  }).toBe(true);
+  await page.locator('.lane').nth(1).locator('button[data-stage=tester]').click();
+  await scan(page, 'after the run');
+});
+
+test('at 320px wide (about 400% zoom) nothing scrolls sideways', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await start(page);
+  await page.click('#run');
+  await expect(page.locator('#queue')).toBeVisible();
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+});
+
+test('a system that asks for reduced motion gets no animation and sounds off', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  await expect(page.locator('#motion')).not.toBeChecked();
+  await expect(page.locator('#sound')).not.toBeChecked();
+  await page.selectOption('#speed', '4');
+  await page.click('#run');
+  await expect(page.locator('.lane button[data-stage=coder]').first()).toBeVisible();
+  const names = await page.$$eval('.lane .avatar, .token', (els) => els.map((e) => getComputedStyle(e).animationName));
+  expect(names.every((n) => n === 'none')).toBe(true);
+});

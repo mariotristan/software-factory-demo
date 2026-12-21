@@ -63,7 +63,7 @@ test('conflicting requests block approval until you keep one side', async ({ pag
   await expect(card).toBeVisible();
   await expect(page.getByRole('button', { name: /Approve deploy: Free shipping/ })).toBeDisabled();
   await expect(page.getByRole('button', { name: /Approve deploy: Flat \$10/ })).toBeDisabled();
-  await page.getByRole('button', { name: 'Keep: Flat $10 shipping' }).click();
+  await page.getByRole('button', { name: 'Keep this one: Flat $10 shipping' }).click();
   await expect(card).toHaveCount(0);
   await expect(page.locator('.lane').first()).toContainText('stopped by you');
   await expect.poll(async () => { await approveAll(page); return page.locator('#m-shipped').textContent(); }).toBe('2/3');
@@ -187,7 +187,7 @@ test('the live region is always present and announces approvals; the queue itsel
 test('stage buttons have a name that includes the stage and its status', async ({ page }) => {
   await open(page);
   await page.click('#run');
-  await expect(page.getByRole('button', { name: 'Coder: done' }).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Coder done' }).first()).toBeVisible();
   await expect(page.locator('.lane').first()).toHaveAttribute('aria-labelledby', /lane-title-0/);
 });
 

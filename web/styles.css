@@ -1,5 +1,5 @@
 :root {
-  --blue: #0C62FB; --dark: #002FAF; --coral: #FF4D5F;
+  --blue: #0C62FB; --dark: #002FAF; --coral: #FF4D5F; --coral-dark: #C41E3A;
   --gray: #666666; --light: #E6E6E6; --radius: 14px;
   font-family: "Avenir Next", "Segoe UI", system-ui, sans-serif;
   color: #000; background: #fff;
@@ -21,7 +21,8 @@ select option { color: #000; }
 button.primary { background: var(--blue); border-color: var(--blue); font-weight: 700; }
 button:disabled { opacity: .5; cursor: not-allowed; }
 button:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-visible { outline: 3px solid #fff; outline-offset: 2px; box-shadow: 0 0 0 5px var(--blue); }
-main { max-width: 1000px; margin: 0 auto; padding: 24px 32px 48px; display: grid; gap: 20px; }
+main { max-width: 1000px; margin: 0 auto; padding: 24px 32px 48px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
+@media (max-width: 480px) { main { padding-left: 16px; padding-right: 16px; } }
 .req label { font-weight: 700; display: block; margin-bottom: 6px; }
 textarea { width: 100%; font: inherit; padding: 10px 12px; border: 2px solid var(--light); border-radius: var(--radius); resize: vertical; }
 .message { border-left: 6px solid var(--coral); background: #fff; border-radius: var(--radius); padding: 12px 16px; border: 2px solid var(--light); border-left: 6px solid var(--coral); }
@@ -36,7 +37,9 @@ textarea { width: 100%; font: inherit; padding: 10px 12px; border: 2px solid var
 .timeline li.failed button { border-color: var(--coral); }
 .timeline li.selected button { outline: 3px solid var(--blue); outline-offset: 2px; }
 .panel { border: 2px solid var(--light); border-radius: var(--radius); padding: 20px; min-height: 220px; }
-.panel-body { margin-top: 12px; display: grid; gap: 12px; }
+.panel-body { margin-top: 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.panel-body pre { max-width: 100%; overflow-x: auto; }
+.panel-body .log li { overflow-wrap: anywhere; }
 .muted { color: var(--gray); }
 .log { margin: 0; padding: 0; list-style: none; color: var(--gray); font-weight: 300; }
 .log li::before { content: "› "; color: var(--blue); }
@@ -56,7 +59,7 @@ pre { margin: 0; padding: 12px; background: #F5F5F5; border-radius: 10px; overfl
 .track-fill { height: 100%; width: 0; background: var(--blue); border-radius: 4px; transition: width .7s ease; }
 .token { position: absolute; left: 0; top: 0; z-index: 2; padding: 3px 12px; border-radius: 999px; background: var(--blue); color: #fff; font-size: .8rem; font-weight: 700; white-space: nowrap; box-shadow: 0 2px 8px rgba(12,98,251,.35); transition: transform .8s cubic-bezier(.4, 0, .2, 1), background .3s, opacity .3s; }
 .token.idle { opacity: 0; }
-.token.fixing, .token.stopped { background: var(--coral); box-shadow: 0 2px 8px rgba(255,77,95,.4); }
+.token.fixing, .token.stopped { background: #C41E3A; /* darker coral: white text needs 4.5:1 */ box-shadow: 0 2px 8px rgba(255,77,95,.4); }
 .token.shipped { background: var(--dark); animation: pop .5s ease; }
 .timeline button { transition: background .4s, border-color .4s, color .4s, box-shadow .4s; }
 .timeline li.running .st { animation: pulse 1.2s ease-in-out infinite; }
