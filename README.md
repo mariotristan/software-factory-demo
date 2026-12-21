@@ -139,3 +139,20 @@ npm run sample:test   # the sample orders app the agents work on
 - `sample-app/` — the small orders API the agents change.
 - `scripts/record.js` — captures a live run as a recording.
 - `docs/` — the designs and implementation plans.
+
+
+## Theme for a client
+
+`web/theme.json` sets the page's name, tagline, logo, colours and the live-mode sample requests (up to four). It ships with the default values, so you only change what you need:
+
+```json
+{
+  "name": "Acme Orders",
+  "tagline": "Ship faster, safely.",
+  "logo": "assets/acme-logo.svg",
+  "colors": { "primary": "#0B5FA5", "dark": "#0A2A4A", "accent": "#C41E3A" },
+  "requests": ["Add refunds: POST /orders/:id/refund returns 404 for an unknown order."]
+}
+```
+
+Put the logo file in `web/assets/`. Colours must be hex and readable on white (contrast 4.5:1 or better); a value that is not is ignored, the default is kept, and the page says so. The logo must be a file under `assets/`, never a web address.

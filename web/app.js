@@ -2,6 +2,7 @@ import { loadRecording, replay, loadScenario, replayAll } from './player.js';
 import { requestText, STAGE_IDS, initialBatch, reduceBatch, batchSummary, splitRequirements, blockedLanes, corrections, unfinishedLanes } from './state.js';
 import { toTeam } from './panel.js';
 import { diffHtml } from './diff.js';
+import { validateTheme, applyTheme } from './theme.js';
 import { shareUrl, decodeRun, runFromHash } from './share.js';
 import { PRESETS, compare } from './whatif.js';
 import { auditEntries, auditCsv, auditBundle } from './audit.js';
@@ -67,7 +68,7 @@ const manifestUrl = () => SCENARIOS[$('scenario').value] ?? SCENARIOS.three;
 let recordedWarnings = []; // early heads-ups the scenario declares; shown once both plans are done
 let recordedConflicts = []; // clashes the loaded recorded scenario declares; announced once both lanes wait
 const MAX_LANES = 4;
-const LIVE_PREFILL = [
+let LIVE_PREFILL = [
   'Add a discount code endpoint: POST /orders/:id/discount with {"code": "SAVE10"} applies 10% off; unknown codes return 400.',
   'Add order cancellation: POST /orders/:id/cancel marks the order cancelled; cancelling an unknown order returns 404.',
   'Reject empty orders: POST /orders with an empty items list returns 400.',
@@ -91,7 +92,7 @@ let recordedItems = null; // {title, text} for the scenario currently selected (
 const heldGates = new Map(); // lane -> resolve (recorded mode: replay is held at the approval gate)
 const heldLanes = new Set(); // live lanes the presenter asked to pause before their next stage
 const dropped = new Set(); // recorded lanes the presenter rejected: ignore their remaining events
-const baseTitle = document.title;
+let baseTitle = document.title; // the theme may rename the page
 const sound = createSound();
 const notifier = createNotifier({ send: (n) => showNotification(n) }); // a burst becomes one notification
 let soundOn = true;
@@ -991,5 +992,17 @@ fetch('/api/status').then((r) => (r.ok ? r.json() : null)).then((s) => {
 applyMode();
 renderPolicy();
 openSharedRun();
+// Optional per-client branding (web/theme.json). The file ships with the default values.
+fetch('theme.json').then((r) => (r.ok ? r.json() : null)).then((raw) => {
+  if (!raw) return;
+  const { theme, problems } = validateTheme(raw);
+  applyTheme(theme);
+  baseTitle = document.title;
+  if (theme.requests.length) {
+    LIVE_PREFILL = theme.requests.join('\n');
+    if (mode === 'live' && !running && !$('requirement').value) $('requirement').value = LIVE_PREFILL;
+  }
+  if (problems.length) showMessage(`Part of theme.json was ignored: ${problems[0]}`);
+}).catch(() => {});
 
 initPresenter({ announce });

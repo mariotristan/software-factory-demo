@@ -266,6 +266,25 @@ test('a replay link opens the same run on a fresh page', async ({ page, context 
   expect(other.url()).not.toContain('#run=');
 });
 
+test('theme.json rebrands the page; a theme with an unreadable colour keeps the default and says why', async ({ page }) => {
+  const theme = { name: 'Acme Orders', tagline: 'Ship faster, safely.', colors: { primary: '#0B5FA5', dark: '#0A2A4A', accent: '#ffee00' } };
+  await page.route('**/theme.json', (r) => r.fulfill({ json: theme }));
+  await page.goto('/');
+  await expect(page.locator('h1 span')).toHaveText('Acme Orders');
+  await expect(page.locator('.sub')).toHaveText('Ship faster, safely.');
+  await expect(page).toHaveTitle('Acme Orders demo');
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--blue').trim())).toBe('#0B5FA5');
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--coral-dark').trim())).toBe('#C41E3A');
+  await expect(page.locator('#message')).toContainText('Part of theme.json was ignored');
+});
+
+test('without a theme the default branding shows and nothing is reported', async ({ page }) => {
+  const errors = await open(page, 'intro');
+  await expect(page.locator('h1 span')).toHaveText('Software factory');
+  await expect(page.locator('#message')).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
 test('a broken replay link says so instead of failing silently', async ({ page }) => {
   await page.goto('/#run=AAAA');
   await expect(page.locator('#message')).toContainText('does not contain a run');

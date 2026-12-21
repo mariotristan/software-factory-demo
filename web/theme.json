@@ -1,0 +1,7 @@
+{
+  "name": "Software factory",
+  "tagline": "Watch teams of AI agents turn several requests into tested, reviewed, shipped software at the same time—with you in control.",
+  "logo": "assets/software-factory-logo.svg",
+  "colors": { "primary": "#0C62FB", "dark": "#002FAF", "accent": "#C41E3A" },
+  "requests": []
+}
