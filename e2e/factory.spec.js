@@ -325,3 +325,44 @@ test('in live mode Stop and Hold call the lane API with the item number (mocked 
   await page.getByRole('button', { name: 'Stop: First item' }).click();
   expect(sent).toEqual([{ run: 1, action: 'hold' }, { run: 0, action: 'stop' }]);
 });
+
+test('presenter mode steps through the script, highlights the target, and never shows on a normal visit', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.presenter')).toHaveCount(0);
+  await page.goto('/?present=1');
+  const bar = page.locator('.presenter');
+  await expect(bar).toContainText('Step 1 of 5');
+  await expect(page.getByRole('button', { name: 'Back' })).toBeDisabled();
+  await expect(page.locator('#panel-title')).toHaveClass(/present-target/);
+  await page.keyboard.press('ArrowRight');
+  await expect(bar).toContainText('Step 2 of 5');
+  await expect(page.locator('#run')).toHaveClass(/present-target/);
+  await expect(page.locator('#panel-title')).not.toHaveClass(/present-target/);
+  await page.keyboard.press('ArrowLeft');
+  await expect(bar).toContainText('Step 1 of 5');
+  for (let i = 0; i < 6; i += 1) await page.keyboard.press('ArrowRight');
+  await expect(bar).toContainText('Step 5 of 5');
+  await expect(page.getByRole('button', { name: 'Next' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Notes' }).click();
+  await expect(page.locator('#pr-notes-view')).toContainText('Close with the numbers');
+});
+
+test('arrow keys in presenter mode do not steal the cursor from the live requests box', async ({ page }) => {
+  await page.route('**/api/status', (r) => r.fulfill({ json: { live: true } }));
+  await page.goto('/?present=1');
+  await page.check('#live-radio');
+  await page.locator('#requirement').focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('.presenter')).toContainText('Step 1 of 5');
+});
+
+test('the presenter bar does not cover the approval buttons (mobile and desktop)', async ({ page }) => {
+  await page.goto('/?present=1');
+  await page.selectOption('#speed', '4');
+  await page.click('#run');
+  const btn = page.getByRole('button', { name: /^Approve deploy/ }).first();
+  await expect(btn).toBeVisible();
+  await btn.scrollIntoViewIfNeeded();
+  const [b, bar] = await Promise.all([btn.boundingBox(), page.locator('.presenter').boundingBox()]);
+  expect(b.y).toBeGreaterThanOrEqual(bar.y + bar.height - 1);
+});

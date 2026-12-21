@@ -1,0 +1,7 @@
+[
+  { "title": "Meet the team", "target": "panel-title", "points": ["Six agents, each with one job. Click two of them and read their one-liners.", "You will see all of them working in a minute."] },
+  { "title": "Set the scene", "target": "run", "scenario": "three", "speed": "1", "points": ["Four requests your team might send in the same afternoon. Normally each is a ticket and a deploy window.", "Press Run pipeline and watch the agents pick them all up at once."] },
+  { "title": "Each lane is its own team", "target": "lanes", "points": ["The lanes move together and do not wait for each other.", "Follow the first lane: plan, code, a test that fails, the coder fixing its own mistake, then the security review."] },
+  { "title": "You decide what ships", "target": "queue", "points": ["The agents did the legwork. Every item that passed its checks waits here for a person.", "Approve one item and reject another to show that nothing ships without you."] },
+  { "title": "Close with the numbers", "target": "impact", "points": ["Items shipped and stopped, time in parallel against one after another, and the self-corrections.", "What would your team do with the time they get back?"] }
+]

@@ -78,3 +78,10 @@ test('a system that asks for reduced motion gets no animation and sounds off', a
   const names = await page.$$eval('.lane .avatar, .token', (els) => els.map((e) => getComputedStyle(e).animationName));
   expect(names.every((n) => n === 'none')).toBe(true);
 });
+
+test('none in presenter mode, with the notes open', async ({ page }) => {
+  await page.goto('/?present=1');
+  await page.uncheck('#motion');
+  await page.getByRole('button', { name: 'Notes' }).click();
+  await scan(page, 'in presenter mode');
+});

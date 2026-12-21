@@ -1,5 +1,7 @@
 # Demo script (about 4.5 minutes)
 
+**Tip:** open the page with `?present=1` to see these steps, with talking points, in a bar at the top (arrow keys move between steps).
+
 **Before you start:** open the page in Recorded mode, speed 1x. If you want the live version, start the server first and pick Live.
 
 ## 0. Meet the team (20 seconds)

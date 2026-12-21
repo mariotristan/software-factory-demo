@@ -7,6 +7,7 @@ import { laneRecording, scenarioBundle, findSecrets, parseBundle, saveRun, listR
 import { clampVolume, isMuteKey, createNotifier, soundDefault, announcementFor, cueFor, notificationFor, titleFor, createSound, canNotify, showNotification } from './alerts.js';
 import { typedSlice, parseTestSummary, progressFraction } from './motion.js';
 import { captionFor, STAGE_INFO } from './captions.js';
+import { initPresenter } from './presenter-ui.js';
 import { avatarHtml, avatarPosition, STAGE_NAMES, TEAM } from './avatars.js';
 
 const $ = (id) => document.getElementById(id);
@@ -831,3 +832,5 @@ fetch('/api/status').then((r) => (r.ok ? r.json() : null)).then((s) => {
   $('live-label').title = s.live ? 'Real agents, real tests' : 'Needs ANTHROPIC_API_KEY on the server';
 }).catch(() => {});
 applyMode();
+
+initPresenter({ announce });
