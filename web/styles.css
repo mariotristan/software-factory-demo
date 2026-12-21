@@ -211,3 +211,10 @@ body:not(.no-motion) .present-target { animation: present-pulse 1.6s ease-in-out
   body.notes-open .presenter { position: static; max-height: none; background: #fff; border: 0; }
   #pr-print { display: none; }
 }
+
+/* Result of the clicked stage, shown inside its own item */
+.lane-detail { margin-top: 12px; border-top: 2px solid var(--light); padding-top: 10px; }
+.lane-detail[hidden] { display: none; }
+.lane-detail .detail-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.lane-detail h4 { margin: 0; font-size: 1rem; }
+.lane-detail .caption { margin: 8px 0; }

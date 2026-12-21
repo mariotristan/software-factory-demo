@@ -126,6 +126,7 @@ function buildLanes(titles) {
         <ol class="timeline" aria-label="Pipeline stages for ${esc(t)}">${STAGE_IDS.map((id) =>
           `<li data-id="${id}"><button data-stage="${id}">${avatarHtml(id, 'sm')}<span class="name">${STAGE_NAMES[id]}</span> <span class="st"></span></button></li>`).join('')}</ol>
       </div>
+      <section class="lane-detail" role="region" hidden></section>
     </article>`).join('');
   lanes = [...$('lanes').children].map((el) => ({
     el,
@@ -135,6 +136,7 @@ function buildLanes(titles) {
     status: el.querySelector('.lane-status'),
     warning: el.querySelector('.lane-warning'),
     controls: el.querySelector('.lane-controls'),
+    detail: el.querySelector('.lane-detail'),
   }));
 }
 
@@ -266,39 +268,50 @@ function renderIntro() {
   return false;
 }
 
+// The "Meet the team" panel only introduces the agents. What an agent did for one item is shown inside that item.
 function renderPanel() {
-  const l = selected && batch.lanes[selected.lane];
-  if (!l) return renderIntro();
-  $('to-team').hidden = false;
-  const info = captionFor(l.state.stages, selected.stage);
-  $('caption').hidden = !info;
-  if (info && (captionShown !== info || captionHead !== 'live')) {
-    $('caption').innerHTML = `<p><strong>What's happening.</strong> ${esc(info.what)}</p><p><strong>Why it matters.</strong> ${esc(info.why)}</p>`;
-  }
-  captionShown = info; captionHead = 'live';
-  setPanelAvatar(selected.stage);
+  return renderIntro();
+}
 
-  const key = `${selected.lane}:${selected.stage}`;
-  const s = l.state.stages[selected.stage];
-  const multi = batch.lanes.length > 1;
-  $('panel-title').textContent = `${multi ? `${l.title} · ` : ''}${panelTitle(selected.stage)}`;
+const lastDetail = [];
+
+// Shows the clicked stage's result inside its own item, under the timeline.
+function renderLaneDetail(i) {
+  const lane = lanes[i];
+  const l = batch.lanes[i];
+  if (!lane || !l) return false;
+  if (!selected || selected.lane !== i) {
+    if (!lane.detail.hidden) { lane.detail.hidden = true; lane.detail.innerHTML = ''; lastDetail[i] = ''; }
+    return false;
+  }
+  const stage = selected.stage;
+  const info = captionFor(l.state.stages, stage);
+  const key = `${i}:${stage}`;
+  const s = l.state.stages[stage];
   let animating = false;
-  const logs = s.logs.map((t, i) => {
-    const text = typedSlice(t, elapsed(`${key}:log:${i}`), cps());
+  const logs = s.logs.map((t, k) => {
+    const text = typedSlice(t, elapsed(`${key}:log:${k}`), cps());
     if (text.length < t.length) animating = true;
     return `<li>${esc(text)}${text.length < t.length ? '<span class="caret"></span>' : ''}</li>`;
   });
-  const outs = s.outputs.map((o, i) => {
-    const r = renderOutput(o, `${key}:out:${i}`);
+  const outs = s.outputs.map((o, k) => {
+    const r = renderOutput(o, `${key}:out:${k}`);
     if (r.animating) animating = true;
     return r.html;
   });
-  let html = (logs.length ? `<ul class="log">${logs.join('')}</ul>` : '') + outs.join('') || '<p class="muted">Nothing yet.</p>';
+  let body = (logs.length ? `<ul class="log">${logs.join('')}</ul>` : '') + outs.join('') || '<p class="muted">Nothing yet.</p>';
   if (l.state.outcome) {
     const text = { deployed: 'Deployed to staging.', merged: 'An agent merged this change with the other item. It ships as one change.', rejected: 'You stopped the deploy. Nothing shipped.', stopped: 'You stopped this item. Nothing shipped.', failed: 'The run stopped before deploy. Nothing shipped.' }[l.state.outcome];
-    html += `<p class="outcome">${text}</p><p><button data-save-lane="${selected.lane}">Save this item's recording</button></p>`;
+    body += `<p class="outcome">${text}</p><p><button data-save-lane="${i}">Save this item's recording</button></p>`;
   }
-  if (html !== lastPanelHtml) { $('panel-body').innerHTML = html; lastPanelHtml = html; }
+  const caption = info ? `<div class="caption bubble"><p><strong>What's happening.</strong> ${esc(info.what)}</p><p><strong>Why it matters.</strong> ${esc(info.why)}</p></div>` : '';
+  const html = `<div class="detail-head"><h4 id="lane-detail-title-${i}">${esc(panelTitle(stage))}</h4><button type="button" data-close-detail aria-label="Close the ${esc(panelTitle(stage))} result for ${esc(l.title)}">Close</button></div>${caption}${body}`;
+  if (lane.detail.hidden || html !== lastDetail[i]) {
+    lane.detail.hidden = false;
+    lane.detail.setAttribute('aria-labelledby', `lane-detail-title-${i}`);
+    lane.detail.innerHTML = html;
+    lastDetail[i] = html;
+  }
   return animating;
 }
 
@@ -385,7 +398,8 @@ function renderSummary() {
 
 function render() {
   renderLanes();
-  const animating = renderPanel();
+  let animating = renderPanel();
+  for (let i = 0; i < batch.lanes.length; i += 1) animating = renderLaneDetail(i) || animating;
   renderQueue();
   renderSummary();
   $('run').disabled = running;
@@ -597,6 +611,7 @@ function clearTransient() {
   lastQueueHtml = '';
   captionShown = null;
   selected = null;
+  lastDetail.length = 0;
   intro = null;
   pinned = false;
   follow = 0;
@@ -672,7 +687,7 @@ function applyMode() {
 
 $('run').addEventListener('click', run);
 $('reset').addEventListener('click', reset);
-$('panel-body').addEventListener('click', (ev) => {
+$('lanes').addEventListener('click', (ev) => {
   const b = ev.target.closest('button[data-save-lane]');
   if (b) saveFile(`software-factory-item-${Number(b.dataset.saveLane) + 1}.json`, laneRecording(batch, Number(b.dataset.saveLane)));
 });
@@ -741,6 +756,13 @@ function laneCommand(lane, act) {
 }
 
 $('lanes').addEventListener('click', (ev) => {
+  if (ev.target.closest('button[data-close-detail]')) {
+    const lane = Number(ev.target.closest('.lane').dataset.lane);
+    ({ selected, intro, pinned } = toTeam());
+    render();
+    lanes[lane].el.querySelector('button[data-stage]').focus();
+    return;
+  }
   const ctl = ev.target.closest('button[data-act]');
   if (ctl) { laneCommand(Number(ctl.closest('.lane').dataset.lane), ctl.dataset.act); return; }
   const b = ev.target.closest('button[data-stage]');
@@ -751,6 +773,7 @@ $('lanes').addEventListener('click', (ev) => {
   follow = lane;
   pinned = true;
   lastPanelHtml = '';
+  lastDetail.length = 0;
   render();
   const info = captionFor(batch.lanes[lane].state.stages, b.dataset.stage);
   if (info) announce(`${STAGE_NAMES[b.dataset.stage]}. ${info.what}`);

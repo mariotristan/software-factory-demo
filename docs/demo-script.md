@@ -13,7 +13,7 @@ The page opens on "Meet the team". Click two characters, for example the Coder a
 Press **Run pipeline**. Turn **Animations** off if you want the page to stay still, for example if anyone in the room is sensitive to motion.
 
 ## 2. Walk the stages (90 seconds)
-Three lanes start moving together. Say so: "Each lane is its own team of agents. They don't wait for each other." Then follow the discount lane, which the detail panel shows by default:
+Three lanes start moving together. Say so: "Each lane is its own team of agents. They don't wait for each other." Then follow the discount lane, whose current stage opens inside the lane by itself:
 - **Planner:** "It reads the request and the existing code, then writes a short plan you can read in ten seconds."
 - **Coder:** "Now the change itself. You can see exactly which lines were added and removed—nothing hidden."
 - **Tester:** "The tests run for real. Watch the squares: one of them just turned red." Pause here. The Tester chip turns red and the request token travels back to the coder.

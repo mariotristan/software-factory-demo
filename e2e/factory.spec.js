@@ -366,3 +366,18 @@ test('the presenter bar does not cover the approval buttons (mobile and desktop)
   const [b, bar] = await Promise.all([btn.boundingBox(), page.locator('.presenter').boundingBox()]);
   expect(b.y).toBeGreaterThanOrEqual(bar.y + bar.height - 1);
 });
+
+test('clicking an agent in an item shows its result inside that item, not in the team panel', async ({ page }) => {
+  await open(page);
+  await page.click('#run');
+  await expect(page.locator('.lane').nth(1)).toContainText('Planner');
+  await page.locator('.lane').nth(1).getByRole('button', { name: /^Coder/ }).click();
+  const detail = page.locator('.lane').nth(1).locator('.lane-detail');
+  await expect(detail).toBeVisible();
+  await expect(detail.locator('h4')).toHaveText('Coder agent');
+  await expect(detail.locator('.diff')).toBeVisible();
+  await expect(page.locator('.lane').nth(0).locator('.lane-detail')).toBeHidden();
+  await expect(page.locator('#panel-title')).toHaveText('Meet the team');
+  await detail.getByRole('button', { name: /^Close/ }).click();
+  await expect(detail).toBeHidden();
+});

@@ -11,7 +11,7 @@ The page is animated for learning: a request token travels between stages, agent
 
 ## Meet the team
 
-Each stage has its own character: Request, Planner, Coder, Tester, Security and Deployer. Before you run anything, the page shows all six with a one-line role each. Click one to hear what it does, in its own words. During a run the characters show what is happening: idle ones are muted, working ones bob, finished ones get a check mark, and a failed one shakes with a red ring. The detail panel shows the selected agent large, with its explanation as a speech bubble. The characters come from one sprite sheet, `web/assets/ai-agent-sprites.webp`, cropped with CSS (about 47 KB, sized for avatars up to about 100px at 2x density). While you look at a stage, a **Meet the team** button in the panel takes you back to the six characters. They respect the **Animations** switch too.
+Each stage has its own character: Request, Planner, Coder, Tester, Security and Deployer. Before you run anything, the page shows all six with a one-line role each. Click one to hear what it does, in its own words. During a run the characters show what is happening: idle ones are muted, working ones bob, finished ones get a check mark, and a failed one shakes with a red ring. Clicking an agent in a work item opens its result (log, diff, test results) inside that item, under its timeline, with a Close button; the **Meet the team** panel at the top only introduces the agents. The characters come from one sprite sheet, `web/assets/ai-agent-sprites.webp`, cropped with CSS (about 47 KB, sized for avatars up to about 100px at 2x density). They respect the **Animations** switch too.
 
 ## Sounds and notifications
 
@@ -39,7 +39,7 @@ Open the page with `?present=1` (for example `index.html?present=1`) to get a sl
 
 ## Saving and loading runs
 
-When a run has finished, **Save this run** (under "What this means for you") downloads every item as one JSON file, and **Save this item's recording** in an item's detail panel downloads just that item (a plain recording that also works with `?rec=<url>`). In Recorded mode, **Load a saved run** opens such a file and adds it to the Scenario list, so you can replay it. Live runs are also kept in your browser (the newest five) and appear in the Scenario list as "Saved run". Nothing leaves your machine. Before anything is written, the page refuses to save text that looks like an API key, the key variable, or a home folder path. Limits: replaying a run you stopped or merged ends the same way it did, and a run bigger than about 500 KB is not kept in the browser list.
+When a run has finished, **Save this run** (under "What this means for you") downloads every item as one JSON file, and **Save this item's recording** in an item's result area downloads just that item (a plain recording that also works with `?rec=<url>`). In Recorded mode, **Load a saved run** opens such a file and adds it to the Scenario list, so you can replay it. Live runs are also kept in your browser (the newest five) and appear in the Scenario list as "Saved run". Nothing leaves your machine. Before anything is written, the page refuses to save text that looks like an API key, the key variable, or a home folder path. Limits: replaying a run you stopped or merged ends the same way it did, and a run bigger than about 500 KB is not kept in the browser list.
 
 ## Cost and delivery numbers
 
