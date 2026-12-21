@@ -173,3 +173,47 @@ test('delivery metrics and an estimated cost appear when items finish, labelled 
   await expect(page.locator('#m-cost')).toHaveText(/^\$\d/);
   await expect(page.locator('#metrics-note')).toContainText('sample numbers');
 });
+
+// ---------- keyboard and screen reader flow ----------
+
+test('the live region is always present and announces approvals; the queue itself is not a live region', async ({ page }) => {
+  await open(page);
+  await expect(page.locator('#announcer')).toHaveAttribute('role', 'status');
+  await expect(page.locator('#queue')).not.toHaveAttribute('aria-live', /.*/);
+  await page.click('#run');
+  await expect(page.locator('#announcer')).toContainText('needs your approval');
+});
+
+test('stage buttons have a name that includes the stage and its status', async ({ page }) => {
+  await open(page);
+  await page.click('#run');
+  await expect(page.getByRole('button', { name: 'Coder: done' }).first()).toBeVisible();
+  await expect(page.locator('.lane').first()).toHaveAttribute('aria-labelledby', /lane-title-0/);
+});
+
+test('approving from the keyboard keeps focus in the queue, and lands on the work items when it empties', async ({ page }) => {
+  await open(page);
+  await page.click('#run');
+  await expect(page.locator('#queue-list button[data-act=approve]')).toHaveCount(3, { timeout: 30000 });
+  const first = page.locator('#queue-list button[data-act=approve]').first();
+  await first.focus();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => page.evaluate(() => document.activeElement?.closest('#queue-list') !== null)).toBe(true);
+  // approve the rest by keyboard: focus never falls back to the page body while items remain
+  for (let i = 0; i < 5; i++) {
+    const inQueue = await page.evaluate(() => !!document.activeElement?.closest('#queue-list'));
+    if (!inQueue) break;
+    const isApprove = await page.evaluate(() => document.activeElement?.dataset.act === 'approve');
+    if (!isApprove) await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(150);
+  }
+  await expect.poll(() => page.evaluate(() => document.activeElement?.id)).not.toBe('');
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false);
+});
+
+test('choosing an agent or a stage is announced to screen readers', async ({ page }) => {
+  await open(page);
+  await page.locator('.team-card[data-stage=security]').click();
+  await expect(page.locator('#announcer')).toContainText('Security.');
+});

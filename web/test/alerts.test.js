@@ -40,3 +40,20 @@ test('a conflict between two items gets the attention sound and a notification',
   assert.equal(notificationFor(found, 'x').title, 'Two changes conflict');
   assert.equal(notificationFor({ type: 'conflict', status: 'resolved' }, 'x'), null);
 });
+
+import { announcementFor } from '../alerts.js';
+
+test('announcementFor words the moments a screen reader user needs, and stays quiet otherwise', () => {
+  assert.equal(announcementFor({ type: 'gate', status: 'waiting' }, 'Discount code'), 'Discount code needs your approval.');
+  assert.equal(announcementFor({ type: 'end', outcome: 'deployed' }, 'Discount code'), 'Discount code shipped.');
+  assert.equal(announcementFor({ type: 'end', outcome: 'merged' }, 'Flat shipping'), 'Flat shipping was merged into the other item.');
+  assert.equal(announcementFor({ type: 'end', outcome: 'failed' }, 'Orders'), 'Orders stopped before deploy.');
+  assert.equal(announcementFor({ type: 'end', outcome: 'rejected' }, 'Orders'), 'Orders was stopped by you.');
+  assert.equal(announcementFor({ type: 'stage', stage: 'tester', status: 'failed' }, 'Orders'), 'Orders: the tests failed. The coding agent will fix it.');
+  assert.equal(announcementFor({ type: 'stage', stage: 'security', status: 'failed' }, 'Orders'), 'Orders: security found a problem.');
+  assert.equal(announcementFor({ type: 'conflict', status: 'found' }, ''), 'Two items conflict. Choose which to keep, or ask an agent to merge them.');
+  assert.equal(announcementFor({ type: 'conflict', status: 'resolved', keep: 'merged' }, ''), 'The conflict was resolved by merging both items.');
+  for (const quiet of [{ type: 'log' }, { type: 'stage', stage: 'coder', status: 'running' }, { type: 'usage' }, null, {}]) {
+    assert.equal(announcementFor(quiet, 'x'), null);
+  }
+});

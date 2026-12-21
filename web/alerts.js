@@ -30,6 +30,29 @@ export function notificationFor(e, title) {
   return null;
 }
 
+// Short sentences for the page's live region (screen readers). Only the moments that need attention.
+export function announcementFor(e, title) {
+  if (!e || typeof e !== 'object') return null;
+  if (e.type === 'gate' && e.status === 'waiting') return `${title} needs your approval.`;
+  if (e.type === 'end') {
+    return {
+      deployed: `${title} shipped.`,
+      merged: `${title} was merged into the other item.`,
+      failed: `${title} stopped before deploy.`,
+      rejected: `${title} was stopped by you.`,
+    }[e.outcome] ?? null;
+  }
+  if (e.type === 'stage' && e.status === 'failed') {
+    if (e.stage === 'tester') return `${title}: the tests failed. The coding agent will fix it.`;
+    if (e.stage === 'security') return `${title}: security found a problem.`;
+  }
+  if (e.type === 'conflict') {
+    if (e.status === 'found') return 'Two items conflict. Choose which to keep, or ask an agent to merge them.';
+    if (e.status === 'resolved') return e.keep === 'merged' ? 'The conflict was resolved by merging both items.' : 'The conflict was resolved.';
+  }
+  return null;
+}
+
 export function titleFor(base, waiting) {
   return waiting > 0 ? `(${waiting}) Waiting for you · ${base}` : base;
 }

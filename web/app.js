@@ -3,7 +3,7 @@ import { STAGE_IDS, initialBatch, reduceBatch, batchSummary, splitRequirements, 
 import { toTeam } from './panel.js';
 import { deliveryMetrics, PRICES } from './metrics.js';
 import { laneRecording, scenarioBundle, findSecrets, parseBundle, saveRun, listRuns } from './export.js';
-import { cueFor, notificationFor, titleFor, createSound, canNotify, showNotification } from './alerts.js';
+import { announcementFor, cueFor, notificationFor, titleFor, createSound, canNotify, showNotification } from './alerts.js';
 import { typedSlice, parseTestSummary, progressFraction } from './motion.js';
 import { captionFor, STAGE_INFO } from './captions.js';
 import { avatarHtml, avatarPosition, STAGE_NAMES, TEAM } from './avatars.js';
@@ -108,8 +108,8 @@ const elapsed = (id) => (startedAt.has(id) ? performance.now() - startedAt.get(i
 function buildLanes(titles) {
   batch = initialBatch(titles);
   $('lanes').innerHTML = titles.map((t, i) => `
-    <article class="lane" data-lane="${i}">
-      <header><h3>${esc(t)}</h3><span class="lane-status">waiting</span></header>
+    <article class="lane" data-lane="${i}" aria-labelledby="lane-title-${i}">
+      <header><h3 id="lane-title-${i}">${esc(t)}</h3><span class="lane-status">waiting</span></header>
       <div class="flow">
         <div class="track" aria-hidden="true"><div class="track-fill"></div></div>
         <div class="token idle" aria-hidden="true">Request</div>
@@ -175,7 +175,9 @@ function renderLanes() {
       const isSel = selected && selected.lane === i && selected.stage === id;
       lane.items[id].className = [st, isSel ? 'selected' : ''].join(' ').trim();
       lane.items[id].querySelector('.st').textContent = STATUS_TEXT[st];
-      lane.items[id].querySelector('button').setAttribute('aria-pressed', String(Boolean(isSel)));
+      const chip = lane.items[id].querySelector('button');
+      chip.setAttribute('aria-pressed', String(Boolean(isSel)));
+      chip.setAttribute('aria-label', `${STAGE_NAMES[id]}: ${STATUS_TEXT[st]}`);
     }
     lane.fill.style.width = `${progressFraction(STAGE_IDS.map((id) => l.state.stages[id].status)) * 100}%`;
     lane.status.textContent = laneLabel(l.state);
@@ -307,7 +309,19 @@ function renderQueue() {
       <button class="primary" data-act="approve" ${blocked.has(i) ? 'disabled title="Resolve the conflict first"' : ''} aria-label="Approve deploy: ${esc(l.title)}${blocked.has(i) ? ' (resolve the conflict first)' : ''}">Approve deploy</button><button data-act="reject" aria-label="Reject: ${esc(l.title)}">Reject</button></li>`).join('');
   $('queue').hidden = waiting.length === 0;
   document.title = titleFor(baseTitle, waiting.length);
-  if (html !== lastQueueHtml) { $('queue-list').innerHTML = html; lastQueueHtml = html; }
+  if (html !== lastQueueHtml) {
+    // Rebuilding the list would drop keyboard focus. Keep it on the same button if it survives,
+    // otherwise move it to the next one, and when the queue is empty to the work items.
+    const list = $('queue-list');
+    const hadFocus = list.contains(document.activeElement);
+    const label = hadFocus ? document.activeElement.getAttribute('aria-label') : null;
+    list.innerHTML = html;
+    lastQueueHtml = html;
+    if (hadFocus) {
+      const same = label && [...list.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === label && !b.disabled);
+      (same || list.querySelector('button:not([disabled])') || $('lanes')).focus();
+    }
+  }
 }
 
 function renderSummary() {
@@ -352,7 +366,18 @@ function render() {
 
 // ---------- events ----------
 
+// Writes to the always-present live region. Clearing first makes a repeated sentence announce again.
+let announceTimer = 0;
+function announce(text) {
+  const el = $('announcer');
+  el.textContent = '';
+  clearTimeout(announceTimer);
+  announceTimer = setTimeout(() => { el.textContent = text; }, 60);
+}
+
 function alertFor(e, title) {
+  const said = announcementFor(e, title);
+  if (said) announce(said);
   if (soundOn) { const cue = cueFor(e); if (cue) sound.play(cue); }
   if (notifyOn && (document.hidden || !document.hasFocus()) && Notification.permission === 'granted') {
     const n = notificationFor(e, title);
@@ -655,6 +680,8 @@ $('lanes').addEventListener('click', (ev) => {
   pinned = true;
   lastPanelHtml = '';
   render();
+  const info = captionFor(batch.lanes[lane].state.stages, b.dataset.stage);
+  if (info) announce(`${STAGE_NAMES[b.dataset.stage]}. ${info.what}`);
 });
 $('panel-body').addEventListener('click', (ev) => {
   const card = ev.target.closest('.team-card');
@@ -664,6 +691,7 @@ $('panel-body').addEventListener('click', (ev) => {
   lastPanelHtml = '';
   captionShown = null;
   render();
+  if (card) announce(`${STAGE_NAMES[card.dataset.stage]}. ${STAGE_INFO[card.dataset.stage].what}`);
 });
 $('motion').checked = motion;
 document.body.classList.toggle('no-motion', !motion);
