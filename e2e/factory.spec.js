@@ -381,3 +381,19 @@ test('clicking an agent in an item shows its result inside that item, not in the
   await detail.getByRole('button', { name: /^Close/ }).click();
   await expect(detail).toBeHidden();
 });
+
+test('the rules panel explains the default policy, and the live server policy replaces it', async ({ page }) => {
+  await page.route('**/api/status', (r) => r.fulfill({ json: { live: false, policy: { maxFixes: 0, securityBlocksOn: 'medium', approvals: 2, maxParallel: 1 } } }));
+  await page.goto('/');
+  await page.getByText('The rules this factory follows').click();
+  await expect(page.locator('#policy-list')).toContainText('two separate approvals');
+  await expect(page.locator('#policy-list')).toContainText('one item at a time');
+});
+
+test('the rules panel shows the default rules on the static site', async ({ page }) => {
+  await page.route('**/api/status', (r) => r.fulfill({ status: 404, body: '' }));
+  await page.goto('/');
+  await page.getByText('The rules this factory follows').click();
+  await expect(page.locator('#policy-list li')).toHaveCount(4);
+  await expect(page.locator('#policy-list')).toContainText('one person approves');
+});

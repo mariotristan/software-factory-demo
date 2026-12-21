@@ -6,6 +6,7 @@ export function initialState() {
   return {
     stages: Object.fromEntries(STAGE_IDS.map((id) => [id, emptyStage()])),
     gate: 'none',
+    approvals: null,
     metrics: null,
     outcome: null,
     error: null,
@@ -30,7 +31,7 @@ export function reduce(state, e) {
     case 'output':
       return withStage(state, e.stage, (s) => ({ outputs: [...s.outputs, { kind: e.kind, content: e.content }] }));
     case 'gate': {
-      const next = { ...state, gate: e.status };
+      const next = { ...state, gate: e.status, approvals: e.status === 'waiting' && e.approvals ? { have: e.approvals.have, need: e.approvals.need } : null };
       return e.status === 'waiting' ? withStage(next, e.stage, () => ({ status: 'waiting' })) : next;
     }
     case 'metrics':

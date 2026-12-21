@@ -7,6 +7,7 @@ import { laneRecording, scenarioBundle, findSecrets, parseBundle, saveRun, listR
 import { clampVolume, isMuteKey, createNotifier, soundDefault, announcementFor, cueFor, notificationFor, titleFor, createSound, canNotify, showNotification } from './alerts.js';
 import { typedSlice, parseTestSummary, progressFraction } from './motion.js';
 import { captionFor, STAGE_INFO } from './captions.js';
+import { DEFAULT_POLICY, describePolicy } from './policy.js';
 import { initPresenter } from './presenter-ui.js';
 import { avatarHtml, avatarPosition, STAGE_NAMES, TEAM } from './avatars.js';
 
@@ -347,10 +348,15 @@ function conflictCardsHtml() {
   }).join('');
 }
 
+let policy = DEFAULT_POLICY; // replaced by the server's when it answers /api/status
+function renderPolicy() {
+  $('policy-list').innerHTML = describePolicy(policy).map((t) => `<li>${esc(t)}</li>`).join('');
+}
+
 function renderQueue() {
   const blocked = blockedLanes(batch);
   const waiting = batch.lanes.map((l, i) => ({ l, i })).filter(({ l }) => l.state.gate === 'waiting' && !l.state.outcome);
-  const html = conflictCardsHtml() + waiting.map(({ l, i }) => `<li data-lane="${i}"><span class="who">${esc(l.title)}</span>
+  const html = conflictCardsHtml() + waiting.map(({ l, i }) => `<li data-lane="${i}"><span class="who">${esc(l.title)}</span>${policy.approvals === 2 && runMode === 'live' ? `<span class="muted">Approval ${(l.state.approvals?.have ?? 0) + 1} of 2</span>` : ''}
       <button class="primary" data-act="approve" ${blocked.has(i) ? 'disabled title="Resolve the conflict first"' : ''} aria-label="Approve deploy: ${esc(l.title)}${blocked.has(i) ? ' (resolve the conflict first)' : ''}">Approve deploy</button><button data-act="reject" aria-label="Reject: ${esc(l.title)}">Reject</button></li>`).join('');
   $('queue').hidden = waiting.length === 0;
   document.title = titleFor(baseTitle, waiting.length);
@@ -849,11 +855,13 @@ $('live-label').classList.add('disabled');
 $('live-label').title = 'Live mode runs locally';
 fetch('/api/status').then((r) => (r.ok ? r.json() : null)).then((s) => {
   if (!s) return;
+  if (s.policy) { policy = { ...DEFAULT_POLICY, ...s.policy }; renderPolicy(); }
   liveAvailable = true;
   $('live-radio').disabled = running;
   $('live-label').classList.remove('disabled');
   $('live-label').title = s.live ? 'Real agents, real tests' : 'Needs ANTHROPIC_API_KEY on the server';
 }).catch(() => {});
 applyMode();
+renderPolicy();
 
 initPresenter({ announce });

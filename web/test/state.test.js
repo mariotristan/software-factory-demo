@@ -280,3 +280,14 @@ test('a stopped lane counts as stopped in the summary and is not unfinished', ()
   assert.equal(batchSummary(b).shipped, 1);
   assert.equal(unfinishedLanes(b).length, 0);
 });
+
+test('a gate that needs more than one approval shows how many it has', () => {
+  let b = ib2(['A']);
+  b = rb2(b, { at: 1, type: 'gate', stage: 'deployer', status: 'waiting', approvals: { have: 0, need: 2 }, run: 0 });
+  assert.deepEqual(b.lanes[0].state.approvals, { have: 0, need: 2 });
+  b = rb2(b, { at: 2, type: 'gate', stage: 'deployer', status: 'waiting', approvals: { have: 1, need: 2 }, run: 0 });
+  assert.deepEqual(b.lanes[0].state.approvals, { have: 1, need: 2 });
+  b = rb2(b, { at: 3, type: 'gate', stage: 'deployer', status: 'approved', run: 0 });
+  assert.equal(b.lanes[0].state.approvals, null);
+  assert.equal(rb2(ib2(['A']), { at: 1, type: 'gate', stage: 'deployer', status: 'waiting', run: 0 }).lanes[0].state.approvals, null);
+});

@@ -15,8 +15,8 @@ const happyLlm = () => {
   return { complete: async () => replies.shift() };
 };
 
-async function start(llmFactory) {
-  const server = createServer({ llmFactory, srcDir: SRC, webDir: WEB });
+async function start(llmFactory, policy) {
+  const server = createServer({ llmFactory, srcDir: SRC, webDir: WEB, policy });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
   return { base, close: () => new Promise((r) => { server.closeAllConnections?.(); server.close(r); }) };
@@ -59,14 +59,14 @@ test('status reports live false without key', async () => {
   const s = await start(() => null);
   try {
     const body = await (await fetch(`${s.base}/api/status`)).json();
-    assert.deepEqual(body, { live: false });
+    assert.equal(body.live, false);
   } finally { await s.close(); }
 });
 
 test('status reports live true with key', async () => {
   const s = await start(happyLlm);
   try {
-    assert.deepEqual(await (await fetch(`${s.base}/api/status`)).json(), { live: true });
+    assert.equal((await (await fetch(`${s.base}/api/status`)).json()).live, true);
   } finally { await s.close(); }
 });
 
@@ -761,5 +761,92 @@ test('lane commands reject bad input and finished lanes', async () => {
     await approveRun(s.base, false, 0);
     await b.untilState((ev) => outcomeOf(ev, 0));
     assert.equal((await laneCmd(s.base, { run: 0, action: 'stop' })).status, 409);
+  } finally { await s.close(); }
+});
+
+// ---------- policy: approvals, auto-approve, parallel limit ----------
+
+const cleanLlm = () => ({
+  complete: async (system, user) => {
+    if (system.includes('planning agent')) return `plan:${/Requirement:\n(.*?)\n/.exec(user)[1]}\n1. add tests`;
+    if (system.includes('comparing agent')) return JSON.stringify({ overlap: false });
+    if (system.includes('security review')) return JSON.stringify({ findings: [] });
+    const n = /Plan:\nplan:(.*?)\n/.exec(user)[1].replace(/\W/g, '');
+    return JSON.stringify({ files: [{ path: `test/${n}.test.js`, content: "import { test } from 'node:test'; test('t', () => {});" }] });
+  },
+});
+
+test('status tells the page which policy is active', async () => {
+  const s = await start(() => null, { maxFixes: 1 });
+  try {
+    const body = await (await fetch(`${s.base}/api/status`)).json();
+    assert.equal(body.policy.maxFixes, 1);
+    assert.equal(body.policy.approvals, 1);
+  } finally { await s.close(); }
+});
+
+test('with approvals 2 the first approval keeps the item waiting and the second ships it', async () => {
+  const s = await start(cleanLlm, { approvals: 2 });
+  try {
+    const b = await openBatch(s.base, ['Alpha one', 'Beta two']);
+    await b.untilState((ev) => gateWaiting(ev, 0));
+    assert.equal((await approveRun(s.base, true, 0)).status, 200);
+    await b.untilState((ev) => ev.some((e) => e.run === 0 && e.type === 'gate' && e.approvals?.have === 1));
+    assert.equal(outcomeOf(b.events, 0), undefined, 'one approval is not enough');
+    assert.equal((await approveRun(s.base, true, 0)).status, 200);
+    await b.untilState((ev) => outcomeOf(ev, 0));
+    assert.equal(outcomeOf(b.events, 0), 'deployed');
+  } finally { await s.close(); }
+});
+
+test('with approvals 2 a single rejection still ends the item at once', async () => {
+  const s = await start(cleanLlm, { approvals: 2 });
+  try {
+    const b = await openBatch(s.base, ['Alpha one', 'Beta two']);
+    await b.untilState((ev) => gateWaiting(ev, 0));
+    await approveRun(s.base, false, 0);
+    await b.untilState((ev) => outcomeOf(ev, 0));
+    assert.equal(outcomeOf(b.events, 0), 'rejected');
+  } finally { await s.close(); }
+});
+
+test('with approvals auto a clean item ships without a person, and one with findings still waits', async () => {
+  const llm = () => {
+    const base = cleanLlm();
+    return { complete: async (system, user, o) => (system.includes('security review') && user.includes('Betatwo')
+      ? JSON.stringify({ findings: [{ severity: 'low', note: 'fine' }] }) : base.complete(system, user, o)) };
+  };
+  const s = await start(llm, { approvals: 'auto' });
+  try {
+    const b = await openBatch(s.base, ['Alpha one', 'Beta two']);
+    await b.untilState((ev) => outcomeOf(ev, 0) && gateWaiting(ev, 1));
+    assert.equal(outcomeOf(b.events, 0), 'deployed');
+    assert.equal(outcomeOf(b.events, 1), undefined, 'an item with findings waits for a person');
+  } finally { await s.close(); }
+});
+
+test('with maxParallel 1 the second item does not start until the first has finished', async () => {
+  const s = await start(cleanLlm, { maxParallel: 1 });
+  try {
+    const b = await openBatch(s.base, ['Alpha one', 'Beta two']);
+    await b.untilState((ev) => gateWaiting(ev, 0));
+    await new Promise((r) => setTimeout(r, 150));
+    assert.equal(b.events.some((e) => e.run === 1), false, 'the second item has not started');
+    await approveRun(s.base, true, 0);
+    await b.untilState((ev) => outcomeOf(ev, 1) || gateWaiting(ev, 1));
+    assert.equal(outcomeOf(b.events, 0), 'deployed');
+    assert.ok(b.events.some((e) => e.run === 1));
+  } finally { await s.close(); }
+});
+
+test('an item stopped while it waits for a free slot ends as stopped without running', async () => {
+  const s = await start(cleanLlm, { maxParallel: 1 });
+  try {
+    const b = await openBatch(s.base, ['Alpha one', 'Beta two']);
+    await b.untilState((ev) => gateWaiting(ev, 0));
+    assert.equal((await laneCmd(s.base, { run: 1, action: 'stop' })).status, 200);
+    await b.untilState((ev) => outcomeOf(ev, 1));
+    assert.equal(outcomeOf(b.events, 1), 'stopped');
+    assert.equal(b.events.filter((e) => e.run === 1 && e.type === 'stage').length, 0);
   } finally { await s.close(); }
 });

@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createSandbox, assertSafePath } from './sandbox.js';
 import { plan, code, fix, fixSecurity, review } from './agents.js';
+import { DEFAULT_POLICY } from '../web/policy.js';
 
 export const MAX_FIXES = 2;
 export const MAX_SECURITY_FIXES = 1; // medium findings go back to the coder this many times; high ones stop the run
@@ -22,7 +23,7 @@ export function diffFile(file, oldText) {
   ].join('\n');
 }
 
-export async function runPipeline({ llm: model, requirement, srcDir, emit, waitForApproval, onPlan, hold, isStopped, now = Date.now, signal }) {
+export async function runPipeline({ llm: model, requirement, srcDir, emit, waitForApproval, onPlan, hold, isStopped, policy = DEFAULT_POLICY, now = Date.now, signal }) {
   const t0 = now();
   const send = (e) => emit({ at: now() - t0, ...e });
   const stage = (id, status) => send({ type: 'stage', stage: id, status });
@@ -69,6 +70,7 @@ export async function runPipeline({ llm: model, requirement, srcDir, emit, waitF
     let tests;
     let fixes = 0;
     let securityFixes = 0;
+    let lastFindings = [];
     for (;;) {
       for (;;) {
         await begin('tester');
@@ -77,13 +79,13 @@ export async function runPipeline({ llm: model, requirement, srcDir, emit, waitF
         send({ type: 'output', stage: 'tester', kind: 'tests', content: `${tests.passed} passed, ${tests.failed} failed` });
         if (tests.failed === 0) break;
         stage('tester', 'failed');
-        if (fixes >= MAX_FIXES) {
+        if (fixes >= policy.maxFixes) {
           send({ type: 'end', outcome: 'failed' });
           return;
         }
         fixes++;
         await begin('coder');
-        send({ type: 'log', stage: 'coder', text: `Tests failed. Reading the failure and fixing it (attempt ${fixes} of ${MAX_FIXES}).` });
+        send({ type: 'log', stage: 'coder', text: `Tests failed. Reading the failure and fixing it (attempt ${fixes} of ${policy.maxFixes}).` });
         const fixed = await fix(llm, planText, [...written].map(([p, content]) => ({ path: p, content })), tests.output);
         const fixDiff = await apply(fixed.files);
         send({ type: 'output', stage: 'coder', kind: 'diff', content: fixDiff });
@@ -96,7 +98,8 @@ export async function runPipeline({ llm: model, requirement, srcDir, emit, waitF
       const { findings } = await review(llm, diffText);
       const text = findings.length ? findings.map((f) => `- ${f.severity}: ${f.note}`).join('\n') : 'No findings.';
       send({ type: 'output', stage: 'security', kind: 'findings', content: text });
-      if (findings.some((f) => f.severity === 'high')) {
+      lastFindings = findings;
+      if (findings.some((f) => f.severity === 'high' || (policy.securityBlocksOn === 'medium' && f.severity === 'medium'))) {
         stage('security', 'failed');
         send({ type: 'end', outcome: 'failed' });
         return;
@@ -118,7 +121,7 @@ export async function runPipeline({ llm: model, requirement, srcDir, emit, waitF
 
     current = 'deployer';
     send({ type: 'gate', stage: 'deployer', status: 'waiting' });
-    const decision = await waitForApproval({ changes: Object.fromEntries(written), originals: Object.fromEntries(originals) });
+    const decision = await waitForApproval({ changes: Object.fromEntries(written), originals: Object.fromEntries(originals), clean: lastFindings.length === 0 });
     if (decision === 'merged') { // another lane's change absorbed this one: nothing of its own to deploy
       send({ type: 'gate', stage: 'deployer', status: 'merged' });
       send({ type: 'end', outcome: 'merged' });

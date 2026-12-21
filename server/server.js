@@ -3,7 +3,8 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createLlm } from './llm.js';
-import { runPipeline, diffFile, MAX_FIXES } from './pipeline.js';
+import { runPipeline, diffFile } from './pipeline.js';
+import { DEFAULT_POLICY, loadPolicy } from './config.js';
 import { merge, fix, compare } from './agents.js';
 import { createSandbox, assertSafePath } from './sandbox.js';
 import { findConflicts } from './conflicts.js';
@@ -64,12 +65,13 @@ function announceConflicts(run) {
   }
 }
 
-export function createServer({ llmFactory, srcDir, webDir }) {
+export function createServer({ llmFactory, srcDir, webDir, policy: policyIn }) {
+  const policy = { ...DEFAULT_POLICY, ...policyIn };
   let active = null; // { closed, controller, gates: Map<lane, (approved:boolean)=>void> }
 
   // Starts every requirement at once. `tag` adds the lane index as `run` on each event (batch mode).
   async function startRuns(res, llm, requirements, tag) {
-    const run = { closed: false, controller: new AbortController(), gates: new Map(), changes: new Map(), conflicts: [], shipped: new Map(), lanes: new Map(), t0: Date.now(), write: null, llm: null, requirements };
+    const run = { closed: false, controller: new AbortController(), gates: new Map(), changes: new Map(), conflicts: [], shipped: new Map(), lanes: new Map(), tag, t0: Date.now(), write: null, llm: null, requirements };
     active = run;
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
 
@@ -107,13 +109,23 @@ export function createServer({ llmFactory, srcDir, webDir }) {
         }
       };
       // Each run is independent: runPipeline never throws, it reports failures as events.
-      await Promise.all(requirements.map((requirement, i) => {
+      // At most policy.maxParallel items work at once; the rest wait for a free slot.
+      const slots = { free: policy.maxParallel, queue: [] };
+      const acquire = () => (slots.free > 0 ? (slots.free--, Promise.resolve()) : new Promise((r) => slots.queue.push(r)));
+      const release = () => { const next = slots.queue.shift(); if (next) next(); else slots.free++; };
+      await Promise.all(requirements.map(async (requirement, i) => {
         // Each lane has its own controller so one lane can be stopped without touching the others.
-        const lane = { controller: new AbortController(), stopped: false, ended: false, held: false, release: null };
+        const lane = { controller: new AbortController(), stopped: false, ended: false, held: false, release: null, started: false, approvals: 0 };
         run.lanes.set(i, lane);
+        if (requirements.length > 1) {
+          await acquire();
+          if (run.closed || lane.stopped) { release(); return; } // stopped while waiting for a slot: already reported
+        }
+        lane.started = true;
         const laneSignal = AbortSignal.any([run.controller.signal, lane.controller.signal]);
         const laneLlm = { complete: (system, user, opts) => guardedLlm.complete(system, user, { ...opts, signal: laneSignal }) };
-        return runPipeline({
+        try { await runPipeline({
+        policy,
         llm: laneLlm,
         requirement,
         srcDir,
@@ -126,14 +138,20 @@ export function createServer({ llmFactory, srcDir, webDir }) {
         },
         onPlan: requirements.length > 1 ? onPlan(i) : undefined,
         emit: (e) => { if (e.type === 'end') lane.ended = true; write(tag ? { ...e, run: i } : e); },
-        waitForApproval: ({ changes, originals } = {}) => (run.closed
+        waitForApproval: ({ changes, originals, clean } = {}) => (run.closed
           ? Promise.resolve(false)
           : new Promise((resolve) => {
             run.gates.set(i, resolve);
             run.changes.set(i, { changes: changes ?? {}, originals: originals ?? {} });
             announceConflicts(run);
+            // Auto policy: a clean item ships by itself, unless it clashes with other work (a person decides that).
+            if (policy.approvals === 'auto' && clean && !isBlocked(run, i)) {
+              run.gates.delete(i);
+              run.shipped.set(i, run.changes.get(i));
+              resolve(true);
+            }
           })),
-        });
+        }); } finally { if (requirements.length > 1) release(); }
       }));
     } finally {
       if (active === run) active = null;
@@ -185,6 +203,14 @@ export function createServer({ llmFactory, srcDir, webDir }) {
     if (body.approved === true && isBlocked(active, lane)) {
       return sendJson(res, 409, { error: 'This change conflicts with another one waiting for approval. Resolve the conflict first.' });
     }
+    if (body.approved === true && policy.approvals === 2) {
+      const laneInfo = active.lanes.get(lane);
+      laneInfo.approvals += 1;
+      if (laneInfo.approvals < 2) { // the first of two approvals: keep waiting for the second
+        active.write({ at: Date.now() - active.t0, type: 'gate', stage: 'deployer', status: 'waiting', approvals: { have: laneInfo.approvals, need: 2 }, ...(active.tag ? { run: lane } : {}) });
+        return sendJson(res, 200, { ok: true });
+      }
+    }
     const resolve = gates.get(lane);
     gates.delete(lane);
     if (body.approved === true && active.changes.has(lane)) active.shipped.set(lane, active.changes.get(lane)); // later changes are checked against it
@@ -205,6 +231,10 @@ export function createServer({ llmFactory, srcDir, webDir }) {
     if (body.action === 'hold') lane.held = true;
     if (body.action === 'resume') { lane.held = false; lane.release?.(); lane.release = null; }
     if (body.action === 'stop') {
+      if (!lane.started) { // still waiting for a free slot: end it now without ever running it
+        lane.ended = true;
+        active.write({ at: Date.now() - active.t0, type: 'end', outcome: 'stopped', ...(active.tag ? { run: body.run } : {}) });
+      }
       lane.stopped = true;
       lane.held = false;
       lane.release?.();
@@ -242,7 +272,7 @@ export function createServer({ llmFactory, srcDir, webDir }) {
       for (let attempt = 0; ; attempt++) {
         const result = await sandbox.runTests({ signal: run.controller.signal });
         if (result.failed === 0) break;
-        if (attempt >= MAX_FIXES) throw new Error('The merged change still fails its tests.');
+        if (attempt >= policy.maxFixes) throw new Error('The merged change still fails its tests.');
         const fixed = await fix(run.llm, `Merge these two requests into one change.\nA: ${run.requirements[a]}\nB: ${run.requirements[b]}`,
           [...written].map(([path, content]) => ({ path, content })), result.output);
         for (const f of fixed.files) assertSafePath(f.path);
@@ -319,7 +349,7 @@ export function createServer({ llmFactory, srcDir, webDir }) {
   return http.createServer((req, res) => {
     const { pathname } = new URL(req.url, 'http://localhost');
     const route =
-      req.method === 'GET' && pathname === '/api/status' ? async () => sendJson(res, 200, { live: Boolean(llmFactory()) })
+      req.method === 'GET' && pathname === '/api/status' ? async () => sendJson(res, 200, { live: Boolean(llmFactory()), policy })
       : req.method === 'POST' && pathname === '/api/run' ? () => handleRun(req, res)
       : req.method === 'POST' && pathname === '/api/batch' ? () => handleBatch(req, res)
       : req.method === 'POST' && pathname === '/api/approve' ? () => handleApprove(req, res)
@@ -339,7 +369,13 @@ if (isMain) {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   const key = process.env.ANTHROPIC_API_KEY;
   const port = Number(process.env.PORT) || 8787;
+  let policy;
+  try { policy = loadPolicy(path.join(root, 'factory.config.json')); } catch (err) {
+    console.error(`Cannot start: ${err.message}`);
+    process.exit(1);
+  }
   createServer({
+    policy,
     llmFactory: () => (key ? createLlm(key) : null),
     srcDir: path.join(root, 'sample-app'),
     webDir: path.join(root, 'web'),

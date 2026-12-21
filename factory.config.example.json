@@ -1,0 +1,6 @@
+{
+  "maxFixes": 2,
+  "securityBlocksOn": "high",
+  "approvals": 1,
+  "maxParallel": 4
+}

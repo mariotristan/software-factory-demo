@@ -218,3 +218,7 @@ body:not(.no-motion) .present-target { animation: present-pulse 1.6s ease-in-out
 .lane-detail .detail-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .lane-detail h4 { margin: 0; font-size: 1rem; }
 .lane-detail .caption { margin: 8px 0; }
+
+.policy { margin: 12px 0; padding: 10px 16px; border: 1px solid var(--light); border-radius: var(--radius); background: #fff; }
+.policy summary { cursor: pointer; font-weight: 700; }
+.policy ul { margin: 8px 0; padding-left: 20px; }

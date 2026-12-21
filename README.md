@@ -37,6 +37,19 @@ Each work item has its own **Stop** button (and, in live mode, **Hold**). Stop a
 
 Open the page with `?present=1` (for example `index.html?present=1`) to get a slim bar at the top of the page with the step title, one or two talking points, Back and Next buttons (the left and right arrow keys work too), and a Notes view you can print. Each step highlights one part of the page and can pick a scenario, set the speed or press Run. The steps live in `web/presenter/steps.json`, so you can edit them without touching code: `title`, `points` (1 or 2), `target` (an element id on the page), and optionally `scenario`, `speed` and `run`. A test checks that every target exists in `index.html`. The bar sticks to the top, never covers the approval buttons, and the highlight only pulses when Animations are on.
 
+### The factory's rules
+
+The rules live in an optional `factory.config.json` next to `package.json` (copy `factory.config.example.json`). The server checks it at startup and refuses to start, with a clear message, if a setting is wrong. Without the file you get today's behavior.
+
+| Setting | Values | Meaning |
+|---|---|---|
+| `maxFixes` | 0 to 5 | How many times the coder may fix failing tests before the item stops. |
+| `securityBlocksOn` | `"high"` or `"medium"` | `high`: a serious finding stops the item and a medium one goes back to the coder once. `medium`: any medium finding stops it. |
+| `approvals` | `1`, `2` or `"auto"` | One approval, two separate approvals, or automatic when the checks pass with no findings (items that clash with other work still wait for a person). |
+| `maxParallel` | 1 to 4 | How many items work at once; the others wait for a free slot. |
+
+The page explains the active rules in "The rules this factory follows" (recorded runs show the defaults). Not configurable yet: the list of stages itself. Adding or removing a stage also needs an avatar, a caption and test hooks, so it is a follow-up on issue #17.
+
 ## Saving and loading runs
 
 When a run has finished, **Save this run** (under "What this means for you") downloads every item as one JSON file, and **Save this item's recording** in an item's result area downloads just that item (a plain recording that also works with `?rec=<url>`). In Recorded mode, **Load a saved run** opens such a file and adds it to the Scenario list, so you can replay it. Live runs are also kept in your browser (the newest five) and appear in the Scenario list as "Saved run". Nothing leaves your machine. Before anything is written, the page refuses to save text that looks like an API key, the key variable, or a home folder path. Limits: replaying a run you stopped or merged ends the same way it did, and a run bigger than about 500 KB is not kept in the browser list.

@@ -241,3 +241,53 @@ test('model usage is reported as usage events tagged with the stage that asked',
   assert.deepEqual(usage.map((e) => e.stage), ['planner', 'coder', 'security']);
   assert.ok(usage.every((e) => e.inputTokens === 100 && e.outputTokens === 10));
 });
+
+// ---------- policy ----------
+
+async function runWith(policy, replies, approve = true) {
+  const events = [];
+  const gateArgs = [];
+  const llm = fakeLlm(...replies);
+  await runPipeline({
+    llm, requirement: 'Add a discount code endpoint', srcDir: SRC, policy,
+    emit: (e) => events.push(e),
+    waitForApproval: async (arg) => { gateArgs.push(arg); return approve; },
+  });
+  return { events, gateArgs, calls: llm.calls };
+}
+const base = { maxFixes: 2, securityBlocksOn: 'high', approvals: 1, maxParallel: 4 };
+
+test('policy maxFixes 0 ends failed on the first failing test, without asking the coder to fix', async () => {
+  const { events, calls } = await runWith({ ...base, maxFixes: 0 }, ['1. plan', coderReply([{ path: 'test/d.test.js', content: failingTest }])]);
+  assert.equal(end(events).outcome, 'failed');
+  assert.equal(calls.length, 2, 'planner and coder only');
+});
+
+test('policy maxFixes 1 allows exactly one fix attempt', async () => {
+  const bad = coderReply([{ path: 'test/d.test.js', content: failingTest }]);
+  const { events, calls } = await runWith({ ...base, maxFixes: 1 }, ['1. plan', bad, bad]);
+  assert.equal(end(events).outcome, 'failed');
+  assert.equal(calls.length, 3, 'planner, coder, one fixer');
+  assert.ok(events.some((e) => e.type === 'log' && /attempt 1 of 1/.test(e.text)));
+});
+
+test('policy securityBlocksOn medium stops the run on a medium finding, without a fix attempt', async () => {
+  const replies = ['1. plan', coderReply([{ path: 'test/d.test.js', content: passingTest() }]), reviewReply([{ severity: 'medium', note: 'negative totals' }])];
+  const { events, calls } = await runWith({ ...base, securityBlocksOn: 'medium' }, replies);
+  assert.equal(end(events).outcome, 'failed');
+  assert.equal(calls.length, 3);
+  assert.ok(events.some((e) => e.type === 'stage' && e.stage === 'security' && e.status === 'failed'));
+});
+
+test('the default policy still sends a medium finding back to the coder', async () => {
+  const fixed = coderReply([{ path: 'test/d.test.js', content: passingTest('fixed') }]);
+  const replies = ['1. plan', coderReply([{ path: 'test/d.test.js', content: passingTest() }]), reviewReply([{ severity: 'medium', note: 'x' }]), fixed, reviewReply([])];
+  const { events } = await runWith(undefined, replies);
+  assert.equal(end(events).outcome, 'deployed');
+});
+
+test('the gate is told whether the review was clean, so an auto policy can decide', async () => {
+  const code = coderReply([{ path: 'test/d.test.js', content: passingTest() }]);
+  assert.equal((await runWith(base, ['1. plan', code, reviewReply([])])).gateArgs[0].clean, true);
+  assert.equal((await runWith(base, ['1. plan', code, reviewReply([{ severity: 'low', note: 'meh' }])])).gateArgs[0].clean, false);
+});
