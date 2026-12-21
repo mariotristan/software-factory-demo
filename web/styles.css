@@ -142,7 +142,7 @@ pre { margin: 0; padding: 12px; background: #F5F5F5; border-radius: 10px; overfl
 .back { color: var(--dark); border-color: var(--dark); justify-self: start; }
 
 /* What is a software factory */
-.explainer { background: var(--light); border-radius: var(--radius); padding: 20px; }
+.explainer { background: #fff; border: 2px solid var(--light); border-left: 6px solid var(--blue); border-radius: var(--radius); padding: 20px; }
 .explainer h2 { margin-top: 0; }
 .explainer p { max-width: 70ch; }
 .explainer .learn { margin-bottom: 0; line-height: 1.9; }
@@ -219,7 +219,7 @@ body:not(.no-motion) .present-target { animation: present-pulse 1.6s ease-in-out
 .lane-detail h4 { margin: 0; font-size: 1rem; }
 .lane-detail .caption { margin: 8px 0; }
 
-.policy { margin: 12px 0; padding: 10px 16px; border: 1px solid var(--light); border-radius: var(--radius); background: #fff; }
+.policy { margin: 0; padding: 10px 16px; border: 2px solid var(--light); border-radius: var(--radius); background: #fff; }
 .policy summary { cursor: pointer; font-weight: 700; }
 .policy ul { margin: 8px 0; padding-left: 20px; }
 
@@ -257,7 +257,6 @@ body:not(.no-motion) .present-target { animation: present-pulse 1.6s ease-in-out
 .shipped-items li { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: 4px 12px; align-items: baseline; }
 .shipped-items .pill { justify-self: start; }
 .shipped-items .why { grid-column: 2; display: block; color: var(--gray); }
-#view-results:not([hidden]) { display: grid; gap: 20px; }
 .card { min-width: 0; }
 .data-table code, .item-costs code { overflow-wrap: normal; white-space: nowrap; }
 @media (max-width: 560px) { .data-table code, .item-costs code { white-space: normal; overflow-wrap: anywhere; } }
@@ -272,7 +271,6 @@ body:not(.no-motion) .present-target { animation: present-pulse 1.6s ease-in-out
 .pill.note { background: #EAF1FF; border-color: var(--blue); color: var(--dark); }
 .manual input { width: 5.5em; padding: 4px 6px; }
 
-#view-audit:not([hidden]) { display: grid; gap: 20px; }
 .actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
 .table-wrap { overflow-x: auto; }
 .card ul { margin: 6px 0; padding-left: 1.2rem; }
@@ -284,3 +282,14 @@ select.plain { color: #000; border: 2px solid var(--dark); background: #fff; }
 .data-table tfoot th, .data-table tfoot td { font-weight: 700; border-bottom: 0; }
 .data-table tr.differs th { font-weight: 700; }
 .compare-rules { color: var(--gray); font-size: .9rem; }
+
+/* One rhythm for every tab: sections are cards with the same border, radius and 20px gap. */
+[role=tabpanel]:not([hidden]) { display: grid; gap: 20px; align-content: start; }
+[role=tabpanel] > * { min-width: 0; }
+.req { border: 2px solid var(--light); border-radius: var(--radius); padding: 20px; background: #fff; }
+.concepts h2 { margin-bottom: 10px; }
+.file-row { margin-top: 12px; }
+.file-row input[type=file]::file-selector-button { font: inherit; border-radius: 999px; border: 2px solid var(--dark); background: #fff; color: var(--dark); padding: 4px 14px; margin-right: 10px; cursor: pointer; }
+.intake { margin-top: 16px; border-top: 2px solid var(--light); padding-top: 12px; }
+.intake summary { cursor: pointer; font-weight: 700; }
+.intake textarea { margin: 6px 0; }
