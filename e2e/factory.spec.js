@@ -237,3 +237,19 @@ test('typing M in the live requests box does not mute the sounds', async ({ page
   await page.keyboard.type('mmm');
   await expect(page.locator('#sound')).toBeChecked();
 });
+
+test('the coder panel shows a readable diff, and the conflict card shows highlighted code', async ({ page }) => {
+  await open(page);
+  await page.click('#run');
+  await expect(page.locator('#queue')).toBeVisible();
+  await page.locator('.lane').nth(1).locator('button[data-stage=coder]').click();
+  await expect(page.locator('.diff-file').first()).toBeVisible();
+  await expect(page.locator('.diff-file .dl.add').first()).toBeVisible();
+  await expect(page.locator('.diff-file .badge').first()).toHaveText('new file');
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+  await page.selectOption('#scenario', 'conflict');
+  await page.click('#reset');
+  await page.click('#run');
+  await expect(page.locator('li.conflict pre.code .tk-kw').first()).toBeVisible();
+});

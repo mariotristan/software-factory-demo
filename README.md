@@ -37,6 +37,10 @@ Under "What this means for you" the page shows four more figures once items fini
 
 Everything is reachable with the keyboard. When you approve, reject or settle a conflict, focus stays in the "Waiting for you" list (on the same button if it is still there, otherwise the next one) and moves to the work items when the list is empty, so you never lose your place. A hidden live region announces what needs attention in short sentences ("Discount code needs your approval", "Two items conflict", "Discount code shipped"), and choosing an agent or a stage reads out what it does. Stage buttons read as "Coder done", work items are labelled groups, and decorative characters are hidden from assistive technology. The audit and what it fixed are in `docs/accessibility.md`, and axe runs in the browser tests on every push.
 
+## Reading the code changes
+
+The coder's output is shown as a readable diff: one card per file with its name (and a "new file" badge), green added lines and red removed lines with `+`/`-` gutters (so color is not the only signal), light JavaScript highlighting, and line numbers for new files. Long lines scroll inside the card, which is keyboard focusable, and screen readers hear "added:" and "removed:" before each line. The conflict card shows each side's changed lines highlighted the same way. The parser and highlighter are in `web/diff.js` (no libraries) and tested, including that file content can never inject markup.
+
 ## Parallel lanes
 
 A factory works on many things at once, so the page shows one lane per work item, all moving together. Each lane has its own agents, tests, self-fix loop and approval. A shared **Waiting for you** queue collects the approvals, and a summary strip shows how many items shipped, how many stopped, and how long the batch took in parallel compared with one after another.

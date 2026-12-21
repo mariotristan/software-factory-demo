@@ -1,6 +1,7 @@
 import { loadRecording, replay, loadScenario, replayAll } from './player.js';
 import { STAGE_IDS, initialBatch, reduceBatch, batchSummary, splitRequirements, blockedLanes, corrections, unfinishedLanes } from './state.js';
 import { toTeam } from './panel.js';
+import { diffHtml } from './diff.js';
 import { deliveryMetrics, PRICES } from './metrics.js';
 import { laneRecording, scenarioBundle, findSecrets, parseBundle, saveRun, listRuns } from './export.js';
 import { clampVolume, isMuteKey, createNotifier, soundDefault, announcementFor, cueFor, notificationFor, titleFor, createSound, canNotify, showNotification } from './alerts.js';
@@ -206,11 +207,7 @@ function renderOutput(o, id) {
   const animating = text.length < o.content.length;
   const caret = animating ? '<span class="caret"></span>' : '';
   if (o.kind === 'diff') {
-    const lines = text.split('\n').map((l) => {
-      const c = l.startsWith('+') ? 'add' : l.startsWith('-') ? 'del' : '';
-      return `<span class="${c}">${esc(l) || ' '}</span>`;
-    });
-    return { html: `<div><span class="kind">diff</span><pre>${lines.join('')}${caret}</pre></div>`, animating };
+    return { html: `<div><span class="kind">diff</span><div class="diff">${diffHtml(text)}${caret}</div></div>`, animating };
   }
   return { html: `<div><span class="kind">${esc(o.kind)}</span><pre>${esc(text)}${caret}</pre></div>`, animating };
 }
@@ -290,7 +287,7 @@ function conflictCardsHtml() {
     const merging = c.status === 'merging';
     const side = (run) => {
       const d = c.details.find((x) => x.run === run);
-      return `<div class="side"><h4>${esc(batch.lanes[run].title)}</h4>${d ? `<pre>${esc(d.snippet)}</pre>` : ''}
+      return `<div class="side"><h4>${esc(batch.lanes[run].title)}</h4>${d ? diffHtml(d.snippet, { snippet: true }) : ''}
         ${merging ? '' : `<button data-act="keep" data-runs="${a},${b}" data-keep="${run}" aria-label="Keep this one: ${esc(batch.lanes[run].title)}">Keep this one</button>`}</div>`;
     };
     const hasMerge = !SINGLE_RECORDING && (mode === 'live' || recordedConflicts.some((k) => k.runs[0] === a && k.runs[1] === b && k.merge));
