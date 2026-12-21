@@ -10,6 +10,7 @@ let running = false;
 let selected = null;
 let abort = null;
 let gateResolver = null;
+let currentMode = 'recorded';
 
 const esc = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 const STATUS_TEXT = { idle: 'waiting', running: 'working…', done: 'done', failed: 'failed', waiting: 'needs you' };
@@ -69,6 +70,11 @@ function onEvent(e) {
 }
 
 function decide(approved) {
+  if (currentMode === 'live') {
+    fetch('/api/approve', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ approved }) })
+      .catch((err) => showMessage(`Could not reach the server: ${err.message}`));
+    return;
+  }
   if (!gateResolver) return;
   const resolve = gateResolver;
   gateResolver = null;
@@ -83,6 +89,38 @@ function decide(approved) {
   }
 }
 
+async function runLive(signal) {
+  const status = await fetch('/api/status').then((r) => r.json()).catch(() => null);
+  if (!status?.live) {
+    showMessage('Live mode needs ANTHROPIC_API_KEY on the server. Switch to Recorded.');
+    return;
+  }
+  const res = await fetch('/api/run', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ requirement: $('requirement').value }),
+    signal,
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.error || `Server error (HTTP ${res.status})`);
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, { stream: true });
+    let i;
+    while ((i = buf.indexOf('\n\n')) >= 0) {
+      const chunk = buf.slice(0, i);
+      buf = buf.slice(i + 2);
+      if (chunk.startsWith('data: ')) apply(JSON.parse(chunk.slice(6)));
+    }
+  }
+}
+
 async function run() {
   if (running) return;
   running = true;
@@ -91,10 +129,16 @@ async function run() {
   selected = null;
   abort = new AbortController();
   render();
+  currentMode = document.querySelector('input[name=mode]:checked').value;
   try {
-    const events = await loadRecording(RECORDING_URL);
-    await replay(events, onEvent, { speed: Number($('speed').value), signal: abort.signal });
+    if (currentMode === 'live') {
+      await runLive(abort.signal);
+    } else {
+      const events = await loadRecording(RECORDING_URL);
+      await replay(events, onEvent, { speed: Number($('speed').value), signal: abort.signal });
+    }
   } catch (err) {
+    if (err.name === 'AbortError') return;
     showMessage(err.message);
   } finally {
     running = false;
@@ -125,4 +169,10 @@ $('timeline').addEventListener('click', (ev) => {
 });
 $('live-label').classList.add('disabled');
 $('live-label').title = 'Live mode runs locally';
+fetch('/api/status').then((r) => (r.ok ? r.json() : null)).then((s) => {
+  if (!s) return;
+  $('live-radio').disabled = false;
+  $('live-label').classList.remove('disabled');
+  $('live-label').title = s.live ? 'Real agents, real tests' : 'Needs ANTHROPIC_API_KEY on the server';
+}).catch(() => {});
 render();

@@ -1,11 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, existsSync } from 'node:fs';
+import { readdirSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { runPipeline } from '../pipeline.js';
 
 const SRC = new URL('../../sample-app', import.meta.url).pathname;
-const TMP = new URL('../../.tmp/', import.meta.url).pathname;
-const tmpCount = () => (existsSync(TMP) ? readdirSync(TMP).length : 0);
+// Own sandbox root so parallel test files cannot change the directory count.
+const TMP = mkdtempSync(path.join(tmpdir(), 'factory-pipeline-test-'));
+process.env.SANDBOX_TMP = TMP;
+const tmpCount = () => readdirSync(TMP).length;
 
 const passingTest = (name = 'discount works') =>
   `import { test } from 'node:test'; test('${name}', () => {});`;

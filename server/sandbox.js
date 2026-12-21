@@ -2,7 +2,7 @@ import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import path from 'node:path';
 
-const TMP_ROOT = new URL('../.tmp/', import.meta.url).pathname;
+const DEFAULT_TMP_ROOT = new URL('../.tmp/', import.meta.url).pathname;
 const ALLOWED_PREFIXES = ['src/', 'test/'];
 
 function assertSafe(p) {
@@ -20,8 +20,9 @@ function parseCounts(output) {
 }
 
 export async function createSandbox(srcDir) {
-  await mkdir(TMP_ROOT, { recursive: true });
-  const dir = await mkdtemp(path.join(TMP_ROOT, 'run-'));
+  const tmpRoot = process.env.SANDBOX_TMP || DEFAULT_TMP_ROOT; // override lets tests isolate their sandboxes
+  await mkdir(tmpRoot, { recursive: true });
+  const dir = await mkdtemp(path.join(tmpRoot, 'run-'));
   await cp(srcDir, dir, { recursive: true });
   await writeFile(path.join(dir, 'package.json'), '{"type":"module"}\n');
 
