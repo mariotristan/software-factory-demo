@@ -1,0 +1,158 @@
+[
+ {
+  "at": 0,
+  "type": "stage",
+  "stage": "requirement",
+  "status": "running"
+ },
+ {
+  "at": 300,
+  "type": "log",
+  "stage": "requirement",
+  "text": "Orders over $100 ship for free. Smaller orders pay $8 shipping."
+ },
+ {
+  "at": 500,
+  "type": "stage",
+  "stage": "requirement",
+  "status": "done"
+ },
+ {
+  "at": 700,
+  "type": "stage",
+  "stage": "planner",
+  "status": "running"
+ },
+ {
+  "at": 1200,
+  "type": "output",
+  "stage": "planner",
+  "kind": "plan",
+  "content": "1. Add a shipping field to every order\n2. Set shipping to 0 when the items total more than $100, otherwise $8\n3. Add tests for both cases"
+ },
+ {
+  "at": 1300,
+  "type": "stage",
+  "stage": "planner",
+  "status": "done"
+ },
+ {
+  "at": 1500,
+  "type": "stage",
+  "stage": "coder",
+  "status": "running"
+ },
+ {
+  "at": 1900,
+  "type": "log",
+  "stage": "coder",
+  "text": "Changed 2 file(s): src/orders.js, test/shipping.test.js"
+ },
+ {
+  "at": 2600,
+  "type": "output",
+  "stage": "coder",
+  "kind": "diff",
+  "content": "+++ src/orders.js\n-      const order = { id, items, total };\n+      const shipping = total > 100 ? 0 : 8;\n+      const order = { id, items, total, shipping };\n\n+++ test/shipping.test.js\n+test('orders over $100 ship free', () => { assert.equal(createStore().create([{ price: 150, qty: 1 }]).shipping, 0); });\n+test('smaller orders pay $8', () => { assert.equal(createStore().create([{ price: 20, qty: 1 }]).shipping, 8); });"
+ },
+ {
+  "at": 2700,
+  "type": "stage",
+  "stage": "coder",
+  "status": "done"
+ },
+ {
+  "at": 2900,
+  "type": "stage",
+  "stage": "tester",
+  "status": "running"
+ },
+ {
+  "at": 3300,
+  "type": "log",
+  "stage": "tester",
+  "text": "Running the test suite..."
+ },
+ {
+  "at": 4200,
+  "type": "output",
+  "stage": "tester",
+  "kind": "tests",
+  "content": "6 passed, 0 failed"
+ },
+ {
+  "at": 4300,
+  "type": "stage",
+  "stage": "tester",
+  "status": "done"
+ },
+ {
+  "at": 4500,
+  "type": "stage",
+  "stage": "security",
+  "status": "running"
+ },
+ {
+  "at": 5200,
+  "type": "output",
+  "stage": "security",
+  "kind": "findings",
+  "content": "No high severity findings."
+ },
+ {
+  "at": 5300,
+  "type": "stage",
+  "stage": "security",
+  "status": "done"
+ },
+ {
+  "at": 5500,
+  "type": "gate",
+  "stage": "deployer",
+  "status": "waiting"
+ },
+ {
+  "at": 5800,
+  "type": "gate",
+  "stage": "deployer",
+  "status": "approved"
+ },
+ {
+  "at": 5900,
+  "type": "stage",
+  "stage": "deployer",
+  "status": "running"
+ },
+ {
+  "at": 6400,
+  "type": "log",
+  "stage": "deployer",
+  "text": "Deploying to staging..."
+ },
+ {
+  "at": 6900,
+  "type": "output",
+  "stage": "deployer",
+  "kind": "deploy",
+  "content": "Deployed to staging (simulated)."
+ },
+ {
+  "at": 7000,
+  "type": "stage",
+  "stage": "deployer",
+  "status": "done"
+ },
+ {
+  "at": 7100,
+  "type": "metrics",
+  "cycleSeconds": 7,
+  "checksPassed": 7,
+  "checksTotal": 7,
+  "fixes": 0
+ },
+ {
+  "at": 7200,
+  "type": "end",
+  "outcome": "deployed"
+ }
+]

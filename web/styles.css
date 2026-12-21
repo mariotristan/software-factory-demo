@@ -149,3 +149,12 @@ pre { margin: 0; padding: 12px; background: #F5F5F5; border-radius: 10px; overfl
 /* Logo */
 .top h1 { display: flex; align-items: center; gap: 12px; }
 .top .logo { width: 44px; height: 44px; flex: none; }
+
+/* Conflicts */
+.queue-list li.conflict { display: block; border: 2px solid var(--coral); }
+.conflict .sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-top: 10px; }
+.conflict .side { border: 1px solid var(--light); border-radius: 10px; padding: 10px; display: grid; gap: 8px; align-content: start; }
+.conflict .side h4 { margin: 0; }
+.conflict pre { margin: 0; background: #f4f6fa; padding: 8px; border-radius: 8px; white-space: pre-wrap; overflow-x: auto; font-size: .85rem; }
+.queue-list button:disabled { opacity: .5; cursor: not-allowed; }
+.scenario { display: inline-flex; gap: 6px; align-items: center; }

@@ -15,7 +15,13 @@ Each stage has its own character: Request, Planner, Coder, Tester, Security and 
 
 ## Sounds and notifications
 
-Short synthesized tones (no audio files) mark the moments that matter: a stage finishing, a failing test, an item waiting for approval, and an item shipping or stopping. The **Sounds** switch is on by default and your choice is remembered. Parallel lanes are rate-limited so they do not pile up. The **Notifications** switch asks the browser for permission and then shows a desktop notification when an item needs your approval or finishes while this tab is in the background. Either way, the tab title shows `(N) Waiting for you` while items need a decision. The mapping from events to cues lives in `web/alerts.js` and is tested.
+Short synthesized tones (no audio files) mark the moments that matter: a stage finishing, a failing test, an item waiting for approval, and an item shipping or stopping. The **Sounds** switch is on by default and your choice is remembered. Parallel lanes are rate-limited so they do not pile up. The **Notifications** switch asks the browser for permission, sends a test notification right away so you can see it works, and then shows a desktop notification when an item needs your approval or finishes while this tab is in the background. Either way, the tab title shows `(N) Waiting for you` while items need a decision. The mapping from events to cues lives in `web/alerts.js` and is tested.
+
+## Conflicting requests
+
+When two work items change the same part of the code, only one can ship. Pick **Two requests that conflict** in the Scenario list (Recorded mode): "Free shipping over $100" and "Flat $10 shipping" both rewrite how an order's shipping is set. Both lanes pass their tests and reach the approval gate. Then a **Two changes conflict** card appears with each side's change next to the other. Approve is disabled for both items until you choose **Keep this one** on one of them. The other item is stopped before deploy. A third item, order cancellation, touches different code and ships on its own.
+
+Live mode does the same on its own. When two items wait at the gate, the server compares what each one changed against the original file. Edits to different lines of a file merge cleanly. Overlapping edits, or two different versions of a new file, count as a conflict. `POST /api/resolve {runs:[a,b], keep:a}` keeps one and rejects the other, and `POST /api/approve` returns 409 for a blocked item. Limits: it only compares items that are waiting at the same time, so an item approved before the other arrives is not checked. A conflict can only be settled by keeping one side. Having an agent merge both sides is not built yet (issue #7).
 
 ## Parallel lanes
 

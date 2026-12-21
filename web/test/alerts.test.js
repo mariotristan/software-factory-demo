@@ -32,3 +32,11 @@ test('titleFor shows how many items are waiting for you', () => {
   assert.equal(titleFor('Software factory demo', 0), 'Software factory demo');
   assert.equal(titleFor('Software factory demo', 2), '(2) Waiting for you · Software factory demo');
 });
+
+test('a conflict between two items gets the attention sound and a notification', () => {
+  const found = { type: 'conflict', status: 'found', runs: [0, 1] };
+  assert.equal(cueFor(found), 'attention');
+  assert.equal(cueFor({ type: 'conflict', status: 'resolved', runs: [0, 1], keep: 0 }), null);
+  assert.equal(notificationFor(found, 'x').title, 'Two changes conflict');
+  assert.equal(notificationFor({ type: 'conflict', status: 'resolved' }, 'x'), null);
+});

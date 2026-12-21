@@ -8,6 +8,7 @@ export function cueFor(e) {
     case 'stage': return STAGE_CUES[e.status] ?? null;
     case 'gate': return e.status === 'waiting' ? 'attention' : null;
     case 'end': return e.outcome === 'deployed' ? 'success' : e.outcome ? 'stop' : null;
+    case 'conflict': return e.status === 'found' ? 'attention' : null;
     case 'error': return 'fail';
     default: return null;
   }
@@ -17,6 +18,9 @@ export function notificationFor(e, title) {
   if (!e || typeof e !== 'object') return null;
   if (e.type === 'gate' && e.status === 'waiting') {
     return { title: 'Your approval is needed', body: `${title} passed its checks and is waiting for you.` };
+  }
+  if (e.type === 'conflict' && e.status === 'found') {
+    return { title: 'Two changes conflict', body: 'Two work items changed the same code. Choose which one to keep.' };
   }
   if (e.type === 'end') {
     if (e.outcome === 'deployed') return { title: 'Shipped', body: `${title} was approved and deployed.` };

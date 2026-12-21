@@ -7,7 +7,7 @@ import { laneActiveMs } from '../state.js';
 const DIR = new URL('../recordings/', import.meta.url);
 const TYPES = new Set(['stage', 'log', 'output', 'gate', 'metrics', 'error', 'end']);
 const STAGES = new Set(['requirement', 'planner', 'coder', 'tester', 'security', 'deployer']);
-const files = readdirSync(DIR).filter((f) => f.endsWith('.json') && f !== 'batch.json');
+const files = readdirSync(DIR).filter((f) => f.endsWith('.json') && f !== 'batch.json' && f !== 'conflict-batch.json');
 const EXPECTED_OUTCOME = { 'security-stop.json': 'failed' }; // every other recording ends deployed
 
 test('at least one recording ships with the demo', () => assert.ok(files.length > 0));
@@ -73,4 +73,18 @@ test('security-stop.json stops at a high security finding with no gate or deploy
 test('the three recordings differ in length so the lanes finish at different times', () => {
   const t = ['fixture.json', 'clean-run.json', 'security-stop.json'].map((f) => laneActiveMs(load(f)));
   assert.ok(t[0] > t[1] && t[1] > t[2], `lengths ${t}`);
+});
+
+test('conflict-batch.json declares a real clash between two lanes whose recordings both change that file', () => {
+  const m = load('conflict-batch.json');
+  assert.ok(m.lanes.length >= 2 && m.lanes.length <= 4);
+  for (const l of m.lanes) { assert.ok(l.title.trim()); assert.ok(files.includes(l.url), `${l.url} exists`); }
+  assert.ok(m.conflicts.length >= 1);
+  for (const c of m.conflicts) {
+    assert.equal(c.details.length, 2);
+    for (const run of c.runs) {
+      const diff = load(m.lanes[run].url).find((e) => e.kind === 'diff').content;
+      for (const f of c.files) assert.ok(diff.includes(`+++ ${f}`), `lane ${run} changes ${f}`);
+    }
+  }
 });

@@ -1,0 +1,37 @@
+{
+ "lanes": [
+  {
+   "title": "Free shipping over $100",
+   "url": "shipping-free.json"
+  },
+  {
+   "title": "Flat $10 shipping",
+   "url": "shipping-flat.json"
+  },
+  {
+   "title": "Order cancellation",
+   "url": "clean-run.json"
+  }
+ ],
+ "conflicts": [
+  {
+   "runs": [
+    0,
+    1
+   ],
+   "files": [
+    "src/orders.js"
+   ],
+   "details": [
+    {
+     "run": 0,
+     "snippet": "const shipping = total > 100 ? 0 : 8;\nconst order = { id, items, total, shipping };"
+    },
+    {
+     "run": 1,
+     "snippet": "const shipping = 10;\nconst order = { id, items, total, shipping };"
+    }
+   ]
+  }
+ ]
+}

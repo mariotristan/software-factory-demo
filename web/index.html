@@ -20,6 +20,9 @@
       <label><input type="radio" name="mode" value="recorded" checked> Recorded</label>
       <label id="live-label"><input type="radio" name="mode" value="live" id="live-radio" disabled> Live</label>
     </fieldset>
+    <label class="scenario" id="scenario-label">Scenario
+      <select id="scenario"><option value="three">Three requests</option><option value="conflict">Two requests that conflict</option></select>
+    </label>
     <label class="motion"><input type="checkbox" id="motion"> Animations</label>
     <label class="sound"><input type="checkbox" id="sound"> Sounds</label>
     <label class="notify" id="notify-label"><input type="checkbox" id="notify"> Notifications</label>
@@ -45,6 +48,12 @@
     </p>
   </section>
 
+  <section id="queue" class="queue" hidden aria-live="polite">
+    <h2>Waiting for you</h2>
+    <p class="muted">The checks passed. Nothing ships until you decide.</p>
+    <ul id="queue-list" class="queue-list"></ul>
+  </section>
+
   <section class="panel" aria-live="polite">
     <div class="panel-head">
       <span id="panel-avatar" class="avatar lg" hidden aria-hidden="true"></span>
@@ -66,12 +75,6 @@
   <div id="message" role="status" class="message" hidden></div>
 
   <section id="lanes" class="lanes" aria-label="Work items"></section>
-
-  <section id="queue" class="queue" hidden aria-live="polite">
-    <h2>Waiting for you</h2>
-    <p class="muted">The checks passed. Nothing ships until you decide.</p>
-    <ul id="queue-list" class="queue-list"></ul>
-  </section>
 
   <section class="impact" aria-label="What this means for you">
     <h2>What this means for you</h2>

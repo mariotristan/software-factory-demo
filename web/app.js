@@ -1,5 +1,5 @@
-import { loadRecording, replay, loadBatch, replayAll } from './player.js';
-import { STAGE_IDS, initialBatch, reduceBatch, batchSummary, splitRequirements } from './state.js';
+import { loadRecording, replay, loadScenario, replayAll } from './player.js';
+import { STAGE_IDS, initialBatch, reduceBatch, batchSummary, splitRequirements, blockedLanes } from './state.js';
 import { cueFor, notificationFor, titleFor, createSound, canNotify, showNotification } from './alerts.js';
 import { typedSlice, parseTestSummary, progressFraction } from './motion.js';
 import { captionFor, STAGE_INFO } from './captions.js';
@@ -8,7 +8,12 @@ import { avatarHtml, avatarPosition, STAGE_NAMES, TEAM } from './avatars.js';
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const SINGLE_RECORDING = params.get('rec'); // ?rec=<url> plays one recording as a single lane
-const MANIFEST_URL = 'recordings/batch.json';
+const SCENARIOS = {
+  three: 'recordings/batch.json',
+  conflict: 'recordings/conflict-batch.json',
+};
+const manifestUrl = () => SCENARIOS[$('scenario').value] ?? SCENARIOS.three;
+let recordedConflicts = []; // clashes the loaded recorded scenario declares; announced once both lanes wait
 const MAX_LANES = 4;
 const LIVE_PREFILL = [
   'Add a discount code endpoint: POST /orders/:id/discount with {"code": "SAVE10"} applies 10% off; unknown codes return 400.',
@@ -29,7 +34,7 @@ let captionHead = null; // which heading the caption currently shows ('intro' | 
 let intro = null; // stage whose "Meet the team" card was clicked (only used while nothing is selected)
 let pinned = false; // the user clicked a chip: stop auto-following
 let abort = null;
-let recordedTitles = null;
+let recordedTitles = null; // titles for the scenario currently selected (reset when it changes)
 const heldGates = new Map(); // lane -> resolve (recorded mode: replay is held at the approval gate)
 const dropped = new Set(); // recorded lanes the presenter rejected: ignore their remaining events
 const baseTitle = document.title;
@@ -231,10 +236,24 @@ function renderPanel() {
 
 // ---------- approval queue and summary ----------
 
+function conflictCardsHtml() {
+  return batch.conflicts.filter((c) => c.status === 'open' && c.runs.every((r) => blockedLanes(batch).has(r))).map((c) => {
+    const [a, b] = c.runs;
+    const side = (run) => {
+      const d = c.details.find((x) => x.run === run);
+      return `<div class="side"><h4>${esc(batch.lanes[run].title)}</h4>${d ? `<pre>${esc(d.snippet)}</pre>` : ''}
+        <button data-act="keep" data-runs="${a},${b}" data-keep="${run}" aria-label="Keep: ${esc(batch.lanes[run].title)}">Keep this one</button></div>`;
+    };
+    return `<li class="conflict" data-runs="${a},${b}"><p class="who"><strong>Two changes conflict.</strong> Both rewrite ${esc(c.files.join(', ') || 'the same code')}, and only one can ship. Choose which one to keep. The other is stopped before deploy.</p>
+      <div class="sides">${side(a)}${side(b)}</div></li>`;
+  }).join('');
+}
+
 function renderQueue() {
+  const blocked = blockedLanes(batch);
   const waiting = batch.lanes.map((l, i) => ({ l, i })).filter(({ l }) => l.state.gate === 'waiting' && !l.state.outcome);
-  const html = waiting.map(({ l, i }) => `<li data-lane="${i}"><span class="who">${esc(l.title)}</span>
-      <button class="primary" data-act="approve" aria-label="Approve deploy: ${esc(l.title)}">Approve deploy</button><button data-act="reject" aria-label="Reject: ${esc(l.title)}">Reject</button></li>`).join('');
+  const html = conflictCardsHtml() + waiting.map(({ l, i }) => `<li data-lane="${i}"><span class="who">${esc(l.title)}</span>
+      <button class="primary" data-act="approve" ${blocked.has(i) ? 'disabled title="Resolve the conflict first"' : ''} aria-label="Approve deploy: ${esc(l.title)}${blocked.has(i) ? ' (resolve the conflict first)' : ''}">Approve deploy</button><button data-act="reject" aria-label="Reject: ${esc(l.title)}">Reject</button></li>`).join('');
   $('queue').hidden = waiting.length === 0;
   document.title = titleFor(baseTitle, waiting.length);
   if (html !== lastQueueHtml) { $('queue-list').innerHTML = html; lastQueueHtml = html; }
@@ -279,6 +298,12 @@ function alertFor(e, title) {
 }
 
 function apply(e) {
+  if (e.type === 'conflict') {
+    batch = reduceBatch(batch, e);
+    alertFor(e, '');
+    render();
+    return;
+  }
   const lane = e.run === undefined ? 0 : e.run;
   batch = reduceBatch(batch, e);
   const l = batch.lanes[lane];
@@ -294,10 +319,36 @@ function apply(e) {
 function onRecordedEvent(e) {
   if (dropped.has(e.run)) return;
   apply(e);
-  if (e.type === 'gate' && e.status === 'waiting') return new Promise((resolve) => { heldGates.set(e.run, resolve); });
+  if (e.type === 'gate' && e.status === 'waiting') {
+    const held = new Promise((resolve) => { heldGates.set(e.run, resolve); });
+    announceRecordedConflicts();
+    return held;
+  }
+}
+
+function announceRecordedConflicts() {
+  const waiting = (i) => batch.lanes[i]?.state.gate === 'waiting' && !batch.lanes[i].state.outcome;
+  for (const c of recordedConflicts) {
+    if (!c.runs.every(waiting) || batch.conflicts.some((k) => k.runs[0] === c.runs[0] && k.runs[1] === c.runs[1])) continue;
+    const at = Math.max(...c.runs.map((r) => batch.lanes[r].events.at(-1)?.at ?? 0));
+    apply({ at, type: 'conflict', status: 'found', runs: c.runs, files: c.files, details: c.details });
+  }
+}
+
+// The presenter (or you, live) keeps one of two clashing changes; the other is not shipped.
+function resolveConflict(runs, keep) {
+  const drop = runs.find((r) => r !== keep);
+  if (runMode === 'live') {
+    fetch('/api/resolve', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ runs, keep }) })
+      .catch((err) => showMessage(`Could not reach the server: ${err.message}`));
+    return;
+  }
+  apply({ at: batch.lanes[keep].events.at(-1)?.at ?? 0, type: 'conflict', status: 'resolved', runs, keep });
+  decide(drop, false);
 }
 
 function decide(lane, approved) {
+  if (approved && blockedLanes(batch).has(lane)) return; // resolve the conflict first
   if (runMode === 'live') {
     const body = liveTagged ? { approved, run: lane } : { approved };
     fetch('/api/approve', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
@@ -372,11 +423,12 @@ async function runRecorded(signal) {
     await replay(events, (e) => onRecordedEvent({ ...e, run: 0 }), { speed, signal });
     return;
   }
-  const loaded = await loadBatch(MANIFEST_URL);
+  const loaded = await loadScenario(manifestUrl());
   if (signal.aborted) return; // Reset happened while the recordings loaded: do not wipe the next run
-  buildLanes(loaded.map((l) => l.title));
+  recordedConflicts = loaded.conflicts;
+  buildLanes(loaded.lanes.map((l) => l.title));
   render();
-  await replayAll(loaded.map((l) => l.events), onRecordedEvent, { speed, signal });
+  await replayAll(loaded.lanes.map((l) => l.events), onRecordedEvent, { speed, signal });
 }
 
 function clearTransient() {
@@ -428,7 +480,7 @@ async function showIdleLanes() {
   } else if (SINGLE_RECORDING) {
     titles = ['Work item'];
   } else {
-    recordedTitles ??= await loadBatch(MANIFEST_URL).then((ls) => ls.map((l) => l.title)).catch(() => []);
+    recordedTitles ??= await loadScenario(manifestUrl()).then((sc) => sc.lanes.map((l) => l.title)).catch(() => []);
     titles = recordedTitles;
   }
   if (running) return;
@@ -445,6 +497,7 @@ function applyMode() {
   $('requirement').hidden = !live;
   $('req-help').hidden = !live;
   $('recorded-note').hidden = live;
+  $('scenario-label').hidden = live;
   $('req-label').textContent = live ? 'The requests (one per line)' : 'The requests';
   if (live && !$('requirement').value) $('requirement').value = LIVE_PREFILL;
   if (!running) showIdleLanes();
@@ -454,11 +507,16 @@ function applyMode() {
 
 $('run').addEventListener('click', run);
 $('reset').addEventListener('click', reset);
+$('scenario').addEventListener('change', () => { recordedTitles = null; if (!running) showIdleLanes(); });
 for (const radio of document.querySelectorAll('input[name=mode]')) radio.addEventListener('change', applyMode);
 $('requirement').addEventListener('input', () => { if (!running && mode === 'live') showIdleLanes(); });
 $('queue-list').addEventListener('click', (ev) => {
   const btn = ev.target.closest('button[data-act]');
   if (!btn) return;
+  if (btn.dataset.act === 'keep') {
+    resolveConflict(btn.dataset.runs.split(',').map(Number), Number(btn.dataset.keep));
+    return;
+  }
   decide(Number(btn.closest('li').dataset.lane), btn.dataset.act === 'approve');
 });
 $('lanes').addEventListener('click', (ev) => {
