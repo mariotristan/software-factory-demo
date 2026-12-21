@@ -1,0 +1,11 @@
+{
+  "name": "software-factory-demo",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test web/test server/test",
+    "sample:test": "node --test sample-app/test",
+    "start": "node server/server.js"
+  }
+}
