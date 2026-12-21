@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test web/test server/test",
-    "sample:test": "node --test sample-app/test",
+    "test": "node --test \"web/test/*.test.js\" \"server/test/*.test.js\"",
+    "sample:test": "node --test \"sample-app/test/*.test.js\"",
     "start": "node server/server.js"
   }
 }
