@@ -2,6 +2,7 @@ import { loadRecording, replay, loadScenario, replayAll } from './player.js';
 import { requestText, STAGE_IDS, initialBatch, reduceBatch, batchSummary, splitRequirements, blockedLanes, corrections, unfinishedLanes } from './state.js';
 import { toTeam } from './panel.js';
 import { diffHtml } from './diff.js';
+import { shareUrl, decodeRun, runFromHash } from './share.js';
 import { PRESETS, compare } from './whatif.js';
 import { auditEntries, auditCsv, auditBundle } from './audit.js';
 import { shippedSummary } from './summary.js';
@@ -793,6 +794,36 @@ $('audit-csv').addEventListener('click', () => {
   else download('software-factory-audit.csv', csv, 'text/csv');
 });
 $('save-run').addEventListener('click', () => saveFile('software-factory-run.json', scenarioBundle(batch)));
+$('copy-link').addEventListener('click', async () => {
+  const bundle = scenarioBundle(batch);
+  const found = findSecrets(JSON.stringify(bundle));
+  if (found.length) { showMessage(`No link made: the run contains ${found[0]}.`); return; }
+  try {
+    const url = await shareUrl(bundle, location.href);
+    try { await navigator.clipboard.writeText(url); showMessage('Replay link copied. Anyone who opens it sees this run.'); }
+    catch { window.prompt('Copy this replay link:', url); }
+  } catch (err) { showMessage(err.message); }
+});
+
+// A replay link carries the whole run after the # in the address.
+async function openSharedRun() {
+  const text = runFromHash(location.hash);
+  if (!text) return;
+  try {
+    loadedRun = parseBundle(await decodeRun(text));
+  } catch (err) {
+    showMessage(err.message);
+    return;
+  }
+  history.replaceState(null, '', location.pathname + location.search);
+  refreshScenarioOptions();
+  $('scenario').value = 'file';
+  recordedItems = null;
+  showIdleLanes();
+  tabs.show('setup');
+  showMessage(`Opened a shared run with ${loadedRun.lanes.length} item${loadedRun.lanes.length === 1 ? '' : 's'}. Press Run pipeline to replay it.`);
+}
+
 $('load-file').addEventListener('change', async () => {
   const file = $('load-file').files[0];
   $('load-file').value = '';
@@ -959,5 +990,6 @@ fetch('/api/status').then((r) => (r.ok ? r.json() : null)).then((s) => {
 }).catch(() => {});
 applyMode();
 renderPolicy();
+openSharedRun();
 
 initPresenter({ announce });

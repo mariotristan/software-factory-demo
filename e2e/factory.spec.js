@@ -243,6 +243,34 @@ test('Compare rules replays the run under two rule sets and flags the difference
   await expect(page.locator('#compare-table .pill', { hasText: 'differs' })).toHaveCount(0);
 });
 
+test('a replay link opens the same run on a fresh page', async ({ page, context }) => {
+  await page.addInitScript(() => { Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (t) => { window.__copied = t; } }, configurable: true }); });
+  await open(page);
+  await page.click('#run');
+  await expect.poll(async () => { await approveAll(page); return page.locator('#m-shipped').textContent(); }).toBe('3/4');
+  await page.getByRole('tab', { name: 'Results' }).click();
+  await page.click('#copy-link');
+  await expect(page.locator('#message')).toContainText('Replay link copied');
+  const link = await page.evaluate(() => window.__copied);
+  expect(link).toContain('#run=');
+  const other = await context.newPage();
+  const errors = [];
+  other.on('pageerror', (e) => errors.push(e.message));
+  await other.goto(link);
+  await expect(other.locator('#message')).toContainText('Opened a shared run with 4 items');
+  await expect(other.locator('#scenario')).toHaveValue('file');
+  await other.selectOption('#speed', '4');
+  await other.click('#run');
+  await expect(other.locator('.lane')).toHaveCount(4);
+  expect(errors).toEqual([]);
+  expect(other.url()).not.toContain('#run=');
+});
+
+test('a broken replay link says so instead of failing silently', async ({ page }) => {
+  await page.goto('/#run=AAAA');
+  await expect(page.locator('#message')).toContainText('does not contain a run');
+});
+
 test('Results lists cost and time per item and compares shipped items with a manual estimate', async ({ page }) => {
   await open(page);
   await page.click('#run');
