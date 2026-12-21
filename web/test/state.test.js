@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { initialState, reduce } from '../state.js';
+import { initialState, reduce, initialBatch, reduceBatch, laneActiveMs, batchSummary, splitRequirements } from '../state.js';
 
 test('stage event updates only that stage', () => {
   const s = reduce(initialState(), { at: 0, type: 'stage', stage: 'coder', status: 'running' });
@@ -62,4 +62,89 @@ test('a failed stage can start running again (fix loop)', () => {
   s = reduce(s, { at: 0, type: 'stage', stage: 'tester', status: 'failed' });
   s = reduce(s, { at: 1, type: 'stage', stage: 'tester', status: 'running' });
   assert.equal(s.stages.tester.status, 'running');
+});
+
+// ---------- batch (parallel lanes) ----------
+
+const ev = (at, extra = {}) => ({ at, type: 'log', stage: 'planner', text: 'x', ...extra });
+
+test('initialBatch makes one idle lane per title', () => {
+  const b = initialBatch(['a', 'b']);
+  assert.equal(b.lanes.length, 2);
+  assert.deepEqual(b.lanes.map((l) => l.title), ['a', 'b']);
+  assert.equal(b.lanes[0].state.stages.planner.status, 'idle');
+  assert.deepEqual(b.lanes[1].events, []);
+});
+
+test('reduceBatch routes events to the lane in run', () => {
+  const b = reduceBatch(initialBatch(['a', 'b']), { at: 0, type: 'stage', stage: 'coder', status: 'running', run: 1 });
+  assert.equal(b.lanes[1].state.stages.coder.status, 'running');
+  assert.equal(b.lanes[0].state.stages.coder.status, 'idle');
+  assert.equal(b.lanes[1].events.length, 1);
+});
+
+test('reduceBatch treats a missing run as lane 0', () => {
+  const b = reduceBatch(initialBatch(['a', 'b']), { at: 0, type: 'stage', stage: 'coder', status: 'running' });
+  assert.equal(b.lanes[0].state.stages.coder.status, 'running');
+});
+
+test('reduceBatch ignores out-of-range or non-integer run', () => {
+  const before = initialBatch(['a']);
+  for (const run of [1, -1, 1.5, '0', null]) {
+    assert.deepEqual(reduceBatch(before, { at: 0, type: 'end', outcome: 'deployed', run }), before, String(run));
+  }
+});
+
+test('reduceBatch does not mutate its input', () => {
+  const before = initialBatch(['a']);
+  reduceBatch(before, { at: 0, type: 'log', stage: 'planner', text: 'x', run: 0 });
+  assert.deepEqual(before.lanes[0].events, []);
+  assert.deepEqual(before.lanes[0].state.stages.planner.logs, []);
+});
+
+test('laneActiveMs subtracts gate waiting time', () => {
+  const events = [ev(0), ev(1000), { at: 2000, type: 'gate', stage: 'deployer', status: 'waiting' },
+    { at: 5000, type: 'gate', stage: 'deployer', status: 'approved' }, { at: 6000, type: 'end', outcome: 'deployed' }];
+  assert.equal(laneActiveMs(events), 3000);
+});
+
+test('laneActiveMs counts a rejected gate the same way', () => {
+  const events = [{ at: 1000, type: 'gate', stage: 'deployer', status: 'waiting' },
+    { at: 4000, type: 'gate', stage: 'deployer', status: 'rejected' }, { at: 4000, type: 'end', outcome: 'rejected' }];
+  assert.equal(laneActiveMs(events), 1000);
+});
+
+test('laneActiveMs is 0 for no events', () => assert.equal(laneActiveMs([]), 0));
+
+const laneOf = (title, outcome, lastAt) => {
+  let b = initialBatch([title]);
+  if (lastAt !== undefined) b = reduceBatch(b, ev(lastAt, { run: 0 }));
+  if (outcome) b = reduceBatch(b, { at: lastAt, type: 'end', outcome, run: 0 });
+  return b.lanes[0];
+};
+
+test('batchSummary counts shipped stopped and running', () => {
+  const batch = { lanes: [laneOf('a', 'deployed', 4000), laneOf('b', 'failed', 2000), laneOf('c', 'rejected', 3000), laneOf('d', null, 1000), laneOf('e', null)] };
+  const s = batchSummary(batch);
+  assert.equal(s.shipped, 1);
+  assert.equal(s.stopped, 2);
+  assert.equal(s.running, 1, 'a lane with no events yet is not running');
+});
+
+test('batchSummary parallel is the longest lane and sequential is the sum', () => {
+  const batch = { lanes: [laneOf('a', 'deployed', 4000), laneOf('b', 'deployed', 6000), laneOf('c', 'deployed', 2000)] };
+  const s = batchSummary(batch);
+  assert.equal(s.parallelSeconds, 6);
+  assert.equal(s.sequentialSeconds, 12);
+});
+
+test('batchSummary of an empty batch and of lanes with no events is all zeros', () => {
+  const zero = { shipped: 0, stopped: 0, running: 0, parallelSeconds: 0, sequentialSeconds: 0 };
+  assert.deepEqual(batchSummary({ lanes: [] }), zero);
+  assert.deepEqual(batchSummary(initialBatch(['a', 'b'])), zero);
+});
+
+test('splitRequirements trims and drops blank lines', () => {
+  assert.deepEqual(splitRequirements('  one \n\n two\r\n   \nthree'), ['one', 'two', 'three']);
+  assert.deepEqual(splitRequirements(''), []);
 });

@@ -40,3 +40,44 @@ export function reduce(state, e) {
       return state;
   }
 }
+
+// ---------- batch (parallel lanes) ----------
+
+export function initialBatch(titles) {
+  return { lanes: titles.map((title) => ({ title, state: initialState(), events: [] })) };
+}
+
+export function reduceBatch(batch, e) {
+  const run = e.run === undefined ? 0 : e.run; // only a missing run means lane 0
+  if (!Number.isInteger(run) || run < 0 || run >= batch.lanes.length) return batch;
+  const lanes = batch.lanes.map((lane, i) =>
+    i === run ? { ...lane, state: reduce(lane.state, e), events: [...lane.events, e] } : lane);
+  return { ...batch, lanes };
+}
+
+// Time a lane spent working: its last event minus any time held at the approval gate.
+export function laneActiveMs(events) {
+  if (!events.length) return 0;
+  let waited = 0;
+  let waitStart = null;
+  for (const e of events) {
+    if (e.type !== 'gate') continue;
+    if (e.status === 'waiting') waitStart = e.at;
+    else if (waitStart !== null) { waited += e.at - waitStart; waitStart = null; }
+  }
+  return events[events.length - 1].at - waited;
+}
+
+export function batchSummary(batch) {
+  const times = batch.lanes.map((l) => laneActiveMs(l.events));
+  const outcomes = batch.lanes.map((l) => l.state.outcome);
+  return {
+    shipped: outcomes.filter((o) => o === 'deployed').length,
+    stopped: outcomes.filter((o) => o === 'rejected' || o === 'failed').length,
+    running: batch.lanes.filter((l) => !l.state.outcome && l.events.length > 0).length,
+    parallelSeconds: Math.round(Math.max(0, ...times) / 1000),
+    sequentialSeconds: Math.round(times.reduce((a, b) => a + b, 0) / 1000),
+  };
+}
+
+export const splitRequirements = (text) => text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
