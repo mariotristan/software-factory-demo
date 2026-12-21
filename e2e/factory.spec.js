@@ -308,6 +308,41 @@ test('the guided tour plays itself: runs, approves, shows the numbers, restarts,
   await expect(page.locator('#pr-play')).toHaveText('Play tour');
 });
 
+test('live mode: a pasted ticket becomes a request with acceptance criteria in the list', async ({ page }) => {
+  await page.route('**/api/status', (r) => r.fulfill({ json: { live: true } }));
+  let sent = null;
+  await page.route('**/api/intake', (r) => { sent = r.request().postDataJSON(); r.fulfill({ json: { title: 'Refund endpoint', requirement: 'Add POST /orders/:id/refund.', criteria: ['Unknown order returns 404', 'No double refunds'], text: 'Add POST /orders/:id/refund. Acceptance criteria: 1) Unknown order returns 404; 2) No double refunds.' } }); });
+  await page.goto('/');
+  await page.getByRole('tab', { name: 'Set up' }).click();
+  await expect(page.locator('#intake')).toBeHidden(); // recorded mode has no model to ask
+  await page.check('#live-radio');
+  await page.locator('#intake summary').click();
+  await page.click('#intake-run');
+  await expect(page.locator('#intake-status')).toHaveText('Paste a ticket first.');
+  await page.fill('#ticket', 'Customers keep asking for refunds.');
+  await page.click('#intake-run');
+  await expect(page.locator('#intake-status')).toContainText('Added "Refund endpoint" with 2 acceptance criteria');
+  expect(sent).toEqual({ ticket: 'Customers keep asking for refunds.' });
+  const lines = (await page.inputValue('#requirement')).split('\n');
+  expect(lines).toHaveLength(4); // the three sample requests plus the new one
+  expect(lines[3]).toContain('Acceptance criteria: 1) Unknown order returns 404');
+  await expect(page.locator('#ticket')).toHaveValue('');
+});
+
+test('live mode: the intake agent failing is reported without losing the ticket', async ({ page }) => {
+  await page.route('**/api/status', (r) => r.fulfill({ json: { live: true } }));
+  await page.route('**/api/intake', (r) => r.fulfill({ status: 502, json: { error: 'Intake returned invalid JSON' } }));
+  await page.goto('/');
+  await page.getByRole('tab', { name: 'Set up' }).click();
+  await page.check('#live-radio');
+  await page.locator('#intake summary').click();
+  await page.fill('#ticket', 'Please add refunds');
+  await page.click('#intake-run');
+  await expect(page.locator('#intake-status')).toContainText('Could not draft a request: Intake returned invalid JSON');
+  await expect(page.locator('#ticket')).toHaveValue('Please add refunds');
+  await expect(page.locator('#intake-run')).toBeEnabled();
+});
+
 test('a broken replay link says so instead of failing silently', async ({ page }) => {
   await page.goto('/#run=AAAA');
   await expect(page.locator('#message')).toContainText('does not contain a run');

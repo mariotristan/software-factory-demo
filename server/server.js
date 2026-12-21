@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { createLlm } from './llm.js';
 import { runPipeline, diffFile } from './pipeline.js';
 import { DEFAULT_POLICY, loadPolicy } from './config.js';
-import { merge, fix, compare } from './agents.js';
+import { merge, fix, compare, intake } from './agents.js';
 import { createSandbox, assertSafePath } from './sandbox.js';
 import { findConflicts } from './conflicts.js';
 
@@ -178,6 +178,20 @@ export function createServer({ llmFactory, srcDir, webDir, policy: policyIn }) {
     if (!validRequirement(body.requirement)) return sendJson(res, 400, { error: 'Requirement must be 1-2000 characters' });
     if (active) return sendJson(res, 409, { error: 'A run is already in progress' });
     await startRuns(res, llm, [body.requirement.trim()], false);
+  }
+
+  async function handleIntake(req, res) {
+    if (!isJson(req)) return sendJson(res, 415, { error: 'Content-Type must be application/json' });
+    const llm = llmFactory();
+    if (!llm) return sendJson(res, 503, { error: 'ANTHROPIC_API_KEY not set' });
+    let body;
+    try { body = await readJson(req); } catch (err) { return sendJson(res, 400, { error: err.message }); }
+    if (typeof body.ticket !== 'string' || !body.ticket.trim() || body.ticket.length > 6000) return sendJson(res, 400, { error: 'Ticket must be 1-6000 characters' });
+    try {
+      sendJson(res, 200, await intake(llm, body.ticket.trim()));
+    } catch (err) {
+      sendJson(res, 502, { error: err.message });
+    }
   }
 
   async function handleBatch(req, res) {
@@ -358,6 +372,7 @@ export function createServer({ llmFactory, srcDir, webDir, policy: policyIn }) {
     const route =
       req.method === 'GET' && pathname === '/api/status' ? async () => sendJson(res, 200, { live: Boolean(llmFactory()), policy })
       : req.method === 'POST' && pathname === '/api/run' ? () => handleRun(req, res)
+      : req.method === 'POST' && pathname === '/api/intake' ? () => handleIntake(req, res)
       : req.method === 'POST' && pathname === '/api/batch' ? () => handleBatch(req, res)
       : req.method === 'POST' && pathname === '/api/approve' ? () => handleApprove(req, res)
       : req.method === 'POST' && pathname === '/api/lane' ? () => handleLane(req, res)

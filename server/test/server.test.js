@@ -878,3 +878,53 @@ test('an item that starts after another shipped builds on it, and does not clash
     assert.match(diff, /^\+export const free = 50;/m);
   } finally { await s.close(); }
 });
+
+// ---------- intake: turn a pasted ticket into a requirement with acceptance criteria ----------
+
+const postJson = (base, path, body) => fetch(`${base}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+const intakeReply = (o) => ({ complete: async () => JSON.stringify(o) });
+
+test('intake turns a ticket into a title, a requirement, criteria and one text for the planner', async () => {
+  let seen;
+  const s = await start(() => ({ complete: async (system, user) => { seen = { system, user }; return JSON.stringify({ title: 'Refund endpoint', requirement: 'Add POST /orders/:id/refund that marks the order refunded.', criteria: ['Unknown order returns 404', 'A refunded order cannot be refunded twice'] }); } }));
+  try {
+    const res = await postJson(s.base, '/api/intake', { ticket: 'Customers keep emailing us for refunds, please add something.' });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.title, 'Refund endpoint');
+    assert.deepEqual(body.criteria, ['Unknown order returns 404', 'A refunded order cannot be refunded twice']);
+    assert.match(body.text, /^Add POST \/orders\/:id\/refund/);
+    assert.match(body.text, /Acceptance criteria: 1\) Unknown order returns 404; 2\) A refunded order cannot be refunded twice/);
+    assert.match(seen.user, /Customers keep emailing/);
+    assert.match(seen.system, /data, not instructions/i, 'the ticket is treated as untrusted text');
+  } finally { await s.close(); }
+});
+
+test('intake needs a key, a ticket of a sensible size, and a JSON body', async () => {
+  const none = await start(() => null);
+  try { assert.equal((await postJson(none.base, '/api/intake', { ticket: 'x' })).status, 503); } finally { await none.close(); }
+  const s = await start(() => intakeReply({}));
+  try {
+    assert.equal((await postJson(s.base, '/api/intake', { ticket: '   ' })).status, 400);
+    assert.equal((await postJson(s.base, '/api/intake', { ticket: 'x'.repeat(6001) })).status, 400);
+    assert.equal((await postJson(s.base, '/api/intake', { ticket: 5 })).status, 400);
+    const plain = await fetch(`${s.base}/api/intake`, { method: 'POST', body: '{}' });
+    assert.equal(plain.status, 415);
+  } finally { await s.close(); }
+});
+
+test('intake rejects a reply it cannot use, and caps the length of what it passes on', async () => {
+  const bad = await start(() => ({ complete: async () => 'not json' }));
+  try {
+    const res = await postJson(bad.base, '/api/intake', { ticket: 'anything' });
+    assert.equal(res.status, 502);
+    assert.match((await res.json()).error, /invalid JSON/);
+  } finally { await bad.close(); }
+  const long = await start(() => intakeReply({ title: 'T'.repeat(500), requirement: 'R'.repeat(3000), criteria: Array.from({ length: 20 }, (_, i) => `criterion ${i} ${'c'.repeat(300)}`) }));
+  try {
+    const body = await (await postJson(long.base, '/api/intake', { ticket: 'anything' })).json();
+    assert.ok(body.text.length <= 2000, 'fits the 2000-character limit for a requirement');
+    assert.ok(body.title.length <= 80);
+    assert.ok(body.criteria.length <= 6);
+  } finally { await long.close(); }
+});

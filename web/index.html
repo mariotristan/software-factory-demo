@@ -103,6 +103,13 @@
     <label for="requirement" id="req-label" hidden>One request per line</label>
     <textarea id="requirement" rows="4" hidden aria-describedby="req-help"></textarea>
     <p id="req-help" class="muted" hidden>One request per line. Up to 4 run at the same time.</p>
+    <details id="intake" class="intake" hidden>
+      <summary>Start from a ticket</summary>
+      <p class="muted">Paste an issue, an email or a chat message. The intake agent rewrites it as a request with acceptance criteria and adds it to the list above, where you can edit it before running. Paste the text itself: the factory does not open web addresses.</p>
+      <label for="ticket">Ticket text</label>
+      <textarea id="ticket" rows="5" maxlength="6000"></textarea>
+      <p class="actions"><button type="button" id="intake-run">Draft a request</button> <span id="intake-status" class="muted" role="status" aria-live="polite"></span></p>
+    </details>
   </section>
   </div>
 

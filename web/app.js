@@ -766,6 +766,7 @@ function applyMode() {
   $('scenario-label').hidden = live;
   $('file-row').hidden = live;
   $('req-label').hidden = !live;
+  $('intake').hidden = !live;
   $('request-list').hidden = live;
   if (live && !$('requirement').value) $('requirement').value = LIVE_PREFILL;
   if (!running) showIdleLanes();
@@ -773,6 +774,28 @@ function applyMode() {
 
 // ---------- wiring ----------
 
+$('intake-run').addEventListener('click', async () => {
+  const ticket = $('ticket').value.trim();
+  const status = (t) => { $('intake-status').textContent = t; };
+  if (!ticket) { status('Paste a ticket first.'); return; }
+  const lines = splitRequirements($('requirement').value);
+  if (lines.length >= MAX_LANES) { status(`The list already has ${MAX_LANES} requests, the most that run together. Remove one first.`); return; }
+  $('intake-run').disabled = true;
+  status('The intake agent is reading the ticket…');
+  try {
+    const res = await fetch('/api/intake', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ticket }) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+    $('requirement').value = [...lines, data.text].join('\n');
+    $('ticket').value = '';
+    status(`Added "${data.title}" with ${data.criteria.length} acceptance criteria. Edit it above if you like.`);
+    if (!running) showIdleLanes();
+  } catch (err) {
+    status(`Could not draft a request: ${err.message}`);
+  } finally {
+    $('intake-run').disabled = false;
+  }
+});
 $('run').addEventListener('click', run);
 $('reset').addEventListener('click', reset);
 $('lanes').addEventListener('click', (ev) => {

@@ -116,6 +116,10 @@ If the key is missing, the Live option explains what to do and Recorded keeps wo
 
 **Good to know:** in Live mode the agents write code and tests, and the demo runs those tests on your machine with your user's permissions. The tests run in a throwaway folder with a minimal environment (the API key is not passed to them), but they are not isolated in a container. Use it for your own requests on a laptop you trust, not with untrusted input.
 
+### Start from a ticket (Live mode)
+
+In Live mode, **Start from a ticket** (under the requests) takes pasted ticket text, up to 6000 characters, and the intake agent rewrites it as one request with 2 to 6 acceptance criteria. It is added to the list as a single line, so the planner sees the criteria, and you can edit it before running. The ticket is treated as data, not instructions, and the model's answer is checked and length-limited before it reaches the list. The factory does not open web addresses, so paste the text itself. The endpoint is `POST /api/intake`.
+
 ## Record a new run
 
 ```bash
