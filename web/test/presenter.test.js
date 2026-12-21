@@ -51,3 +51,30 @@ test('the shipped steps.json is valid and only points at elements that exist in 
   const data = JSON.parse(readFileSync(new URL('../presenter/steps.json', import.meta.url), 'utf8'));
   assert.deepEqual(validateSteps(data, { ids, scenarios }), []);
 });
+
+import { dwellMs, nextAuto, DEFAULT_DWELL_SECONDS } from '../presenter.js';
+
+test('dwellMs uses the step time, within sensible limits, else the default', () => {
+  assert.equal(dwellMs({ seconds: 20 }), 20000);
+  assert.equal(dwellMs({}), DEFAULT_DWELL_SECONDS * 1000);
+  assert.equal(dwellMs({ seconds: 1 }), DEFAULT_DWELL_SECONDS * 1000, 'too short to read');
+  assert.equal(dwellMs({ seconds: 500 }), DEFAULT_DWELL_SECONDS * 1000);
+  assert.equal(dwellMs({ seconds: 'x' }), DEFAULT_DWELL_SECONDS * 1000);
+  assert.equal(dwellMs(undefined), DEFAULT_DWELL_SECONDS * 1000);
+});
+
+test('nextAuto moves on, and at the end either loops back to the start or stops', () => {
+  assert.deepEqual(nextAuto(3, 0), { index: 1, restart: false });
+  assert.deepEqual(nextAuto(3, 2), { index: 0, restart: true });
+  assert.deepEqual(nextAuto(3, 2, false), null);
+  assert.deepEqual(nextAuto(0, 0), null);
+  assert.deepEqual(nextAuto(3, 'x'), { index: 1, restart: false }, 'a bad index counts as the first step');
+});
+
+test('validateSteps checks the timing and approve fields', () => {
+  const ctx = { ids: new Set(['a']), scenarios: new Set() };
+  const ok = { title: 't', target: 'a', points: ['p'] };
+  assert.deepEqual(validateSteps([{ ...ok, seconds: 10, approve: true }], ctx), []);
+  assert.match(validateSteps([{ ...ok, seconds: 1 }], ctx)[0], /seconds/);
+  assert.match(validateSteps([{ ...ok, approve: 'yes' }], ctx)[0], /approve/);
+});

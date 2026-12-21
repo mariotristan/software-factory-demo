@@ -285,6 +285,29 @@ test('without a theme the default branding shows and nothing is reported', async
   expect(errors).toEqual([]);
 });
 
+test('the guided tour plays itself: runs, approves, shows the numbers, restarts, and pauses when touched', async ({ page }) => {
+  test.setTimeout(60000);
+  const steps = [
+    { title: 'Meet', target: 'panel-title', points: ['a'], seconds: 3 },
+    { title: 'Run', target: 'run', scenario: 'three', speed: '4', run: true, points: ['b'], seconds: 5 },
+    { title: 'Approve', target: 'queue', points: ['c'], seconds: 3, approve: true },
+    { title: 'Numbers', target: 'impact', points: ['d'], seconds: 3 },
+  ];
+  await page.route('**/presenter/steps.json', (r) => r.fulfill({ json: steps }));
+  await page.goto('/?present=1&auto=1');
+  const count = page.locator('#pr-count');
+  await expect(page.locator('#pr-play')).toHaveAttribute('aria-pressed', 'true');
+  await expect(count).toHaveText('Step 1 of 4');
+  await expect(count).toHaveText('Step 2 of 4', { timeout: 6000 });
+  await expect(count).toHaveText('Step 4 of 4', { timeout: 15000 });
+  await expect(page.locator('#m-shipped')).toHaveText('3/4'); // step 3 approved what was waiting
+  await expect(count).toHaveText('Step 1 of 4', { timeout: 8000 }); // loops back to the start
+  await expect(page.locator('#m-shipped')).toHaveText('—'); // and resets the page
+  await page.locator('#tab-setup').click(); // touching the page pauses the tour
+  await expect(page.locator('#pr-play')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('#pr-play')).toHaveText('Play tour');
+});
+
 test('a broken replay link says so instead of failing silently', async ({ page }) => {
   await page.goto('/#run=AAAA');
   await expect(page.locator('#message')).toContainText('does not contain a run');

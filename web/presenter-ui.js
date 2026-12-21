@@ -1,4 +1,4 @@
-import { move, stepActions, validateSteps, notesHtml } from './presenter.js';
+import { move, stepActions, validateSteps, notesHtml, dwellMs, nextAuto } from './presenter.js';
 
 const typing = (el) => el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName));
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -37,6 +37,7 @@ export async function initPresenter({ announce = () => {} } = {}) {
     <div class="presenter-buttons">
       <button type="button" id="pr-back">Back</button>
       <button type="button" id="pr-next" class="primary">Next</button>
+      <button type="button" id="pr-play" aria-pressed="false">Play tour</button>
       <button type="button" id="pr-notes" aria-expanded="false" aria-controls="pr-notes-view">Notes</button>
       <span class="muted">Arrow keys also work.</span>
     </div>
@@ -85,5 +86,39 @@ export async function initPresenter({ announce = () => {} } = {}) {
     if (ev.key === 'ArrowRight') { ev.preventDefault(); go(1); }
     if (ev.key === 'ArrowLeft') { ev.preventDefault(); go(-1); }
   });
+
+  // Hands-free tour: each step stays up for its time, steps marked "approve" approve what is waiting,
+  // and at the end the page resets and starts again. Any touch of the page pauses it.
+  let timer = 0;
+  const playing = () => q('pr-play').getAttribute('aria-pressed') === 'true';
+  function setPlaying(on, note) {
+    clearTimeout(timer);
+    q('pr-play').setAttribute('aria-pressed', String(on));
+    q('pr-play').textContent = on ? 'Pause tour' : 'Play tour';
+    if (note) announce(note);
+    if (on) schedule();
+  }
+  function schedule() {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (!playing()) return;
+      if (steps[index].approve) {
+        document.querySelectorAll('#queue-list button[data-act=approve]:not([disabled])').forEach((b) => b.click());
+      }
+      const nxt = nextAuto(steps.length, index);
+      if (nxt.restart) document.getElementById('reset')?.click();
+      index = nxt.index;
+      show();
+      schedule();
+    }, dwellMs(steps[index]));
+  }
+  q('pr-play').addEventListener('click', () => setPlaying(!playing(), playing() ? 'Tour paused.' : 'Tour playing.'));
+  for (const type of ['pointerdown', 'keydown']) {
+    addEventListener(type, (ev) => { if (playing() && !bar.contains(ev.target)) setPlaying(false, 'Tour paused.'); }, true);
+  }
+  q('pr-next').addEventListener('click', () => { if (playing()) schedule(); });
+  q('pr-back').addEventListener('click', () => { if (playing()) schedule(); });
+
   show();
+  if (new URLSearchParams(location.search).get('auto') === '1') setPlaying(true, 'Tour playing. Touch the page to pause.');
 }

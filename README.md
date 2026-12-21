@@ -37,6 +37,10 @@ Each work item has its own **Stop** button (and, in live mode, **Hold**). Stop a
 
 Open the page with `?present=1` (for example `index.html?present=1`) to get a slim bar at the top of the page with the step title, one or two talking points, Back and Next buttons (the left and right arrow keys work too), and a Notes view you can print. Each step highlights one part of the page and can pick a scenario, set the speed or press Run. The steps live in `web/presenter/steps.json`, so you can edit them without touching code: `title`, `points` (1 or 2), `target` (an element id on the page), and optionally `scenario`, `speed` and `run`. A test checks that every target exists in `index.html`. The bar sticks to the top, never covers the approval buttons, and the highlight only pulses when Animations are on.
 
+### Hands-free tour (trade-show screens)
+
+In presenter mode, press **Play tour** (or open `?present=1&auto=1`) and the page walks through the steps by itself. Each step stays up for its `seconds` in `web/presenter/steps.json` (3 to 120, default 12). A step with `"approve": true` approves whatever is waiting when its time is up, and at the end the page resets and starts again. Touching the page pauses the tour; Play tour resumes it.
+
 ### The factory's rules
 
 The rules live in an optional `factory.config.json` next to `package.json` (copy `factory.config.example.json`). The server checks it at startup and refuses to start, with a clear message, if a setting is wrong. Without the file you get today's behavior.
@@ -50,9 +54,9 @@ The rules live in an optional `factory.config.json` next to `package.json` (copy
 
 The page explains the active rules in "The rules this factory follows" (recorded runs show the defaults). Not configurable yet: the list of stages itself. Adding or removing a stage also needs an avatar, a caption and test hooks, so it is a follow-up on issue #17.
 
-### Four tabs: Intro, Set up, Run and Results
+### Five tabs: Intro, Set up, Run, Results and Audit trail
 
-The page opens on **Intro**: what a software factory is, with links to learn more, and six ideas to look for (one agent one job, parallel lanes, self-correction, a person decides, conflicts, rules). **Set up** holds the factory's rules, Meet the team and the requests. **Run** holds the work items and the approval queue. **Results** holds the delivery numbers and the Save this run button. Pressing **Run pipeline** switches to Run by itself, a **See the results** button appears on Run when every item has finished, and **Reset** goes back to Set up. While you are on another tab, the Run tab shows a badge with how many items wait for your approval. The tabs work with the keyboard (left and right arrows, Home and End), error messages show above all of them, and presenter steps switch to the right tab on their own.
+The page opens on **Intro**: what a software factory is, with links to learn more, and six ideas to look for (one agent one job, parallel lanes, self-correction, a person decides, conflicts, rules). **Set up** holds the factory's rules, Meet the team and the requests. **Run** holds the work items and the approval queue. **Results** holds what shipped, the delivery numbers, a comparison of rule sets, cost per item and the Save this run and Copy replay link buttons. **Audit trail** lists every action, item by item. Pressing **Run pipeline** switches to Run by itself, a **See the results** button appears on Run when every item has finished, and **Reset** goes back to Set up. While you are on another tab, the Run tab shows a badge with how many items wait for your approval. The tabs work with the keyboard (left and right arrows, Home and End), error messages show above all of them, and presenter steps switch to the right tab on their own.
 
 ## Saving and loading runs
 
