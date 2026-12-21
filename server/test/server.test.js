@@ -419,3 +419,83 @@ test('JSON bodies that are not objects are refused with 400, never 500', async (
     }
   } finally { await s.close(); }
 });
+
+// ---------- conflicting lanes ----------
+
+// Both lanes write src/shipping.js, with different content per requirement ("SAME" makes them identical).
+const clashLlm = () => ({
+  complete: async (system, user) => {
+    if (system.includes('planning agent')) return `plan:${/Requirement:\n(.*?)\n/.exec(user)[1]}\n1. add tests`;
+    if (system.includes('security review')) return JSON.stringify({ findings: [] });
+    const req = /Plan:\nplan:(.*?)\n/.exec(user)[1];
+    const rule = req.includes('SAME') ? 'one' : req;
+    return JSON.stringify({ files: [
+      { path: 'src/shipping.js', content: `export const rule = ${JSON.stringify(rule)};` },
+      { path: 'test/s.test.js', content: "import { test } from 'node:test'; test('s', () => {});" },
+    ] });
+  },
+});
+const resolveRun = (base, body) => fetch(`${base}/api/resolve`, {
+  method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+});
+const conflictsIn = (events, status) => events.filter((e) => e.type === 'conflict' && e.status === status);
+
+test('two lanes changing the same file get a conflict event once both wait, and cannot be approved', async () => {
+  const s = await start(clashLlm);
+  try {
+    const b = await openBatch(s.base, ['free shipping over 100', 'flat 10 shipping']);
+    await b.untilState((ev) => gateWaiting(ev, 0) && gateWaiting(ev, 1) && conflictsIn(ev, 'found').length > 0);
+    const [c] = conflictsIn(b.events, 'found');
+    assert.deepEqual(c.runs, [0, 1]);
+    assert.deepEqual(c.files, ['src/shipping.js']);
+    assert.equal(c.details.length, 2);
+    const blocked = await approveRun(s.base, true, 0);
+    assert.equal(blocked.status, 409);
+    assert.match((await blocked.json()).error, /conflict/i);
+    await resolveRun(s.base, { runs: [0, 1], keep: 0 });
+    await b.untilState((ev) => outcomeOf(ev, 1) === 'rejected');
+  } finally { await s.close(); }
+});
+
+test('resolving keeps one lane, rejects the other, and the kept lane can then ship', async () => {
+  const s = await start(clashLlm);
+  try {
+    const b = await openBatch(s.base, ['free shipping over 100', 'flat 10 shipping']);
+    await b.untilState((ev) => conflictsIn(ev, 'found').length > 0);
+    const r = await resolveRun(s.base, { runs: [0, 1], keep: 1 });
+    assert.equal(r.status, 200);
+    await b.untilState((ev) => outcomeOf(ev, 0) === 'rejected');
+    assert.equal(conflictsIn(b.events, 'resolved')[0].keep, 1);
+    assert.equal((await approveRun(s.base, true, 1)).status, 200);
+    await b.untilState((ev) => outcomeOf(ev, 1) === 'deployed');
+  } finally { await s.close(); }
+});
+
+test('identical changes do not conflict, and a rejected lane unblocks the other', async () => {
+  const s = await start(clashLlm);
+  try {
+    const same = await openBatch(s.base, ['SAME a', 'SAME b']);
+    await same.untilState((ev) => gateWaiting(ev, 0) && gateWaiting(ev, 1));
+    assert.equal(conflictsIn(same.events, 'found').length, 0);
+    assert.equal((await approveRun(s.base, true, 0)).status, 200);
+  } finally { await s.close(); }
+  const s2 = await start(clashLlm);
+  try {
+    const b = await openBatch(s2.base, ['free shipping over 100', 'flat 10 shipping']);
+    await b.untilState((ev) => conflictsIn(ev, 'found').length > 0);
+    assert.equal((await approveRun(s2.base, false, 0)).status, 200, 'rejecting is always allowed');
+    assert.equal((await approveRun(s2.base, true, 1)).status, 200, 'the other lane is no longer blocked');
+  } finally { await s2.close(); }
+});
+
+test('resolve validates its input', async () => {
+  const s = await start(clashLlm);
+  try {
+    assert.equal((await resolveRun(s.base, { runs: [0, 1], keep: 0 })).status, 409, 'nothing running');
+    const b = await openBatch(s.base, ['free shipping over 100', 'flat 10 shipping']);
+    await b.untilState((ev) => conflictsIn(ev, 'found').length > 0);
+    assert.equal((await resolveRun(s.base, { runs: [0, 1], keep: 5 })).status, 400);
+    assert.equal((await resolveRun(s.base, { runs: 'x', keep: 0 })).status, 400);
+    assert.equal((await resolveRun(s.base, { runs: [0, 2], keep: 0 })).status, 409, 'no such conflict');
+  } finally { await s.close(); }
+});

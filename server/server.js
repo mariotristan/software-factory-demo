@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createLlm } from './llm.js';
 import { runPipeline } from './pipeline.js';
+import { findConflicts } from './conflicts.js';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -40,12 +41,26 @@ function readJson(req) {
   });
 }
 
+// Lanes whose change clashes with another lane that is also waiting at its gate.
+const openConflicts = (run) => run.conflicts.filter((c) => !c.resolved && c.runs.every((r) => run.gates.has(r)));
+const isBlocked = (run, lane) => openConflicts(run).some((c) => c.runs.includes(lane));
+
+// Compares the lanes now waiting for approval and tells the page about each new clash once.
+function announceConflicts(run) {
+  const waiting = [...run.gates.keys()].map((r) => ({ run: r, ...(run.changes.get(r) ?? { changes: {} }) }));
+  for (const c of findConflicts(waiting)) {
+    if (run.conflicts.some((k) => k.runs[0] === c.runs[0] && k.runs[1] === c.runs[1] && !k.resolved)) continue;
+    run.conflicts.push({ ...c, resolved: false });
+    run.write({ at: Date.now() - run.t0, type: 'conflict', status: 'found', ...c });
+  }
+}
+
 export function createServer({ llmFactory, srcDir, webDir }) {
   let active = null; // { closed, controller, gates: Map<lane, (approved:boolean)=>void> }
 
   // Starts every requirement at once. `tag` adds the lane index as `run` on each event (batch mode).
   async function startRuns(res, llm, requirements, tag) {
-    const run = { closed: false, controller: new AbortController(), gates: new Map() };
+    const run = { closed: false, controller: new AbortController(), gates: new Map(), changes: new Map(), conflicts: [], t0: Date.now(), write: null };
     active = run;
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
 
@@ -60,6 +75,9 @@ export function createServer({ llmFactory, srcDir, webDir }) {
       if (active === run) active = null;
     });
 
+    const write = (e) => { if (!run.closed) res.write(`data: ${JSON.stringify(e)}\n\n`); };
+    run.write = write;
+
     const guardedLlm = {
       complete: (system, user) => (run.closed
         ? Promise.reject(new Error('Run cancelled'))
@@ -71,10 +89,14 @@ export function createServer({ llmFactory, srcDir, webDir }) {
         llm: guardedLlm,
         requirement,
         srcDir,
-        emit: (e) => { if (!run.closed) res.write(`data: ${JSON.stringify(tag ? { ...e, run: i } : e)}\n\n`); },
-        waitForApproval: () => (run.closed
+        emit: (e) => write(tag ? { ...e, run: i } : e),
+        waitForApproval: ({ changes, originals } = {}) => (run.closed
           ? Promise.resolve(false)
-          : new Promise((resolve) => { run.gates.set(i, resolve); })),
+          : new Promise((resolve) => {
+            run.gates.set(i, resolve);
+            run.changes.set(i, { changes: changes ?? {}, originals: originals ?? {} });
+            announceConflicts(run);
+          })),
       })));
     } finally {
       if (active === run) active = null;
@@ -123,9 +145,31 @@ export function createServer({ llmFactory, srcDir, webDir }) {
       lane = body.run;
     }
     if (lane === undefined) return sendJson(res, 409, { error: 'No approval is waiting' });
+    if (body.approved === true && isBlocked(active, lane)) {
+      return sendJson(res, 409, { error: 'This change conflicts with another one waiting for approval. Resolve the conflict first.' });
+    }
     const resolve = gates.get(lane);
     gates.delete(lane);
     resolve(body.approved === true);
+    sendJson(res, 200, { ok: true });
+  }
+
+  async function handleResolve(req, res) {
+    if (!isJson(req)) return sendJson(res, 415, { error: 'Content-Type must be application/json' });
+    let body;
+    try { body = await readJson(req); } catch (err) { return sendJson(res, 400, { error: err.message }); }
+    const { runs, keep } = body;
+    if (!Array.isArray(runs) || runs.length !== 2 || !runs.every(Number.isInteger) || !runs.includes(keep)) {
+      return sendJson(res, 400, { error: 'Send runs: [a, b] and keep: a or b' });
+    }
+    const conflict = active && openConflicts(active).find((c) => c.runs[0] === runs[0] && c.runs[1] === runs[1]);
+    if (!conflict) return sendJson(res, 409, { error: 'No such conflict is waiting' });
+    conflict.resolved = true;
+    active.write({ at: Date.now() - active.t0, type: 'conflict', status: 'resolved', runs: conflict.runs, keep });
+    const drop = conflict.runs.find((r) => r !== keep);
+    const release = active.gates.get(drop);
+    active.gates.delete(drop);
+    release?.(false); // the other change is not shipped
     sendJson(res, 200, { ok: true });
   }
 
@@ -153,6 +197,7 @@ export function createServer({ llmFactory, srcDir, webDir }) {
       : req.method === 'POST' && pathname === '/api/run' ? () => handleRun(req, res)
       : req.method === 'POST' && pathname === '/api/batch' ? () => handleBatch(req, res)
       : req.method === 'POST' && pathname === '/api/approve' ? () => handleApprove(req, res)
+      : req.method === 'POST' && pathname === '/api/resolve' ? () => handleResolve(req, res)
       : req.method === 'GET' ? () => handleStatic(req, res)
       : async () => sendJson(res, 405, { error: 'Method not allowed' });
     route().catch((err) => {

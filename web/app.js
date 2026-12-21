@@ -272,7 +272,7 @@ function render() {
 
 function alertFor(e, title) {
   if (soundOn) { const cue = cueFor(e); if (cue) sound.play(cue); }
-  if (notifyOn && document.hidden && Notification.permission === 'granted') {
+  if (notifyOn && (document.hidden || !document.hasFocus()) && Notification.permission === 'granted') {
     const n = notificationFor(e, title);
     if (n) showNotification(n);
   }
@@ -502,13 +502,23 @@ if (!canNotify()) {
   $('notify').disabled = true;
   $('notify-label').title = 'This browser does not support notifications';
 } else {
+  const setNotify = (on, note) => { notifyOn = on; $('notify').checked = on; try { localStorage.setItem('sf-notify', on ? 'on' : 'off'); } catch { /* storage blocked */ } if (note) showMessage(note); };
   $('notify').addEventListener('change', async () => {
-    if (!$('notify').checked) { notifyOn = false; return; }
-    const result = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
-    notifyOn = result === 'granted';
-    $('notify').checked = notifyOn;
-    if (!notifyOn) showMessage('Notifications are blocked for this site. Allow them in your browser settings to get alerts when this tab is in the background.');
+    if (!$('notify').checked) { setNotify(false); return; }
+    let result = Notification.permission;
+    if (result === 'default') result = await Notification.requestPermission();
+    if (result !== 'granted') {
+      setNotify(false, result === 'denied'
+        ? 'Notifications are blocked for this site. Allow them in your browser\'s site settings (the icon left of the address bar), then switch Notifications on again.'
+        : 'Notifications were not allowed, so they stay off.');
+      return;
+    }
+    setNotify(true, 'Notifications are on. You will get one when an item needs your approval or finishes while you are in another window or tab.');
+    showNotification({ title: 'Notifications are on', body: 'This is how an approval request will look.' });
   });
+  let saved = null;
+  try { saved = localStorage.getItem('sf-notify'); } catch { /* storage blocked */ }
+  if (saved === 'on' && Notification.permission === 'granted') { notifyOn = true; $('notify').checked = true; }
 }
 
 $('live-label').classList.add('disabled');

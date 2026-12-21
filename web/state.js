@@ -44,10 +44,38 @@ export function reduce(state, e) {
 // ---------- batch (parallel lanes) ----------
 
 export function initialBatch(titles) {
-  return { lanes: titles.map((title) => ({ title, state: initialState(), events: [] })) };
+  return { lanes: titles.map((title) => ({ title, state: initialState(), events: [] })), conflicts: [] };
+}
+
+const validRun = (batch, r) => Number.isInteger(r) && r >= 0 && r < batch.lanes.length;
+
+// A conflict is a batch-level fact about two lanes, so it is stored on the batch, not on a lane.
+function reduceConflict(batch, e) {
+  if (!Array.isArray(e.runs) || e.runs.length !== 2 || !e.runs.every((r) => validRun(batch, r))) return batch;
+  const same = (c) => c.runs[0] === e.runs[0] && c.runs[1] === e.runs[1];
+  if (e.status === 'found') {
+    if ((batch.conflicts ?? []).some((c) => same(c) && c.status === 'open')) return batch;
+    const conflict = { runs: [...e.runs], files: e.files ?? [], details: e.details ?? [], status: 'open', keep: null };
+    return { ...batch, conflicts: [...(batch.conflicts ?? []), conflict] };
+  }
+  if (e.status === 'resolved') {
+    return { ...batch, conflicts: (batch.conflicts ?? []).map((c) => (same(c) && c.status === 'open' ? { ...c, status: 'resolved', keep: e.keep } : c)) };
+  }
+  return batch;
+}
+
+// Lanes that may not be approved yet: both sides of an open conflict still waiting at the gate.
+export function blockedLanes(batch) {
+  const waiting = (i) => batch.lanes[i].state.gate === 'waiting' && !batch.lanes[i].state.outcome;
+  const out = new Set();
+  for (const c of batch.conflicts ?? []) {
+    if (c.status === 'open' && c.runs.every(waiting)) c.runs.forEach((r) => out.add(r));
+  }
+  return out;
 }
 
 export function reduceBatch(batch, e) {
+  if (e && e.type === 'conflict') return reduceConflict(batch, e);
   const run = e.run === undefined ? 0 : e.run; // only a missing run means lane 0
   if (!Number.isInteger(run) || run < 0 || run >= batch.lanes.length) return batch;
   const lanes = batch.lanes.map((lane, i) =>

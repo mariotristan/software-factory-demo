@@ -183,3 +183,25 @@ test('replayAll stops all lanes when aborted, even a held one', async () => {
   await done; // must resolve
   assert.equal(got.includes('1@9'), false, 'lane 1 did not continue after abort');
 });
+
+import { loadScenario } from '../player.js';
+
+test('loadScenario reads lanes and declared conflicts; a plain list has none', async () => {
+  const j = (v) => ({ ok: true, json: async () => v });
+  const fetchFn = async (url) => (url.endsWith('s.json')
+    ? j({ lanes: [{ title: 'A', url: 'a.json' }, { title: 'B', url: 'b.json' }], conflicts: [{ runs: [0, 1], files: ['src/x.js'], details: [] }] })
+    : url.endsWith('plain.json') ? j([{ title: 'A', url: 'a.json' }])
+    : j([{ at: 0, type: 'end', outcome: 'deployed' }]));
+  const s = await loadScenario('r/s.json', fetchFn);
+  assert.equal(s.lanes.length, 2);
+  assert.equal(s.conflicts[0].runs.join(), '0,1');
+  assert.deepEqual((await loadScenario('r/plain.json', fetchFn)).conflicts, []);
+});
+
+test('loadScenario rejects a conflict that names a lane that does not exist', async () => {
+  const j = (v) => ({ ok: true, json: async () => v });
+  const fetchFn = async (url) => (url.endsWith('s.json')
+    ? j({ lanes: [{ title: 'A', url: 'a.json' }], conflicts: [{ runs: [0, 3], files: [], details: [] }] })
+    : j([{ at: 0, type: 'end', outcome: 'deployed' }]));
+  await assert.rejects(loadScenario('r/s.json', fetchFn), /Recording/);
+});

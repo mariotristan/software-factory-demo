@@ -97,7 +97,7 @@ export async function runPipeline({ llm, requirement, srcDir, emit, waitForAppro
 
     current = 'deployer';
     send({ type: 'gate', stage: 'deployer', status: 'waiting' });
-    const approved = await waitForApproval();
+    const approved = await waitForApproval({ changes: Object.fromEntries(written), originals: Object.fromEntries(originals) });
     send({ type: 'gate', stage: 'deployer', status: approved ? 'approved' : 'rejected' });
     if (!approved) {
       send({ type: 'end', outcome: 'rejected' });

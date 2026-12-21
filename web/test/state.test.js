@@ -154,3 +154,39 @@ test('a lane rejected at the gate keeps its working time when local events reuse
     { at: 10000, type: 'gate', stage: 'deployer', status: 'rejected' }, { at: 10000, type: 'end', outcome: 'rejected' }];
   assert.equal(laneActiveMs(events), 10000);
 });
+
+import { blockedLanes, initialBatch as ib2, reduceBatch as rb2 } from '../state.js';
+
+const found = { at: 1, type: 'conflict', status: 'found', runs: [0, 1], files: ['src/orders.js'], details: [{ run: 0, snippet: 'a' }, { run: 1, snippet: 'b' }] };
+const atGate = (b, run) => rb2(b, { at: 1, type: 'gate', stage: 'deployer', status: 'waiting', run });
+
+test('a conflict event is stored on the batch and never touches a lane', () => {
+  let b = ib2(['A', 'B']);
+  b = rb2(b, found);
+  assert.equal(b.conflicts.length, 1);
+  assert.equal(b.conflicts[0].status, 'open');
+  assert.deepEqual(b.lanes.map((l) => l.events.length), [0, 0]);
+});
+
+test('lanes in an open conflict are blocked while both wait at the gate', () => {
+  let b = rb2(ib2(['A', 'B', 'C']), found);
+  assert.equal(blockedLanes(b).size, 0, 'neither lane is at the gate yet');
+  b = atGate(atGate(b, 0), 1);
+  assert.deepEqual([...blockedLanes(b)].sort(), [0, 1]);
+});
+
+test('resolving the conflict unblocks, and so does one lane leaving the gate', () => {
+  let b = atGate(atGate(rb2(ib2(['A', 'B']), found), 0), 1);
+  const resolved = rb2(b, { at: 2, type: 'conflict', status: 'resolved', runs: [0, 1], keep: 1 });
+  assert.equal(resolved.conflicts[0].status, 'resolved');
+  assert.equal(resolved.conflicts[0].keep, 1);
+  assert.equal(blockedLanes(resolved).size, 0);
+  const left = rb2(b, { at: 2, type: 'end', outcome: 'rejected', run: 0 });
+  assert.equal(blockedLanes(left).size, 0);
+});
+
+test('conflict events with bad lane numbers are ignored', () => {
+  const b = ib2(['A']);
+  assert.equal(rb2(b, { ...found, runs: [0, 5] }).conflicts.length, 0);
+  assert.equal(rb2(b, { type: 'conflict', status: 'found' }).conflicts.length, 0);
+});

@@ -38,8 +38,9 @@ export async function replay(events, onEvent, { speed = 1, sleep = defaultSleep,
 
 const MAX_LANES = 4;
 
-// The manifest is an array of {title, url}; urls are relative to the manifest's folder.
-export async function loadBatch(manifestUrl, fetchFn = fetch) {
+// The manifest is an array of {title, url}, or {lanes, conflicts} for a scenario where lanes clash.
+// Urls are relative to the manifest's folder. Returns { lanes: [{title, events}], conflicts }.
+export async function loadScenario(manifestUrl, fetchFn = fetch) {
   let res;
   try {
     res = await fetchFn(manifestUrl);
@@ -53,14 +54,25 @@ export async function loadBatch(manifestUrl, fetchFn = fetch) {
   } catch {
     throw fail('list is not valid JSON');
   }
-  if (!Array.isArray(manifest) || manifest.length < 1 || manifest.length > MAX_LANES) {
+  const entries = Array.isArray(manifest) ? manifest : manifest?.lanes;
+  const conflicts = Array.isArray(manifest) ? [] : (manifest?.conflicts ?? []);
+  if (!Array.isArray(entries) || entries.length < 1 || entries.length > MAX_LANES) {
     throw fail(`list must have 1 to ${MAX_LANES} entries`);
   }
+  const okRun = (r) => Number.isInteger(r) && r >= 0 && r < entries.length;
+  if (!Array.isArray(conflicts) || !conflicts.every((c) => c && Array.isArray(c.runs) && c.runs.length === 2 && c.runs.every(okRun))) {
+    throw fail('list has a conflict that names a lane that does not exist');
+  }
   const valid = (v) => typeof v === 'string' && v.trim().length > 0;
-  if (!manifest.every((m) => m && valid(m.title) && valid(m.url))) throw fail('list entries need a title and a url');
+  if (!entries.every((m) => m && valid(m.title) && valid(m.url))) throw fail('list entries need a title and a url');
   const dir = manifestUrl.slice(0, manifestUrl.lastIndexOf('/') + 1);
   const resolve = (u) => (/^(https?:)?\/\//.test(u) || u.startsWith('/') ? u : dir + u);
-  return Promise.all(manifest.map(async (m) => ({ title: m.title, events: await loadRecording(resolve(m.url), fetchFn) })));
+  const lanes = await Promise.all(entries.map(async (m) => ({ title: m.title, events: await loadRecording(resolve(m.url), fetchFn) })));
+  return { lanes, conflicts };
+}
+
+export async function loadBatch(manifestUrl, fetchFn = fetch) {
+  return (await loadScenario(manifestUrl, fetchFn)).lanes;
 }
 
 // Plays every lane at once. Each lane keeps its own timing, and a lane held by a returned
