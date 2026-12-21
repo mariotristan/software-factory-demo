@@ -3,6 +3,8 @@ const PLANNER = `You are the planning agent in a software delivery pipeline. Giv
 const CODER = `You are the coding agent. Implement the plan in the given Node.js (ESM) orders API. Reply with ONLY a JSON object: {"files":[{"path":"src/orders.js","content":"<full new file content>"},{"path":"test/<name>.test.js","content":"<node:test tests>"}]}.
 Rules: paths must start with src/ or test/. Return the complete content of every file you change. Use node:test and node:assert/strict. Keep existing exports and behavior. Add tests for the new behavior.`;
 
+const FIXER = `You are the coding agent, and the tests just failed. You get the plan, the files you wrote, and the test output. Work out what is wrong and fix it. Reply with ONLY a JSON object: {"files":[{"path":"...","content":"<full new file content>"}]} containing the complete content of every file you change. Paths must start with src/ or test/. Fix the real cause; do not delete or weaken tests to make them pass.`;
+
 const REVIEWER = `You are the security review agent. Review the diff of a small orders API for security and robustness problems. Reply with ONLY a JSON object: {"findings":[{"severity":"low|medium|high","note":"<one sentence>"}]}. Use "high" only for exploitable issues. An empty list is fine.`;
 
 function parseJson(text, what) {
@@ -20,6 +22,15 @@ export async function plan(llm, requirement, sourceText) {
 
 export async function code(llm, planText, sourceText) {
   const reply = await llm.complete(CODER, `Plan:\n${planText}\n\nCurrent src/orders.js:\n${sourceText}`);
+  const data = parseJson(reply, 'Coder');
+  const ok = Array.isArray(data?.files) && data.files.every((f) => typeof f?.path === 'string' && typeof f?.content === 'string');
+  if (!ok) throw new Error('Coder returned invalid JSON');
+  return { files: data.files };
+}
+
+export async function fix(llm, planText, files, testOutput) {
+  const current = files.map((f) => `--- ${f.path}\n${f.content}`).join('\n\n');
+  const reply = await llm.complete(FIXER, `Plan:\n${planText}\n\nYour files:\n${current}\n\nTest output (tail):\n${testOutput.slice(-3000)}`);
   const data = parseJson(reply, 'Coder');
   const ok = Array.isArray(data?.files) && data.files.every((f) => typeof f?.path === 'string' && typeof f?.content === 'string');
   if (!ok) throw new Error('Coder returned invalid JSON');

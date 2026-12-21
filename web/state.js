@@ -31,7 +31,7 @@ export function reduce(state, e) {
       return e.status === 'waiting' ? withStage(next, e.stage, () => ({ status: 'waiting' })) : next;
     }
     case 'metrics':
-      return { ...state, metrics: { cycleSeconds: e.cycleSeconds, checksPassed: e.checksPassed, checksTotal: e.checksTotal } };
+      return { ...state, metrics: { cycleSeconds: e.cycleSeconds, checksPassed: e.checksPassed, checksTotal: e.checksTotal, fixes: e.fixes ?? 0 } };
     case 'error':
       return { ...state, error: e.message };
     case 'end':

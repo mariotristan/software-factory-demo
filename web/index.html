@@ -17,6 +17,7 @@
       <label><input type="radio" name="mode" value="recorded" checked> Recorded</label>
       <label id="live-label"><input type="radio" name="mode" value="live" id="live-radio" disabled> Live</label>
     </fieldset>
+    <label class="motion"><input type="checkbox" id="motion"> Animations</label>
     <label class="speed">Speed
       <select id="speed"><option value="1">1x</option><option value="2">2x</option><option value="4">4x</option></select>
     </label>
@@ -33,10 +34,15 @@
 
   <div id="message" role="status" class="message" hidden></div>
 
-  <ol id="timeline" class="timeline" aria-label="Pipeline stages"></ol>
+  <div class="flow" id="flow">
+    <div class="track" aria-hidden="true"><div id="track-fill"></div></div>
+    <div id="token" class="token idle" aria-hidden="true">Request</div>
+    <ol id="timeline" class="timeline" aria-label="Pipeline stages"></ol>
+  </div>
 
   <section class="panel" aria-live="polite">
     <h2 id="panel-title">Pick a stage</h2>
+    <div id="caption" class="caption" hidden></div>
     <div id="panel-body" class="panel-body"><p class="muted">Press <strong>Run pipeline</strong> to start. Each agent reports here as it works.</p></div>
     <div id="gate" class="gate" hidden>
       <p><strong>Your call.</strong> Checks passed. Approve the deploy to staging, or stop here.</p>
@@ -50,6 +56,7 @@
     <dl>
       <div><dt id="m-cycle">—</dt><dd>seconds from request to staging</dd></div>
       <div><dt id="m-checks">—</dt><dd>automated checks passed</dd></div>
+      <div><dt id="m-fixes">—</dt><dd>self-corrections by the agents</dd></div>
       <div><dt>1</dt><dd>human approval before anything ships</dd></div>
     </dl>
   </section>

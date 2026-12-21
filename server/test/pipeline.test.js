@@ -21,20 +21,25 @@ const reviewReply = (findings = []) => JSON.stringify({ findings });
 
 function fakeLlm(...replies) {
   const queue = [...replies];
-  return { complete: async () => { if (!queue.length) throw new Error('fake llm exhausted'); return queue.shift(); } };
+  const calls = [];
+  return {
+    calls,
+    complete: async (system, user) => { calls.push({ system, user }); if (!queue.length) throw new Error('fake llm exhausted'); return queue.shift(); },
+  };
 }
 
 async function run({ replies, approve = true }) {
   const events = [];
   let asked = 0;
+  const llm = fakeLlm(...replies);
   await runPipeline({
-    llm: fakeLlm(...replies),
+    llm,
     requirement: 'Add a discount code endpoint',
     srcDir: SRC,
     emit: (e) => events.push(e),
     waitForApproval: async () => { asked++; return approve; },
   });
-  return { events, asked };
+  return { events, asked, calls: llm.calls };
 }
 
 const stagesOf = (events) => events.filter((e) => e.type === 'stage').map((e) => `${e.stage}:${e.status}`);
@@ -65,15 +70,46 @@ test('deployer does not run if gate rejects (end rejected)', async () => {
   assert.equal(end(events).outcome, 'rejected');
 });
 
-test('failing tests end failed and skip security and deployer', async () => {
-  const before = tmpCount();
-  const { events, asked } = await run({
-    replies: ['plan', coderReply([{ path: 'test/bad.test.js', content: failingTest }])],
+const testSummaries = (events) => events.filter((e) => e.type === 'output' && e.kind === 'tests').map((e) => e.content);
+
+test('a failing test triggers a fix attempt and the run recovers', async () => {
+  const { events, calls } = await run({
+    replies: [
+      'plan',
+      coderReply([{ path: 'test/discount.test.js', content: failingTest }]),
+      coderReply([{ path: 'test/discount.test.js', content: passingTest() }]), // the fix
+      reviewReply([]),
+    ],
   });
+  assert.deepEqual(testSummaries(events), ['4 passed, 1 failed', '5 passed, 0 failed']);
+  const s = stagesOf(events);
+  const failedAt = s.indexOf('tester:failed');
+  assert.ok(failedAt >= 0);
+  assert.equal(s[failedAt + 1], 'coder:running', 'coder picks the failure up right after');
+  assert.ok(s.indexOf('tester:running', failedAt) > failedAt, 'tester runs again after the fix');
+  assert.ok(events.some((e) => e.type === 'log' && e.stage === 'coder' && /attempt 1 of 2/.test(e.text)));
+  assert.match(calls[2].user, /broken/, 'fix prompt includes the failing test output');
+  assert.equal(end(events).outcome, 'deployed');
+  const m = events.find((e) => e.type === 'metrics');
+  assert.equal(m.fixes, 1);
+  assert.equal(m.checksTotal, 6);
+});
+
+test('happy path reports zero self-corrections', async () => {
+  const { events } = await run({ replies: happy() });
+  assert.equal(events.find((e) => e.type === 'metrics').fixes, 0);
+});
+
+test('still failing after two fix attempts ends failed without an error event', async () => {
+  const before = tmpCount();
+  const bad = coderReply([{ path: 'test/bad.test.js', content: failingTest }]);
+  const { events, asked } = await run({ replies: ['plan', bad, bad, bad] });
+  assert.equal(testSummaries(events).length, 3, 'initial run plus two fix attempts');
   const s = stagesOf(events);
   assert.ok(s.includes('tester:failed'));
   assert.equal(s.some((x) => x.startsWith('security') || x.startsWith('deployer')), false);
   assert.equal(asked, 0);
+  assert.equal(events.some((e) => e.type === 'error'), false);
   assert.equal(end(events).outcome, 'failed');
   assert.equal(tmpCount(), before, 'sandbox cleaned up on failure');
 });

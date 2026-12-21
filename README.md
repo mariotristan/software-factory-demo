@@ -7,6 +7,8 @@ It runs in two modes from the same screen:
 - **Recorded** (default): replays a captured run. It works offline, needs no keys, and can't fail mid-demo. This is the mode published on GitHub Pages.
 - **Live**: real Claude-powered agents work on a small sample orders API, and the tests really run. It runs locally and needs an API key.
 
+The page is animated for learning: a request token travels between stages, agent output types out, test results tick in as squares, and each stage has a plain-language caption (what is happening and why it matters). The sample recording includes a failing test that the coding agent reads and fixes. In Live mode the same loop runs for real: if the tests fail, the coder gets the failure output and tries again, up to two times, before the run stops. Use the **Animations** switch to turn the motion off. It starts off automatically if your system asks for reduced motion.
+
 The deploy stage is simulated. Nothing is sent to a cloud account.
 
 ## Run the recorded demo

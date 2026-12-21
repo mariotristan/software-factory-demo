@@ -24,3 +24,13 @@ for (const file of files) {
     assert.equal(events.at(-1).outcome, 'deployed');
   });
 }
+
+test('fixture.json shows a failed test run followed by an agent fix and a green run', () => {
+  const events = JSON.parse(readFileSync(new URL('fixture.json', DIR), 'utf8'));
+  const runs = events.filter((e) => e.type === 'output' && e.kind === 'tests').map((e) => /(\d+) failed/.exec(e.content)[1] | 0);
+  assert.ok(runs.length >= 2 && runs[0] > 0 && runs.at(-1) === 0, `test runs: ${runs}`);
+  const failedAt = events.findIndex((e) => e.type === 'stage' && e.stage === 'tester' && e.status === 'failed');
+  assert.ok(failedAt >= 0);
+  assert.ok(events.slice(failedAt).some((e) => e.type === 'stage' && e.stage === 'coder' && e.status === 'running'));
+  assert.ok(events.find((e) => e.type === 'metrics').fixes >= 1);
+});

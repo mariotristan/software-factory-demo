@@ -38,7 +38,7 @@ test('error event sets error', () => {
 
 test('metrics event sets metrics', () => {
   const s = reduce(initialState(), { at: 0, type: 'metrics', cycleSeconds: 42, checksPassed: 8, checksTotal: 8 });
-  assert.deepEqual(s.metrics, { cycleSeconds: 42, checksPassed: 8, checksTotal: 8 });
+  assert.deepEqual(s.metrics, { cycleSeconds: 42, checksPassed: 8, checksTotal: 8, fixes: 0 });
 });
 
 test('unknown event type leaves state unchanged', () => {
@@ -50,4 +50,16 @@ test('reduce does not mutate previous state', () => {
   const before = initialState();
   reduce(before, { at: 0, type: 'log', stage: 'planner', text: 'a' });
   assert.deepEqual(before.stages.planner.logs, []);
+});
+
+test('metrics event carries the number of self-corrections', () => {
+  const s = reduce(initialState(), { at: 0, type: 'metrics', cycleSeconds: 50, checksPassed: 9, checksTotal: 9, fixes: 2 });
+  assert.equal(s.metrics.fixes, 2);
+});
+
+test('a failed stage can start running again (fix loop)', () => {
+  let s = initialState();
+  s = reduce(s, { at: 0, type: 'stage', stage: 'tester', status: 'failed' });
+  s = reduce(s, { at: 1, type: 'stage', stage: 'tester', status: 'running' });
+  assert.equal(s.stages.tester.status, 'running');
 });
