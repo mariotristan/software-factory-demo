@@ -137,3 +137,11 @@ pre { margin: 0; padding: 12px; background: #F5F5F5; border-radius: 10px; overfl
 .team-card .tn { font-weight: 800; }
 .team-card .tr { font-size: .85rem; color: var(--gray); }
 .back { color: var(--dark); border-color: var(--dark); justify-self: start; }
+
+/* What is a software factory */
+.explainer { background: var(--light); border-radius: var(--radius); padding: 20px; }
+.explainer h2 { margin-top: 0; }
+.explainer p { max-width: 70ch; }
+.explainer .learn { margin-bottom: 0; line-height: 1.9; }
+.explainer .learn a { color: var(--dark); font-weight: 700; white-space: nowrap; }
+.explainer .learn a:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }

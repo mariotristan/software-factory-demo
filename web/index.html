@@ -29,6 +29,30 @@
 </header>
 
 <main>
+  <section class="explainer" aria-labelledby="what-title">
+    <h2 id="what-title">What is a software factory?</h2>
+    <p>A software factory is a way of building software like a well-run production line. Every change follows the same steps—requirements, plan, code, tests, security review, release—so quality is built in and work moves quickly and predictably. Many changes can move down the line at once.</p>
+    <p>Here, a team of AI agents does the work at each step, and <strong>you</strong> make the final call before anything ships.</p>
+    <p class="learn">Learn more:
+      <a href="https://en.wikipedia.org/wiki/Software_factory" target="_blank" rel="noopener">Software factory overview</a> ·
+      <a href="https://martinfowler.com/bliki/DeploymentPipeline.html" target="_blank" rel="noopener">The deployment pipeline</a> ·
+      <a href="https://continuousdelivery.com" target="_blank" rel="noopener">Continuous delivery</a> ·
+      <a href="https://dora.dev" target="_blank" rel="noopener">DORA delivery research</a> ·
+      <a href="https://www.anthropic.com/engineering/building-effective-agents" target="_blank" rel="noopener">Building effective AI agents</a>
+    </p>
+  </section>
+
+  <section class="panel" aria-live="polite">
+    <div class="panel-head">
+      <span id="panel-avatar" class="avatar lg" hidden aria-hidden="true"></span>
+      <div class="panel-head-text">
+        <h2 id="panel-title">Meet the team</h2>
+        <div id="caption" class="caption bubble" hidden></div>
+      </div>
+    </div>
+    <div id="panel-body" class="panel-body"></div>
+  </section>
+
   <section class="req">
     <label for="requirement" id="req-label">The requests</label>
     <p id="recorded-note" class="muted"></p>
@@ -44,17 +68,6 @@
     <h2>Waiting for you</h2>
     <p class="muted">The checks passed. Nothing ships until you decide.</p>
     <ul id="queue-list" class="queue-list"></ul>
-  </section>
-
-  <section class="panel" aria-live="polite">
-    <div class="panel-head">
-      <span id="panel-avatar" class="avatar lg" hidden aria-hidden="true"></span>
-      <div class="panel-head-text">
-        <h2 id="panel-title">Meet the team</h2>
-        <div id="caption" class="caption bubble" hidden></div>
-      </div>
-    </div>
-    <div id="panel-body" class="panel-body"></div>
   </section>
 
   <section class="impact" aria-label="What this means for you">
