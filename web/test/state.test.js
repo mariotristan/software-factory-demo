@@ -199,3 +199,13 @@ test('metrics event carries security fixes, and corrections() adds both kinds', 
   assert.equal(corrections(undefined), 0);
   assert.equal(corrections({ fixes: 3 }), 3);
 });
+
+import { unfinishedLanes } from '../state.js';
+
+test('unfinishedLanes lists lanes that never reported an outcome', () => {
+  let b = ib2(['A', 'B', 'C']);
+  b = rb2(b, { at: 1, type: 'stage', stage: 'coder', status: 'running', run: 0 });
+  b = rb2(b, { at: 2, type: 'end', outcome: 'deployed', run: 1 });
+  assert.deepEqual(unfinishedLanes(b), [0, 2]);
+  assert.deepEqual(unfinishedLanes(rb2(rb2(rb2(ib2(['A']), { at: 1, type: 'end', outcome: 'failed', run: 0 }), { at: 2, type: 'log', stage: 'coder', text: 'x', run: 0 }), { at: 3, type: 'end', outcome: 'deployed', run: 0 })), []);
+});

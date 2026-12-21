@@ -112,3 +112,6 @@ export function batchSummary(batch) {
 }
 
 export const splitRequirements = (text) => text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+
+// Lanes that never reported how they ended (used to notice a live stream that stopped early).
+export const unfinishedLanes = (batch) => batch.lanes.flatMap((l, i) => (l.state.outcome ? [] : [i]));

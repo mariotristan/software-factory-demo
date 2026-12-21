@@ -1,5 +1,5 @@
 import { loadRecording, replay, loadScenario, replayAll } from './player.js';
-import { STAGE_IDS, initialBatch, reduceBatch, batchSummary, splitRequirements, blockedLanes, corrections } from './state.js';
+import { STAGE_IDS, initialBatch, reduceBatch, batchSummary, splitRequirements, blockedLanes, corrections, unfinishedLanes } from './state.js';
 import { cueFor, notificationFor, titleFor, createSound, canNotify, showNotification } from './alerts.js';
 import { typedSlice, parseTestSummary, progressFraction } from './motion.js';
 import { captionFor, STAGE_INFO } from './captions.js';
@@ -411,6 +411,10 @@ async function runLive(signal) {
     throw new Error(body.error || `Server error (HTTP ${res.status})`);
   }
   await readStream(res, signal);
+  const lost = unfinishedLanes(batch);
+  if (!signal.aborted && lost.length) {
+    showMessage(`Connection lost: the server stopped sending updates before ${lost.length === 1 ? `"${batch.lanes[lost[0]].title}"` : `${lost.length} items`} finished. Check that the server is still running, then press Reset and run again.`);
+  }
 }
 
 async function runRecorded(signal) {

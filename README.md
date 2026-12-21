@@ -43,7 +43,7 @@ python3 -m http.server -d web 8080
 
 ## Run live mode
 
-You need Node 20 or newer and an Anthropic API key. Set the key in your shell, never in a file in this repo:
+You need Node 22 or newer and an Anthropic API key. Set the key in your shell, never in a file in this repo:
 
 ```bash
 export ANTHROPIC_API_KEY=...   # your key
