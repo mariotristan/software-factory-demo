@@ -1,11 +1,12 @@
 import { test, expect } from '@playwright/test';
 
-async function open(page) {
+async function open(page, tab = 'setup') {
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   await page.goto('/');
   await page.selectOption('#speed', '4');
+  if (tab !== 'intro') await page.getByRole('tab', { name: 'Set up' }).click();
   return errors;
 }
 
@@ -16,9 +17,13 @@ const approveAll = (page) => page.evaluate(() => {
 });
 
 test('first load shows the explainer, the logo and the six agents, with no errors or sideways scrolling', async ({ page }, testInfo) => {
-  const errors = await open(page);
+  const errors = await open(page, 'intro');
   await expect(page.getByRole('heading', { name: 'What is a software factory?' })).toBeVisible();
   await expect(page.locator('h1 img.logo')).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Intro' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('.concept-list li')).toHaveCount(6);
+  await page.getByRole('button', { name: 'Go to Set up' }).click();
+  await expect(page.getByRole('tab', { name: 'Set up' })).toBeFocused();
   await expect(page.locator('.team-card')).toHaveCount(6);
   await expect(page.locator('link[rel=icon]')).toHaveAttribute('href', /software-factory-logo\.svg/);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -128,7 +133,9 @@ test('a finished run can be saved, then loaded from the file and replayed', asyn
   await open(page);
   await page.click('#run');
   await expect(page.locator('#save-row')).toBeHidden();
-  await expect.poll(async () => { await approveAll(page); return page.locator('#save-row').isVisible(); }).toBe(true);
+  await expect.poll(async () => { await approveAll(page); return page.locator('#see-results-row').isVisible(); }).toBe(true);
+  await page.getByRole('tab', { name: 'Results' }).click();
+  await expect(page.locator('#save-row')).toBeVisible();
   const [download] = await Promise.all([page.waitForEvent('download'), page.click('#save-run')]);
   const file = await download.path();
   const saved = JSON.parse(await (await import('node:fs/promises')).readFile(file, 'utf8'));
@@ -155,7 +162,7 @@ test('loading a file that is not a saved run explains the problem', async ({ pag
 test('one item can be saved from its detail panel', async ({ page }) => {
   await open(page);
   await page.click('#run');
-  await expect.poll(async () => { await approveAll(page); return page.locator('#save-row').isVisible(); }).toBe(true);
+  await expect.poll(async () => { await approveAll(page); return page.locator('#see-results-row').isVisible(); }).toBe(true);
   await page.locator('.lane').nth(1).locator('button[data-stage=deployer]').click();
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: "Save this item's recording" }).click()]);
   const events = JSON.parse(await (await import('node:fs/promises')).readFile(await download.path(), 'utf8'));
@@ -267,6 +274,7 @@ test('a change that clashes with already shipped work offers a rebase or a rejec
   await page.route('**/api/resolve', (r) => { resolved = r.request().postDataJSON(); r.fulfill({ json: { ok: true } }); });
   await page.route('**/api/batch', (r) => r.fulfill({ status: 200, contentType: 'text/event-stream', body }));
   await page.goto('/');
+  await page.getByRole('tab', { name: 'Set up' }).click();
   await page.selectOption('#speed', '4');
   await page.check('#live-radio');
   await page.fill('#requirement', 'Free shipping over 100\nFlat 10 shipping');
@@ -317,6 +325,7 @@ test('in live mode Stop and Hold call the lane API with the item number (mocked 
   await page.route('**/api/batch', (r) => r.fulfill({ status: 200, contentType: 'text/event-stream',
     body: [0, 1].map((run) => ev({ at: 0, type: 'stage', stage: 'requirement', status: 'running', run })).join('') }));
   await page.goto('/');
+  await page.getByRole('tab', { name: 'Set up' }).click();
   await page.check('#live-radio');
   await page.fill('#requirement', 'First item\nSecond item');
   await page.click('#run');
@@ -385,6 +394,7 @@ test('clicking an agent in an item shows its result inside that item, not in the
 test('the rules panel explains the default policy, and the live server policy replaces it', async ({ page }) => {
   await page.route('**/api/status', (r) => r.fulfill({ json: { live: false, policy: { maxFixes: 0, securityBlocksOn: 'medium', approvals: 2, maxParallel: 1 } } }));
   await page.goto('/');
+  await page.getByRole('tab', { name: 'Set up' }).click();
   await page.getByText('The rules this factory follows').click();
   await expect(page.locator('#policy-list')).toContainText('two separate approvals');
   await expect(page.locator('#policy-list')).toContainText('one item at a time');
@@ -393,13 +403,16 @@ test('the rules panel explains the default policy, and the live server policy re
 test('the rules panel shows the default rules on the static site', async ({ page }) => {
   await page.route('**/api/status', (r) => r.fulfill({ status: 404, body: '' }));
   await page.goto('/');
+  await page.getByRole('tab', { name: 'Set up' }).click();
   await page.getByText('The rules this factory follows').click();
   await expect(page.locator('#policy-list li')).toHaveCount(4);
   await expect(page.locator('#policy-list')).toContainText('one person approves');
 });
 
 test('Run pipeline switches to the Run tab; the tabs work with the keyboard; Reset goes back', async ({ page }) => {
-  await open(page);
+  await open(page, 'intro');
+  await expect(page.getByRole('tab', { name: 'Intro' })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('tab', { name: 'Intro' }).press('ArrowRight');
   await expect(page.getByRole('tab', { name: 'Set up' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('#view-run')).toBeHidden();
   await expect(page.locator('#view-setup')).toBeVisible();
@@ -416,4 +429,17 @@ test('Run pipeline switches to the Run tab; the tabs work with the keyboard; Res
   await expect(page.getByRole('tab', { name: /^Run/ })).toBeFocused();
   await page.click('#reset');
   await expect(page.locator('#view-setup')).toBeVisible();
+});
+
+test('the Results tab is last and holds the delivery numbers; a button offers it when every item has finished', async ({ page }) => {
+  await open(page);
+  const tabNames = await page.getByRole('tab').allTextContents();
+  expect(tabNames.map((t) => t.trim().split(' ')[0])).toEqual(['Intro', 'Set', 'Run', 'Results']);
+  await page.click('#run');
+  await expect(page.locator('#see-results-row')).toBeHidden();
+  await expect.poll(async () => { await approveAll(page); return page.locator('#see-results-row').isVisible(); }).toBe(true);
+  await page.getByRole('button', { name: 'See the results' }).click();
+  await expect(page.getByRole('tab', { name: 'Results' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#m-shipped')).toHaveText('3/4');
+  await expect(page.locator('#save-row')).toBeVisible();
 });

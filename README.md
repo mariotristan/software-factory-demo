@@ -50,9 +50,9 @@ The rules live in an optional `factory.config.json` next to `package.json` (copy
 
 The page explains the active rules in "The rules this factory follows" (recorded runs show the defaults). Not configurable yet: the list of stages itself. Adding or removing a stage also needs an avatar, a caption and test hooks, so it is a follow-up on issue #17.
 
-### Two tabs: Set up and Run
+### Four tabs: Intro, Set up, Run and Results
 
-The page has two tabs. **Set up** holds the explainer, the factory's rules, Meet the team and the requests. **Run** holds the work items, the approval queue and the delivery numbers. Pressing **Run pipeline** switches to the Run tab by itself, and **Reset** goes back to Set up. While you are on Set up, the Run tab shows a badge with how many items wait for your approval. The tabs work with the keyboard (left and right arrows, Home and End), and error messages show above both tabs. Presenter steps switch to the right tab on their own.
+The page opens on **Intro**: what a software factory is, with links to learn more, and six ideas to look for (one agent one job, parallel lanes, self-correction, a person decides, conflicts, rules). **Set up** holds the factory's rules, Meet the team and the requests. **Run** holds the work items and the approval queue. **Results** holds the delivery numbers and the Save this run button. Pressing **Run pipeline** switches to Run by itself, a **See the results** button appears on Run when every item has finished, and **Reset** goes back to Set up. While you are on another tab, the Run tab shows a badge with how many items wait for your approval. The tabs work with the keyboard (left and right arrows, Home and End), error messages show above all of them, and presenter steps switch to the right tab on their own.
 
 ## Saving and loading runs
 

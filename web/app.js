@@ -71,6 +71,7 @@ const LIVE_PREFILL = [
 let batch = initialBatch([]);
 let lanes = []; // DOM handles, one per lane: { el, items, token, fill, status, title }
 const tabs = initTabs();
+document.querySelectorAll('[data-goto]').forEach((b) => b.addEventListener('click', () => tabs.show(b.dataset.goto, { focus: true })));
 let running = false;
 let mode = 'recorded';
 let runMode = 'recorded'; // the mode the current run started in; approvals follow this, not the radio
@@ -383,6 +384,7 @@ function renderSummary() {
   const total = batch.lanes.length;
   const ended = batch.lanes.filter((l) => l.state.outcome);
   const sum = batchSummary(batch);
+  $('see-results-row').hidden = !(total && ended.length === total);
   $('m-shipped').textContent = total && ended.length ? `${sum.shipped}/${total}` : '—';
   $('m-stopped').textContent = total && ended.length ? String(sum.stopped) : '—';
   const t = batchSummary({ lanes: ended }); // times only from lanes that have finished

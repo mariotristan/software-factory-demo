@@ -9,10 +9,11 @@ async function scan(page, label) {
   expect(summary, `axe violations ${label}`).toEqual([]);
 }
 
-async function start(page, scenario) {
+async function start(page, scenario, tab = 'setup') {
   await page.goto('/');
   await page.selectOption('#speed', '4');
   await page.uncheck('#motion'); // scan settled colors, not the middle of a transition
+  if (tab === 'setup') await page.getByRole('tab', { name: 'Set up' }).click();
   if (scenario) await page.selectOption('#scenario', scenario);
 }
 
@@ -47,7 +48,7 @@ test('none after a run has finished', async ({ page }) => {
   await page.click('#run');
   await expect.poll(async () => {
     await page.evaluate(() => document.querySelectorAll('#queue-list button[data-act=approve]:not([disabled])').forEach((b) => b.click()));
-    return page.locator('#save-row').isVisible();
+    return page.locator('#see-results-row').isVisible();
   }).toBe(true);
   await page.locator('.lane').nth(1).locator('button[data-stage=tester]').click();
   await scan(page, 'after the run');
@@ -84,4 +85,18 @@ test('none in presenter mode, with the notes open', async ({ page }) => {
   await page.uncheck('#motion');
   await page.getByRole('button', { name: 'Notes' }).click();
   await scan(page, 'in presenter mode');
+});
+
+test('none on the Intro tab', async ({ page }) => {
+  await start(page, undefined, 'intro');
+  await scan(page, 'on the intro tab');
+});
+
+test('none on the Results tab after a run', async ({ page }) => {
+  await start(page);
+  await page.click('#run');
+  await expect(page.locator('#queue')).toBeVisible();
+  await page.evaluate(() => document.querySelectorAll('#queue-list button[data-act=approve]:not([disabled])').forEach((b) => b.click()));
+  await page.getByRole('tab', { name: 'Results' }).click();
+  await scan(page, 'on the results tab');
 });

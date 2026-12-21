@@ -40,11 +40,13 @@
   <div id="message" role="status" class="message" hidden></div>
 
   <div class="tabs" role="tablist" aria-label="Views">
-    <button type="button" role="tab" id="tab-setup" data-tab="setup" aria-controls="view-setup" aria-selected="true">Set up</button>
+    <button type="button" role="tab" id="tab-intro" data-tab="intro" aria-controls="view-intro" aria-selected="true">Intro</button>
+    <button type="button" role="tab" id="tab-setup" data-tab="setup" aria-controls="view-setup" aria-selected="false" tabindex="-1">Set up</button>
     <button type="button" role="tab" id="tab-run" data-tab="run" aria-controls="view-run" aria-selected="false" tabindex="-1">Run <span id="tab-badge" class="tab-badge"></span></button>
+    <button type="button" role="tab" id="tab-results" data-tab="results" aria-controls="view-results" aria-selected="false" tabindex="-1">Results</button>
   </div>
 
-  <div id="view-setup" role="tabpanel" aria-labelledby="tab-setup" tabindex="-1">
+  <div id="view-intro" role="tabpanel" aria-labelledby="tab-intro" tabindex="-1">
   <section class="explainer" aria-labelledby="what-title">
     <h2 id="what-title">What is a software factory?</h2>
     <p>A software factory is a way of building software like a well-run production line. Every change follows the same steps—requirements, plan, code, tests, security review, release—so quality is built in and work moves quickly and predictably. Many changes can move down the line at once.</p>
@@ -57,6 +59,22 @@
       <a href="https://www.anthropic.com/engineering/building-effective-agents" target="_blank" rel="noopener">Building effective AI agents</a>
     </p>
   </section>
+
+  <section class="concepts" aria-labelledby="concepts-title">
+    <h2 id="concepts-title">Six ideas to look for</h2>
+    <ol class="concept-list">
+      <li><h3>One agent, one job</h3><p>Six agents share the work: request, planner, coder, tester, security reviewer and deployer. Each does one thing and hands over to the next.</p></li>
+      <li><h3>Lanes run in parallel</h3><p>Every request gets its own lane, and the lanes work at the same time. A slow or stopped item never holds the others up.</p></li>
+      <li><h3>Agents fix their own mistakes</h3><p>When a test fails, or the security review finds a problem, the work goes back to the coding agent. It fixes the problem, and the checks run again.</p></li>
+      <li><h3>A person decides what ships</h3><p>Items that pass every check wait in a queue. Nothing is deployed until you approve it, and you can reject or stop any item.</p></li>
+      <li><h3>Conflicts are caught early</h3><p>If two requests change the same code, the factory warns you after planning and again at the gate. You choose which one to keep, or an agent merges them and runs the tests on the result.</p></li>
+      <li><h3>You set the rules</h3><p>How many fixes an agent may try, how strict the security review is, how many approvals are needed, and how many items run at once. The page lists the active rules.</p></li>
+    </ol>
+    <p><button type="button" class="primary" data-goto="setup">Go to Set up</button> <span class="muted">Meet the team, pick the requests, then press Run pipeline.</span></p>
+  </section>
+  </div>
+
+  <div id="view-setup" role="tabpanel" aria-labelledby="tab-setup" tabindex="-1" hidden>
 
   <details id="policy" class="policy">
     <summary>The rules this factory follows</summary>
@@ -94,6 +112,10 @@
 
   <section id="lanes" class="lanes" aria-label="Work items" tabindex="-1"></section>
 
+  <p id="see-results-row" hidden><button type="button" class="primary" data-goto="results">See the results</button> <span class="muted">Every item has finished.</span></p>
+  </div>
+
+  <div id="view-results" role="tabpanel" aria-labelledby="tab-results" tabindex="-1" hidden>
   <section class="impact" id="impact" aria-label="What this means for you">
     <h2>What this means for you</h2>
     <p id="save-row" hidden><button id="save-run">Save this run</button> <span class="muted">Downloads every item as a recording you can load later.</span></p>
