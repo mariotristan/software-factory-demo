@@ -39,3 +39,17 @@ test('complete reports token usage to onUsage, and tolerates a reply without usa
   await createLlm('k', ok({})).complete('s', 'u', { onUsage: (u) => seen.push(u) });
   assert.equal(seen.length, 1, 'no usage in the reply means no callback');
 });
+
+test('complete sends the model, token limit and temperature only when asked, and keeps today\'s defaults otherwise', async () => {
+  const bodies = [];
+  const fetchFn = async (url, init) => { bodies.push(JSON.parse(init.body)); return { ok: true, status: 200, json: async () => ({ content: [] }) }; };
+  const llm = createLlm('k', fetchFn);
+  await llm.complete('s', 'u');
+  await llm.complete('s', 'u', { model: 'claude-haiku-5-5', maxTokens: 900, temperature: 0 });
+  assert.equal(bodies[0].model, MODEL);
+  assert.equal(bodies[0].max_tokens, 4096);
+  assert.ok(!('temperature' in bodies[0]));
+  assert.equal(bodies[1].model, 'claude-haiku-5-5');
+  assert.equal(bodies[1].max_tokens, 900);
+  assert.equal(bodies[1].temperature, 0, 'zero is a real setting');
+});

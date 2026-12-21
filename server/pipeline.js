@@ -3,6 +3,7 @@ import path from 'node:path';
 import { createSandbox, assertSafePath } from './sandbox.js';
 import { plan, code, fix, fixSecurity, review } from './agents.js';
 import { DEFAULT_POLICY } from '../web/policy.js';
+import { DEFAULT_SETTINGS, DEFAULT_MODEL } from '../web/settings.js';
 
 export const MAX_FIXES = 2;
 export const MAX_SECURITY_FIXES = 1; // medium findings go back to the coder this many times; high ones stop the run
@@ -23,13 +24,13 @@ export function diffFile(file, oldText) {
   ].join('\n');
 }
 
-export async function runPipeline({ llm: model, requirement, srcDir, emit, waitForApproval, onPlan, hold, isStopped, policy = DEFAULT_POLICY, baseline = {}, now = Date.now, signal }) {
+export async function runPipeline({ llm: model, requirement, srcDir, emit, waitForApproval, onPlan, hold, isStopped, policy = DEFAULT_POLICY, baseline = {}, agents = DEFAULT_SETTINGS.agents, now = Date.now, signal }) {
   const t0 = now();
   const send = (e) => emit({ at: now() - t0, ...e });
   const stage = (id, status) => send({ type: 'stage', stage: id, status });
   let current = 'requirement';
   // Every model call reports its token usage, tagged with the stage that asked.
-  const llm = { complete: (system, user, opts) => model.complete(system, user, { ...opts, onUsage: (u) => send({ type: 'usage', stage: current, ...u }) }) };
+  const llm = { complete: (system, user, opts) => model.complete(system, user, { ...opts, onUsage: (u) => send({ type: 'usage', stage: current, model: opts?.model ?? DEFAULT_MODEL, ...u }) }) };
   let sandbox;
 
   // `hold` lets the presenter pause this lane before a stage starts; `isStopped` tells a stop from a failure.
@@ -43,13 +44,13 @@ export async function runPipeline({ llm: model, requirement, srcDir, emit, waitF
     await begin('planner');
     // `baseline` is what earlier items already shipped: this item starts from it, not from the original source.
     const sourceText = baseline['src/orders.js'] ?? await readFile(path.join(srcDir, 'src/orders.js'), 'utf8');
-    const planText = await plan(llm, requirement, sourceText);
+    const planText = await plan(llm, requirement, sourceText, agents.planner);
     send({ type: 'output', stage: 'planner', kind: 'plan', content: planText });
     stage('planner', 'done');
     await onPlan?.(planText);
 
     await begin('coder');
-    const first = await code(llm, planText, sourceText);
+    const first = await code(llm, planText, sourceText, agents.coder);
     sandbox = await createSandbox(srcDir);
     const originals = new Map(Object.entries(baseline)); // path -> text this item started from (null if new)
     const shippedFiles = Object.entries(baseline).map(([p, content]) => ({ path: p, content }));
@@ -91,7 +92,7 @@ export async function runPipeline({ llm: model, requirement, srcDir, emit, waitF
         fixes++;
         await begin('coder');
         send({ type: 'log', stage: 'coder', text: `Tests failed. Reading the failure and fixing it (attempt ${fixes} of ${policy.maxFixes}).` });
-        const fixed = await fix(llm, planText, [...written].map(([p, content]) => ({ path: p, content })), tests.output);
+        const fixed = await fix(llm, planText, [...written].map(([p, content]) => ({ path: p, content })), tests.output, agents.fixer);
         const fixDiff = await apply(fixed.files);
         send({ type: 'output', stage: 'coder', kind: 'diff', content: fixDiff });
         stage('coder', 'done');
@@ -100,7 +101,13 @@ export async function runPipeline({ llm: model, requirement, srcDir, emit, waitF
 
       const diffText = [...written].map(([p, content]) => diffFile({ path: p, content }, originals.get(p))).join('\n\n');
       await begin('security');
-      const { findings } = await review(llm, diffText);
+      if (agents.reviewer?.enabled === false) {
+        send({ type: 'log', stage: 'security', text: 'The security review is switched off in the settings, so this step was skipped.' });
+        lastFindings = [];
+        stage('security', 'done');
+        break;
+      }
+      const { findings } = await review(llm, diffText, agents.reviewer);
       const text = findings.length ? findings.map((f) => `- ${f.severity}: ${f.note}`).join('\n') : 'No findings.';
       send({ type: 'output', stage: 'security', kind: 'findings', content: text });
       lastFindings = findings;
@@ -115,7 +122,7 @@ export async function runPipeline({ llm: model, requirement, srcDir, emit, waitF
         securityFixes++;
         await begin('coder');
         send({ type: 'log', stage: 'coder', text: `Security found a problem. Fixing it (attempt ${securityFixes} of ${MAX_SECURITY_FIXES}).` });
-        const fixed = await fixSecurity(llm, planText, [...written].map(([p, content]) => ({ path: p, content })), medium.map((f) => `- ${f.note}`).join('\n'));
+        const fixed = await fixSecurity(llm, planText, [...written].map(([p, content]) => ({ path: p, content })), medium.map((f) => `- ${f.note}`).join('\n'), agents.securityFixer);
         send({ type: 'output', stage: 'coder', kind: 'diff', content: await apply(fixed.files) });
         stage('coder', 'done');
         continue; // tests, then the review, run again on the fixed code

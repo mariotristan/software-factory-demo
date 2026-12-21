@@ -2,7 +2,7 @@ export const MODEL = 'claude-sonnet-5-5';
 
 export function createLlm(apiKey, fetchFn = fetch) {
   return {
-    async complete(system, user, { signal, onUsage } = {}) {
+    async complete(system, user, { signal, onUsage, model, maxTokens, temperature } = {}) {
       const res = await fetchFn('https://api.anthropic.com/v1/messages', {
         method: 'POST',
         signal,
@@ -12,8 +12,9 @@ export function createLlm(apiKey, fetchFn = fetch) {
           'anthropic-version': '2023-06-01',
         },
         body: JSON.stringify({
-          model: MODEL,
-          max_tokens: 4096,
+          model: model ?? MODEL,
+          max_tokens: maxTokens ?? 4096,
+          ...(typeof temperature === 'number' ? { temperature } : {}),
           system,
           messages: [{ role: 'user', content: user }],
         }),

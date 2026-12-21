@@ -4,7 +4,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createLlm } from './llm.js';
 import { runPipeline, diffFile } from './pipeline.js';
-import { DEFAULT_POLICY, loadPolicy } from './config.js';
+import { DEFAULT_POLICY, loadSettings, writeSettings } from './config.js';
+import { DEFAULT_SETTINGS, validateSettings } from '../web/settings.js';
 import { merge, fix, compare, intake } from './agents.js';
 import { createSandbox, assertSafePath } from './sandbox.js';
 import { findConflicts } from './conflicts.js';
@@ -67,8 +68,15 @@ function announceConflicts(run) {
   }
 }
 
-export function createServer({ llmFactory, srcDir, webDir, policy: policyIn }) {
-  const policy = { ...DEFAULT_POLICY, ...policyIn };
+const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+const HOST_OK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/;
+const clip = (text, n) => (text.length > n ? `${text.slice(0, n)}…` : text);
+
+export function createServer({ llmFactory, srcDir, webDir, policy: policyIn, agents: agentsIn, configFile }) {
+  // Changed only by a saved settings request, which is refused while a run is in progress,
+  // so a run always finishes under the settings it started with.
+  let policy = { ...DEFAULT_POLICY, ...policyIn };
+  let agents = agentsIn ? validateSettings({ agents: agentsIn }).settings.agents : validateSettings({}).settings.agents;
   let active = null; // { closed, controller, gates: Map<lane, (approved:boolean)=>void> }
 
   // Starts every requirement at once. `tag` adds the lane index as `run` on each event (batch mode).
@@ -101,12 +109,13 @@ export function createServer({ llmFactory, srcDir, webDir, policy: policyIn }) {
       // As each plan arrives it is compared with the plans already in, so overlap is flagged before any coding.
       const plans = new Map();
       const onPlan = (i) => async (planText) => {
+        if (agents.comparer.enabled === false) return; // switched off in the settings
         const earlier = [...plans.entries()];
         plans.set(i, planText);
         for (const [j] of earlier) {
           if (run.closed) return;
           const [a, b] = j < i ? [j, i] : [i, j];
-          const verdict = await compare(guardedLlm, { requirements: [requirements[a], requirements[b]], plans: [plans.get(a), plans.get(b)] });
+          const verdict = await compare(guardedLlm, { requirements: [requirements[a], requirements[b]], plans: [plans.get(a), plans.get(b)] }, agents.comparer);
           if (verdict.overlap && !run.closed) write({ at: Date.now() - run.t0, type: 'conflict', status: 'warning', runs: [a, b], reason: verdict.reason });
         }
       };
@@ -132,6 +141,7 @@ export function createServer({ llmFactory, srcDir, webDir, policy: policyIn }) {
         const laneLlm = { complete: (system, user, opts) => guardedLlm.complete(system, user, { ...opts, signal: laneSignal }) };
         try { await runPipeline({
         policy,
+        agents,
         baseline,
         llm: laneLlm,
         requirement,
@@ -180,6 +190,30 @@ export function createServer({ llmFactory, srcDir, webDir, policy: policyIn }) {
     await startRuns(res, llm, [body.requirement.trim()], false);
   }
 
+  // Changing the settings is limited to a page served by this machine to itself: loopback only, the Host must be a local
+  // name (against DNS rebinding), and the Origin must be this server (against other sites). A form post is not JSON.
+  async function handleSettingsPut(req, res) {
+    if (!configFile) return sendJson(res, 403, { error: 'These settings are read-only here: the server has no config file to write.' });
+    const local = LOOPBACK.has(req.socket.localAddress) && LOOPBACK.has(req.socket.remoteAddress) && HOST_OK.test(req.headers.host ?? '');
+    if (!local) return sendJson(res, 403, { error: 'Settings can only be changed from this machine.' });
+    if (req.headers.origin !== `http://${req.headers.host}`) return sendJson(res, 403, { error: 'Settings can only be changed from this page.' });
+    if (!isJson(req)) return sendJson(res, 415, { error: 'Content-Type must be application/json' });
+    if (active) return sendJson(res, 409, { error: 'A run is in progress. Change the settings when it has finished.' });
+    let body;
+    try { body = await readJson(req); } catch (err) { return sendJson(res, 400, { error: err.message }); }
+    const { settings, errors } = validateSettings(body);
+    if (errors.length) return sendJson(res, 400, { error: errors[0].message, errors });
+    try {
+      writeSettings(configFile, settings);
+    } catch (err) {
+      const refused = /^The settings contain/.test(err.message);
+      return sendJson(res, refused ? 400 : 500, { error: err.message, errors: refused ? [{ path: '', message: err.message }] : [] });
+    }
+    policy = settings.policy;
+    agents = settings.agents;
+    sendJson(res, 200, { settings, defaults: DEFAULT_SETTINGS, canEdit: true });
+  }
+
   async function handleIntake(req, res) {
     if (!isJson(req)) return sendJson(res, 415, { error: 'Content-Type must be application/json' });
     const llm = llmFactory();
@@ -188,7 +222,7 @@ export function createServer({ llmFactory, srcDir, webDir, policy: policyIn }) {
     try { body = await readJson(req); } catch (err) { return sendJson(res, 400, { error: err.message }); }
     if (typeof body.ticket !== 'string' || !body.ticket.trim() || body.ticket.length > 6000) return sendJson(res, 400, { error: 'Ticket must be 1-6000 characters' });
     try {
-      sendJson(res, 200, await intake(llm, body.ticket.trim()));
+      sendJson(res, 200, await intake(llm, body.ticket.trim(), agents.intake));
     } catch (err) {
       sendJson(res, 502, { error: err.message });
     }
@@ -281,7 +315,7 @@ export function createServer({ llmFactory, srcDir, webDir, policy: policyIn }) {
       const originals = { ...B.originals, ...A.originals };
       const { files } = await merge(run.llm, {
         requirements: [run.requirements[a], run.requirements[b]], originals, changesA: A.changes, changesB: B.changes,
-      });
+      }, agents.merger);
       for (const f of files) assertSafePath(f.path);
       sandbox = await createSandbox(srcDir);
       const written = new Map();
@@ -295,7 +329,7 @@ export function createServer({ llmFactory, srcDir, webDir, policy: policyIn }) {
         if (result.failed === 0) break;
         if (attempt >= policy.maxFixes) throw new Error('The merged change still fails its tests.');
         const fixed = await fix(run.llm, `Merge these two requests into one change.\nA: ${run.requirements[a]}\nB: ${run.requirements[b]}`,
-          [...written].map(([path, content]) => ({ path, content })), result.output);
+          [...written].map(([path, content]) => ({ path, content })), result.output, agents.fixer);
         for (const f of fixed.files) assertSafePath(f.path);
         await apply(fixed.files);
       }
@@ -370,8 +404,10 @@ export function createServer({ llmFactory, srcDir, webDir, policy: policyIn }) {
   return http.createServer((req, res) => {
     const { pathname } = new URL(req.url, 'http://localhost');
     const route =
-      req.method === 'GET' && pathname === '/api/status' ? async () => sendJson(res, 200, { live: Boolean(llmFactory()), policy })
+      req.method === 'GET' && pathname === '/api/status' ? async () => sendJson(res, 200, { live: Boolean(llmFactory()), policy, agents: Object.fromEntries(Object.entries(agents).map(([n, a]) => [n, { ...a, instructions: clip(a.instructions, 200) }])) })
       : req.method === 'POST' && pathname === '/api/run' ? () => handleRun(req, res)
+      : req.method === 'GET' && pathname === '/api/settings' ? async () => sendJson(res, 200, { settings: { policy, agents }, defaults: DEFAULT_SETTINGS, canEdit: Boolean(configFile) })
+      : req.method === 'PUT' && pathname === '/api/settings' ? () => handleSettingsPut(req, res)
       : req.method === 'POST' && pathname === '/api/intake' ? () => handleIntake(req, res)
       : req.method === 'POST' && pathname === '/api/batch' ? () => handleBatch(req, res)
       : req.method === 'POST' && pathname === '/api/approve' ? () => handleApprove(req, res)
@@ -391,13 +427,16 @@ if (isMain) {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   const key = process.env.ANTHROPIC_API_KEY;
   const port = Number(process.env.PORT) || 8787;
-  let policy;
-  try { policy = loadPolicy(path.join(root, 'factory.config.json')); } catch (err) {
+  const configFile = path.join(root, 'factory.config.json');
+  let settings;
+  try { settings = loadSettings(configFile); } catch (err) {
     console.error(`Cannot start: ${err.message}`);
     process.exit(1);
   }
   createServer({
-    policy,
+    policy: settings.policy,
+    agents: settings.agents,
+    configFile,
     llmFactory: () => (key ? createLlm(key) : null),
     srcDir: path.join(root, 'sample-app'),
     webDir: path.join(root, 'web'),
