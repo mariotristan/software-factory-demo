@@ -1,5 +1,5 @@
 import { loadRecording, replay, loadScenario, replayAll } from './player.js';
-import { STAGE_IDS, initialBatch, reduceBatch, batchSummary, splitRequirements, blockedLanes } from './state.js';
+import { STAGE_IDS, initialBatch, reduceBatch, batchSummary, splitRequirements, blockedLanes, corrections } from './state.js';
 import { cueFor, notificationFor, titleFor, createSound, canNotify, showNotification } from './alerts.js';
 import { typedSlice, parseTestSummary, progressFraction } from './motion.js';
 import { captionFor, STAGE_INFO } from './captions.js';
@@ -270,7 +270,7 @@ function renderSummary() {
   $('m-time-note').textContent = ended.length > 1
     ? `in parallel, instead of ${t.sequentialSeconds}s one after another`
     : 'time until the item finished';
-  const fixes = batch.lanes.reduce((n, l) => n + (l.state.metrics?.fixes ?? 0), 0);
+  const fixes = batch.lanes.reduce((n, l) => n + corrections(l.state.metrics), 0);
   $('m-fixes').textContent = ended.length ? String(fixes) : '—';
 }
 

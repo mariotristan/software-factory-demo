@@ -50,3 +50,11 @@ test('fix captions have what and why', () => {
     assert.ok(STAGE_INFO[k].what.length > 10 && STAGE_INFO[k].why.length > 10, k);
   }
 });
+
+test('captionFor explains a security review that sends a finding back, and it has what and why', () => {
+  const stages = { security: { status: 'failed', outputs: [{ kind: 'findings', content: '- medium: weak' }] } };
+  const c = captionFor(stages, 'security');
+  assert.equal(c, STAGE_INFO.securityFix);
+  assert.ok(c.what.length > 10 && c.why.length > 10);
+  assert.equal(captionFor({ security: { status: 'done', outputs: [] } }, 'security'), STAGE_INFO.security);
+});

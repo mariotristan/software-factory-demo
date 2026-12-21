@@ -20,6 +20,8 @@ Three lanes start moving together. Say so: "Each lane is its own team of agents.
 
 Now look at the other lanes. "Order cancellation sailed through first time. And this one"—point at the third lane—"was stopped by the security reviewer, because quantities weren't validated. Notice it didn't hold anyone else up."
 
+Then the fourth lane: "Discount validation. Security found a medium problem—a code like SAVE999 would make the total negative—and sent it back to the coder. The coder fixed it, the tests and the review ran again, and now it's waiting for you. Review is a loop, not a one-shot gate."
+
 Click any stage chip, in any lane, to look back at what that agent produced.
 
 ## 3. The approval queue (30 seconds)

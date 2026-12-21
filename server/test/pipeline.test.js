@@ -148,3 +148,66 @@ test('sandbox cleaned up on success', async () => {
   await run({ replies: happy() });
   assert.equal(tmpCount(), before);
 });
+
+// ---------- security fix loop ----------
+
+test('a medium security finding goes back to the coder, then the run recovers and deploys', async () => {
+  const { events, calls } = await run({
+    replies: [
+      'plan',
+      coderReply([{ path: 'test/discount.test.js', content: passingTest('first') }]),
+      reviewReply([{ severity: 'medium', note: 'discount code is not validated' }]),
+      coderReply([{ path: 'test/discount.test.js', content: passingTest('validated') }]), // the security fix
+      reviewReply([]),
+    ],
+  });
+  const s = stagesOf(events);
+  assert.ok(s.includes('security:failed'), 'the first review is marked failed');
+  assert.ok(s.indexOf('security:failed') < s.lastIndexOf('security:running'), 'security runs again after the fix');
+  assert.equal(end(events).outcome, 'deployed');
+  assert.equal(events.find((e) => e.type === 'metrics').securityFixes, 1);
+  assert.equal(events.find((e) => e.type === 'metrics').fixes, 0);
+  assert.match(calls[3].user, /discount code is not validated/, 'the coder sees the finding');
+  assert.ok(events.some((e) => e.type === 'log' && e.stage === 'coder' && /Security found a problem/.test(e.text)));
+  assert.equal(testSummaries(events).length, 2, 'tests run again after the fix');
+});
+
+test('a medium finding that survives the fix is shown and the run continues to the gate', async () => {
+  const { events, asked } = await run({
+    replies: [
+      'plan',
+      coderReply([{ path: 'test/discount.test.js', content: passingTest() }]),
+      reviewReply([{ severity: 'medium', note: 'still weak' }]),
+      coderReply([{ path: 'test/discount.test.js', content: passingTest('again') }]),
+      reviewReply([{ severity: 'medium', note: 'still weak' }]),
+    ],
+  });
+  assert.equal(asked, 1);
+  assert.equal(end(events).outcome, 'deployed');
+  assert.equal(events.filter((e) => e.type === 'output' && e.kind === 'findings').length, 2);
+});
+
+test('a high finding still stops the run immediately, and low findings never trigger a fix', async () => {
+  const high = await run({ replies: ['plan', coderReply([{ path: 'test/discount.test.js', content: passingTest() }]), reviewReply([{ severity: 'high', note: 'injection' }])] });
+  assert.equal(end(high.events).outcome, 'failed');
+  assert.equal(high.asked, 0);
+  const low = await run({ replies: happy() });
+  assert.equal(low.events.find((e) => e.type === 'metrics').securityFixes, 0);
+});
+
+test('tests broken by a security fix get the normal test fix loop', async () => {
+  const { events } = await run({
+    replies: [
+      'plan',
+      coderReply([{ path: 'test/discount.test.js', content: passingTest() }]),
+      reviewReply([{ severity: 'medium', note: 'weak' }]),
+      coderReply([{ path: 'test/discount.test.js', content: failingTest }]), // security fix breaks a test
+      coderReply([{ path: 'test/discount.test.js', content: passingTest('fixed') }]), // test fix
+      reviewReply([]),
+    ],
+  });
+  assert.equal(end(events).outcome, 'deployed');
+  const m = events.find((e) => e.type === 'metrics');
+  assert.equal(m.fixes, 1);
+  assert.equal(m.securityFixes, 1);
+});

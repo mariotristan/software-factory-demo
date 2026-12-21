@@ -1,9 +1,10 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createSandbox } from './sandbox.js';
-import { plan, code, fix, review } from './agents.js';
+import { plan, code, fix, fixSecurity, review } from './agents.js';
 
 export const MAX_FIXES = 2;
+export const MAX_SECURITY_FIXES = 1; // medium findings go back to the coder this many times; high ones stop the run
 
 // Line-set diff: enough to show a client what changed without a full diff algorithm.
 function diffFile(file, oldText) {
@@ -62,38 +63,53 @@ export async function runPipeline({ llm, requirement, srcDir, emit, waitForAppro
 
     let tests;
     let fixes = 0;
+    let securityFixes = 0;
     for (;;) {
-      begin('tester');
-      send({ type: 'log', stage: 'tester', text: fixes ? `Running the tests again (after fix ${fixes})...` : 'Running the test suite...' });
-      tests = await sandbox.runTests();
-      send({ type: 'output', stage: 'tester', kind: 'tests', content: `${tests.passed} passed, ${tests.failed} failed` });
-      if (tests.failed === 0) break;
-      stage('tester', 'failed');
-      if (fixes >= MAX_FIXES) {
+      for (;;) {
+        begin('tester');
+        send({ type: 'log', stage: 'tester', text: fixes || securityFixes ? 'Running the tests again...' : 'Running the test suite...' });
+        tests = await sandbox.runTests();
+        send({ type: 'output', stage: 'tester', kind: 'tests', content: `${tests.passed} passed, ${tests.failed} failed` });
+        if (tests.failed === 0) break;
+        stage('tester', 'failed');
+        if (fixes >= MAX_FIXES) {
+          send({ type: 'end', outcome: 'failed' });
+          return;
+        }
+        fixes++;
+        begin('coder');
+        send({ type: 'log', stage: 'coder', text: `Tests failed. Reading the failure and fixing it (attempt ${fixes} of ${MAX_FIXES}).` });
+        const fixed = await fix(llm, planText, [...written].map(([p, content]) => ({ path: p, content })), tests.output);
+        const fixDiff = await apply(fixed.files);
+        send({ type: 'output', stage: 'coder', kind: 'diff', content: fixDiff });
+        stage('coder', 'done');
+      }
+      stage('tester', 'done');
+
+      const diffText = [...written].map(([p, content]) => diffFile({ path: p, content }, originals.get(p))).join('\n\n');
+      begin('security');
+      const { findings } = await review(llm, diffText);
+      const text = findings.length ? findings.map((f) => `- ${f.severity}: ${f.note}`).join('\n') : 'No findings.';
+      send({ type: 'output', stage: 'security', kind: 'findings', content: text });
+      if (findings.some((f) => f.severity === 'high')) {
+        stage('security', 'failed');
         send({ type: 'end', outcome: 'failed' });
         return;
       }
-      fixes++;
-      begin('coder');
-      send({ type: 'log', stage: 'coder', text: `Tests failed. Reading the failure and fixing it (attempt ${fixes} of ${MAX_FIXES}).` });
-      const fixed = await fix(llm, planText, [...written].map(([p, content]) => ({ path: p, content })), tests.output);
-      const fixDiff = await apply(fixed.files);
-      send({ type: 'output', stage: 'coder', kind: 'diff', content: fixDiff });
-      stage('coder', 'done');
+      const medium = findings.filter((f) => f.severity === 'medium');
+      if (medium.length && securityFixes < MAX_SECURITY_FIXES) {
+        stage('security', 'failed');
+        securityFixes++;
+        begin('coder');
+        send({ type: 'log', stage: 'coder', text: `Security found a problem. Fixing it (attempt ${securityFixes} of ${MAX_SECURITY_FIXES}).` });
+        const fixed = await fixSecurity(llm, planText, [...written].map(([p, content]) => ({ path: p, content })), medium.map((f) => `- ${f.note}`).join('\n'));
+        send({ type: 'output', stage: 'coder', kind: 'diff', content: await apply(fixed.files) });
+        stage('coder', 'done');
+        continue; // tests, then the review, run again on the fixed code
+      }
+      stage('security', 'done');
+      break;
     }
-    stage('tester', 'done');
-
-    const diffText = [...written].map(([p, content]) => diffFile({ path: p, content }, originals.get(p))).join('\n\n');
-    begin('security');
-    const { findings } = await review(llm, diffText);
-    const text = findings.length ? findings.map((f) => `- ${f.severity}: ${f.note}`).join('\n') : 'No findings.';
-    send({ type: 'output', stage: 'security', kind: 'findings', content: text });
-    if (findings.some((f) => f.severity === 'high')) {
-      stage('security', 'failed');
-      send({ type: 'end', outcome: 'failed' });
-      return;
-    }
-    stage('security', 'done');
 
     current = 'deployer';
     send({ type: 'gate', stage: 'deployer', status: 'waiting' });
@@ -113,6 +129,7 @@ export async function runPipeline({ llm, requirement, srcDir, emit, waitForAppro
       checksPassed: tests.passed + 1,
       checksTotal: tests.passed + tests.failed + 1,
       fixes,
+      securityFixes,
     });
     send({ type: 'end', outcome: 'deployed' });
   } catch (err) {

@@ -88,3 +88,14 @@ test('conflict-batch.json declares a real clash between two lanes whose recordin
     }
   }
 });
+
+test('security-fix.json shows a medium finding sent back to the coder, then a clean review', () => {
+  const events = load('security-fix.json');
+  const failedAt = events.findIndex((e) => e.type === 'stage' && e.stage === 'security' && e.status === 'failed');
+  assert.ok(failedAt >= 0);
+  assert.match(events.find((e) => e.kind === 'findings').content, /medium/);
+  const after = events.slice(failedAt);
+  assert.ok(after.some((e) => e.type === 'stage' && e.stage === 'coder' && e.status === 'running'));
+  assert.ok(after.some((e) => e.type === 'stage' && e.stage === 'security' && e.status === 'done'));
+  assert.equal(events.find((e) => e.type === 'metrics').securityFixes, 1);
+});

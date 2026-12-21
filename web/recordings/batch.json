@@ -10,5 +10,9 @@
  {
   "title": "Reject empty orders",
   "url": "security-stop.json"
+ },
+ {
+  "title": "Discount validation (with a security fix)",
+  "url": "security-fix.json"
  }
 ]

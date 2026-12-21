@@ -18,6 +18,9 @@ const withStage = (state, id, patch) => {
   return { ...state, stages: { ...state.stages, [id]: { ...prev, ...patch(prev) } } };
 };
 
+// Self-corrections: failing tests the coder fixed plus security findings it fixed.
+export const corrections = (m) => (m?.fixes ?? 0) + (m?.securityFixes ?? 0);
+
 export function reduce(state, e) {
   switch (e.type) {
     case 'stage':
@@ -31,7 +34,7 @@ export function reduce(state, e) {
       return e.status === 'waiting' ? withStage(next, e.stage, () => ({ status: 'waiting' })) : next;
     }
     case 'metrics':
-      return { ...state, metrics: { cycleSeconds: e.cycleSeconds, checksPassed: e.checksPassed, checksTotal: e.checksTotal, fixes: e.fixes ?? 0 } };
+      return { ...state, metrics: { cycleSeconds: e.cycleSeconds, checksPassed: e.checksPassed, checksTotal: e.checksTotal, fixes: e.fixes ?? 0, securityFixes: e.securityFixes ?? 0 } };
     case 'error':
       return { ...state, error: e.message };
     case 'end':

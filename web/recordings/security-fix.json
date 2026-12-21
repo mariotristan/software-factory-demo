@@ -1,0 +1,228 @@
+[
+ {
+  "at": 0,
+  "type": "stage",
+  "stage": "requirement",
+  "status": "running"
+ },
+ {
+  "at": 300,
+  "type": "log",
+  "stage": "requirement",
+  "text": "Add a discount code endpoint: POST /discounts/apply takes a code and an order id and lowers the total."
+ },
+ {
+  "at": 500,
+  "type": "stage",
+  "stage": "requirement",
+  "status": "done"
+ },
+ {
+  "at": 700,
+  "type": "stage",
+  "stage": "planner",
+  "status": "running"
+ },
+ {
+  "at": 1200,
+  "type": "output",
+  "stage": "planner",
+  "kind": "plan",
+  "content": "1. Add POST /discounts/apply\n2. Look up the order and the code\n3. Lower the order total\n4. Add tests for a valid and an unknown code"
+ },
+ {
+  "at": 1300,
+  "type": "stage",
+  "stage": "planner",
+  "status": "done"
+ },
+ {
+  "at": 1500,
+  "type": "stage",
+  "stage": "coder",
+  "status": "running"
+ },
+ {
+  "at": 1900,
+  "type": "log",
+  "stage": "coder",
+  "text": "Changed 2 file(s): src/orders.js, test/discount.test.js"
+ },
+ {
+  "at": 2600,
+  "type": "output",
+  "stage": "coder",
+  "kind": "diff",
+  "content": "+++ src/orders.js\n+    if (method === 'POST' && path === '/discounts/apply') {\n+      const order = store.get(body.orderId);\n+      const rate = Number(body.code.replace('SAVE', '')) / 100;\n+      order.total = order.total * (1 - rate);\n+      return { status: 200, body: order };\n+    }\n\n+++ test/discount.test.js\n+test('SAVE10 lowers the total by 10%', () => { assert.equal(apply('SAVE10').total, 90); });"
+ },
+ {
+  "at": 2700,
+  "type": "stage",
+  "stage": "coder",
+  "status": "done"
+ },
+ {
+  "at": 2900,
+  "type": "stage",
+  "stage": "tester",
+  "status": "running"
+ },
+ {
+  "at": 3300,
+  "type": "log",
+  "stage": "tester",
+  "text": "Running the test suite..."
+ },
+ {
+  "at": 4100,
+  "type": "output",
+  "stage": "tester",
+  "kind": "tests",
+  "content": "5 passed, 0 failed"
+ },
+ {
+  "at": 4200,
+  "type": "stage",
+  "stage": "tester",
+  "status": "done"
+ },
+ {
+  "at": 4400,
+  "type": "stage",
+  "stage": "security",
+  "status": "running"
+ },
+ {
+  "at": 5100,
+  "type": "output",
+  "stage": "security",
+  "kind": "findings",
+  "content": "- medium: The discount code is turned into a number without checking it. A code like SAVE999 makes the total negative.\n- low: The order id is not checked before the lookup."
+ },
+ {
+  "at": 5200,
+  "type": "stage",
+  "stage": "security",
+  "status": "failed"
+ },
+ {
+  "at": 5500,
+  "type": "stage",
+  "stage": "coder",
+  "status": "running"
+ },
+ {
+  "at": 5800,
+  "type": "log",
+  "stage": "coder",
+  "text": "Security found a problem. Fixing it (attempt 1 of 1)."
+ },
+ {
+  "at": 6500,
+  "type": "output",
+  "stage": "coder",
+  "kind": "diff",
+  "content": "+++ src/orders.js\n-      const rate = Number(body.code.replace('SAVE', '')) / 100;\n+      const percent = Number(/^SAVE(\\d{1,2})$/.exec(body.code ?? '')?.[1]);\n+      if (!order || !(percent > 0 && percent <= 50)) return { status: 400, body: { error: 'invalid code' } };\n+      const rate = percent / 100;\n\n+++ test/discount.test.js\n+test('SAVE999 is refused', () => { assert.equal(apply('SAVE999').status, 400); });"
+ },
+ {
+  "at": 6600,
+  "type": "stage",
+  "stage": "coder",
+  "status": "done"
+ },
+ {
+  "at": 6800,
+  "type": "stage",
+  "stage": "tester",
+  "status": "running"
+ },
+ {
+  "at": 7200,
+  "type": "log",
+  "stage": "tester",
+  "text": "Running the tests again..."
+ },
+ {
+  "at": 8000,
+  "type": "output",
+  "stage": "tester",
+  "kind": "tests",
+  "content": "6 passed, 0 failed"
+ },
+ {
+  "at": 8100,
+  "type": "stage",
+  "stage": "tester",
+  "status": "done"
+ },
+ {
+  "at": 8300,
+  "type": "stage",
+  "stage": "security",
+  "status": "running"
+ },
+ {
+  "at": 8900,
+  "type": "output",
+  "stage": "security",
+  "kind": "findings",
+  "content": "No high severity findings."
+ },
+ {
+  "at": 9000,
+  "type": "stage",
+  "stage": "security",
+  "status": "done"
+ },
+ {
+  "at": 9200,
+  "type": "gate",
+  "stage": "deployer",
+  "status": "waiting"
+ },
+ {
+  "at": 9500,
+  "type": "gate",
+  "stage": "deployer",
+  "status": "approved"
+ },
+ {
+  "at": 9600,
+  "type": "stage",
+  "stage": "deployer",
+  "status": "running"
+ },
+ {
+  "at": 10100,
+  "type": "log",
+  "stage": "deployer",
+  "text": "Deploying to staging..."
+ },
+ {
+  "at": 10600,
+  "type": "output",
+  "stage": "deployer",
+  "kind": "deploy",
+  "content": "Deployed to staging (simulated)."
+ },
+ {
+  "at": 10700,
+  "type": "stage",
+  "stage": "deployer",
+  "status": "done"
+ },
+ {
+  "at": 10800,
+  "type": "metrics",
+  "cycleSeconds": 10,
+  "checksPassed": 7,
+  "checksTotal": 7,
+  "fixes": 0,
+  "securityFixes": 1
+ },
+ {
+  "at": 10900,
+  "type": "end",
+  "outcome": "deployed"
+ }
+]

@@ -5,6 +5,8 @@ Rules: paths must start with src/ or test/. Return the complete content of every
 
 const FIXER = `You are the coding agent, and the tests just failed. You get the plan, the files you wrote, and the test output. Work out what is wrong and fix it. Reply with ONLY a JSON object: {"files":[{"path":"...","content":"<full new file content>"}]} containing the complete content of every file you change. Paths must start with src/ or test/. Fix the real cause; do not delete or weaken tests to make them pass.`;
 
+const SECURITY_FIXER = `You are the coding agent, and the security review found problems in your change. You get the plan, the files you wrote, and the findings. Fix every finding in the code. Reply with ONLY a JSON object: {"files":[{"path":"...","content":"<full new file content>"}]} containing the complete content of every file you change. Paths must start with src/ or test/. Keep the tests passing; do not delete or weaken tests.`;
+
 const REVIEWER = `You are the security review agent. Review the diff of a small orders API for security and robustness problems. Reply with ONLY a JSON object: {"findings":[{"severity":"low|medium|high","note":"<one sentence>"}]}. Use "high" only for exploitable issues. An empty list is fine.`;
 
 function parseJson(text, what) {
@@ -31,6 +33,15 @@ export async function code(llm, planText, sourceText) {
 export async function fix(llm, planText, files, testOutput) {
   const current = files.map((f) => `--- ${f.path}\n${f.content}`).join('\n\n');
   const reply = await llm.complete(FIXER, `Plan:\n${planText}\n\nYour files:\n${current}\n\nTest output (tail):\n${testOutput.slice(-3000)}`);
+  const data = parseJson(reply, 'Coder');
+  const ok = Array.isArray(data?.files) && data.files.every((f) => typeof f?.path === 'string' && typeof f?.content === 'string');
+  if (!ok) throw new Error('Coder returned invalid JSON');
+  return { files: data.files };
+}
+
+export async function fixSecurity(llm, planText, files, findingsText) {
+  const current = files.map((f) => `--- ${f.path}\n${f.content}`).join('\n\n');
+  const reply = await llm.complete(SECURITY_FIXER, `Plan:\n${planText}\n\nYour files:\n${current}\n\nSecurity findings:\n${findingsText}`);
   const data = parseJson(reply, 'Coder');
   const ok = Array.isArray(data?.files) && data.files.every((f) => typeof f?.path === 'string' && typeof f?.content === 'string');
   if (!ok) throw new Error('Coder returned invalid JSON');

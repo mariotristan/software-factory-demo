@@ -33,11 +33,17 @@ export const STAGE_INFO = {
   },
 };
 
+STAGE_INFO.securityFix = {
+  what: 'The reviewer found a problem in the change. A medium finding goes back to the coding agent to fix, and the tests and the review run again. A high finding stops the run.',
+  why: 'Review is a loop, not a gate you hope to pass. Problems are fixed where they are found, and a serious one never reaches deploy.',
+};
+
 const failedRun = (outputs) => outputs.some((o) => o.kind === 'tests' && /[1-9]\d* failed/.test(o.content));
 
 // The caption for a stage, taking the fix loop into account.
 export function captionFor(stages, id) {
   if (id === 'coder' && failedRun(stages.tester?.outputs ?? [])) return STAGE_INFO.fix;
   if (id === 'tester' && failedRun(stages.tester?.outputs ?? [])) return STAGE_INFO.testFailed;
+  if (id === 'security' && stages.security?.status === 'failed') return STAGE_INFO.securityFix;
   return STAGE_INFO[id];
 }

@@ -38,7 +38,7 @@ test('error event sets error', () => {
 
 test('metrics event sets metrics', () => {
   const s = reduce(initialState(), { at: 0, type: 'metrics', cycleSeconds: 42, checksPassed: 8, checksTotal: 8 });
-  assert.deepEqual(s.metrics, { cycleSeconds: 42, checksPassed: 8, checksTotal: 8, fixes: 0 });
+  assert.deepEqual(s.metrics, { cycleSeconds: 42, checksPassed: 8, checksTotal: 8, fixes: 0, securityFixes: 0 });
 });
 
 test('unknown event type leaves state unchanged', () => {
@@ -189,4 +189,13 @@ test('conflict events with bad lane numbers are ignored', () => {
   const b = ib2(['A']);
   assert.equal(rb2(b, { ...found, runs: [0, 5] }).conflicts.length, 0);
   assert.equal(rb2(b, { type: 'conflict', status: 'found' }).conflicts.length, 0);
+});
+
+test('metrics event carries security fixes, and corrections() adds both kinds', async () => {
+  const { corrections } = await import('../state.js');
+  const s = reduce(initialState(), { at: 0, type: 'metrics', cycleSeconds: 9, checksPassed: 5, checksTotal: 5, fixes: 1, securityFixes: 1 });
+  assert.equal(s.metrics.securityFixes, 1);
+  assert.equal(corrections(s.metrics), 2);
+  assert.equal(corrections(undefined), 0);
+  assert.equal(corrections({ fixes: 3 }), 3);
 });
