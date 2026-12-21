@@ -100,3 +100,13 @@ test('none on the Results tab after a run', async ({ page }) => {
   await page.getByRole('tab', { name: 'Results' }).click();
   await scan(page, 'on the results tab');
 });
+
+test('none on the Audit trail tab after a run', async ({ page }) => {
+  await start(page);
+  await page.click('#run');
+  await expect(page.locator('#queue')).toBeVisible();
+  await page.evaluate(() => document.querySelectorAll('#queue-list button[data-act=approve]:not([disabled])').forEach((b) => b.click()));
+  await page.getByRole('tab', { name: 'Audit trail' }).click();
+  await expect(page.locator('#audit-table')).toBeVisible();
+  await scan(page, 'on the audit trail tab');
+});

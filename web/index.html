@@ -44,6 +44,7 @@
     <button type="button" role="tab" id="tab-setup" data-tab="setup" aria-controls="view-setup" aria-selected="false" tabindex="-1">Set up</button>
     <button type="button" role="tab" id="tab-run" data-tab="run" aria-controls="view-run" aria-selected="false" tabindex="-1">Run <span id="tab-badge" class="tab-badge"></span></button>
     <button type="button" role="tab" id="tab-results" data-tab="results" aria-controls="view-results" aria-selected="false" tabindex="-1">Results</button>
+    <button type="button" role="tab" id="tab-audit" data-tab="audit" aria-controls="view-audit" aria-selected="false" tabindex="-1">Audit trail</button>
   </div>
 
   <div id="view-intro" role="tabpanel" aria-labelledby="tab-intro" tabindex="-1">
@@ -156,6 +157,20 @@
       <input id="manual-minutes" type="number" min="0" step="15" value="180"> minutes.
     </p>
     <p id="manual-note" aria-live="polite"></p>
+  </section>
+  </div>
+  <div id="view-audit" role="tabpanel" aria-labelledby="tab-audit" tabindex="-1" hidden>
+  <section class="card" aria-labelledby="audit-title">
+    <h2 id="audit-title">Audit trail</h2>
+    <p class="lead">Who or what did what, item by item, under which rules. Times are seconds since each item started.</p>
+    <h3 id="audit-rules-title">Rules in force</h3>
+    <ul id="audit-rules" aria-labelledby="audit-rules-title"></ul>
+    <p class="actions"><button type="button" id="audit-json">Download as JSON</button> <button type="button" id="audit-csv">Download as CSV</button></p>
+    <p id="audit-empty" class="muted">Nothing has run yet. Run the pipeline and every step is recorded here.</p>
+    <div class="table-wrap"><table id="audit-table" class="data-table" aria-labelledby="audit-title" hidden>
+      <thead><tr><th scope="col">Item</th><th scope="col">Time</th><th scope="col">Who</th><th scope="col">What</th></tr></thead>
+      <tbody></tbody>
+    </table></div>
   </section>
   </div>
 </main>

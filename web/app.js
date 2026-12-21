@@ -2,6 +2,7 @@ import { loadRecording, replay, loadScenario, replayAll } from './player.js';
 import { requestText, STAGE_IDS, initialBatch, reduceBatch, batchSummary, splitRequirements, blockedLanes, corrections, unfinishedLanes } from './state.js';
 import { toTeam } from './panel.js';
 import { diffHtml } from './diff.js';
+import { auditEntries, auditCsv, auditBundle } from './audit.js';
 import { shippedSummary } from './summary.js';
 import { deliveryMetrics, PRICES, itemCosts, manualComparison, formatUsd } from './metrics.js';
 import { laneRecording, scenarioBundle, findSecrets, parseBundle, saveRun, listRuns } from './export.js';
@@ -45,9 +46,9 @@ async function loadSelected() {
   return loadScenario(manifestUrl());
 }
 
-function download(name, data) {
+function download(name, data, type = 'application/json') {
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }));
+  a.href = URL.createObjectURL(new Blob([typeof data === 'string' ? data : JSON.stringify(data, null, 1)], { type }));
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
@@ -406,8 +407,19 @@ function renderSummary() {
     : 'These figures come from a recorded run, so they are sample numbers. Run live mode to see your own. Cost uses illustrative rates.';
   renderItemCosts();
   renderShipped();
+  if (tabs.current() === 'audit') renderAudit();
   const fixes = batch.lanes.reduce((n, l) => n + corrections(l.state.metrics), 0);
   $('m-fixes').textContent = ended.length ? String(fixes) : '—';
+}
+
+function renderAudit() {
+  const rows = auditEntries(batch);
+  $('audit-rules').innerHTML = describePolicy(policy).map((t) => `<li>${esc(t)}</li>`).join('');
+  $('audit-empty').hidden = rows.length > 0;
+  $('audit-table').hidden = rows.length === 0;
+  $('audit-json').disabled = $('audit-csv').disabled = rows.length === 0;
+  $('audit-table').querySelector('tbody').innerHTML = rows.map((r) =>
+    `<tr><th scope="row">${esc(r.item)}</th><td>${r.seconds}s</td><td>${r.actor === 'A person' ? `<span class="pill note">${esc(r.actor)}</span>` : esc(r.actor)}</td><td>${esc(r.action)}</td></tr>`).join('');
 }
 
 function renderShipped() {
@@ -740,6 +752,14 @@ $('reset').addEventListener('click', reset);
 $('lanes').addEventListener('click', (ev) => {
   const b = ev.target.closest('button[data-save-lane]');
   if (b) saveFile(`software-factory-item-${Number(b.dataset.saveLane) + 1}.json`, laneRecording(batch, Number(b.dataset.saveLane)));
+});
+$('tab-audit').addEventListener('click', renderAudit);
+$('audit-json').addEventListener('click', () => saveFile('software-factory-audit.json', auditBundle(batch, policy)));
+$('audit-csv').addEventListener('click', () => {
+  const csv = auditCsv(auditEntries(batch));
+  const found = findSecrets(csv);
+  if (found.length) showMessage(`Not saved: the audit trail contains ${found[0]}. Nothing was downloaded.`);
+  else download('software-factory-audit.csv', csv, 'text/csv');
 });
 $('save-run').addEventListener('click', () => saveFile('software-factory-run.json', scenarioBundle(batch)));
 $('load-file').addEventListener('change', async () => {

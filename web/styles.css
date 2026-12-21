@@ -270,3 +270,8 @@ body:not(.no-motion) .present-target { animation: present-pulse 1.6s ease-in-out
 .pill.stop { background: #FDECEE; border-color: var(--coral-dark); color: var(--coral-dark); }
 .pill.note { background: #EAF1FF; border-color: var(--blue); color: var(--dark); }
 .manual input { width: 5.5em; padding: 4px 6px; }
+
+#view-audit:not([hidden]) { display: grid; gap: 20px; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
+.table-wrap { overflow-x: auto; }
+.card ul { margin: 6px 0; padding-left: 1.2rem; }

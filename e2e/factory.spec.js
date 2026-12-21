@@ -206,6 +206,27 @@ test('failure drill: the tester gives up, a person is told, and the other item s
   expect(errors).toEqual([]);
 });
 
+test('Audit trail lists who did what and downloads as CSV and JSON', async ({ page }) => {
+  await open(page);
+  await page.getByRole('tab', { name: 'Audit trail' }).click();
+  await expect(page.locator('#audit-empty')).toBeVisible();
+  await expect(page.locator('#audit-csv')).toBeDisabled();
+  await page.getByRole('tab', { name: 'Set up' }).click();
+  await page.click('#run');
+  await expect.poll(async () => { await approveAll(page); return page.locator('#m-shipped').textContent(); }).toBe('3/4');
+  await page.getByRole('tab', { name: 'Audit trail' }).click();
+  await expect(page.locator('#audit-rules li').first()).toContainText('tests fail');
+  const table = page.locator('#audit-table');
+  await expect(table).toContainText('Coder agent');
+  await expect(table).toContainText('Security agent');
+  await expect(table.locator('.pill', { hasText: 'A person' }).first()).toBeVisible();
+  await expect(table).toContainText('item ended as failed');
+  const [csv] = await Promise.all([page.waitForEvent('download'), page.click('#audit-csv')]);
+  expect(csv.suggestedFilename()).toBe('software-factory-audit.csv');
+  const [json] = await Promise.all([page.waitForEvent('download'), page.click('#audit-json')]);
+  expect(json.suggestedFilename()).toBe('software-factory-audit.json');
+});
+
 test('Results lists cost and time per item and compares shipped items with a manual estimate', async ({ page }) => {
   await open(page);
   await page.click('#run');
@@ -473,7 +494,7 @@ test('Run pipeline switches to the Run tab; the tabs work with the keyboard; Res
 test('the Results tab is last and holds the delivery numbers; a button offers it when every item has finished', async ({ page }) => {
   await open(page);
   const tabNames = await page.getByRole('tab').allTextContents();
-  expect(tabNames.map((t) => t.trim().split(' ')[0])).toEqual(['Intro', 'Set', 'Run', 'Results']);
+  expect(tabNames.map((t) => t.trim().split(' ')[0])).toEqual(['Intro', 'Set', 'Run', 'Results', 'Audit']);
   await page.click('#run');
   await expect(page.locator('#see-results-row')).toBeHidden();
   await expect.poll(async () => { await approveAll(page); return page.locator('#see-results-row').isVisible(); }).toBe(true);
