@@ -25,7 +25,8 @@
       <select id="scenario"><option value="three">Three requests</option><option value="conflict">Two requests that conflict</option></select>
     </label>
     <label class="motion"><input type="checkbox" id="motion"> Animations</label>
-    <label class="sound"><input type="checkbox" id="sound"> Sounds</label>
+    <label class="sound" title="Press M to mute or unmute"><input type="checkbox" id="sound"> Sounds</label>
+    <label class="volume">Volume <input type="range" id="volume" min="0" max="1" step="0.05" value="0.6"></label>
     <label class="notify" id="notify-label"><input type="checkbox" id="notify"> Notifications</label>
     <label class="speed">Speed
       <select id="speed"><option value="1">1x</option><option value="2">2x</option><option value="4">4x</option></select>

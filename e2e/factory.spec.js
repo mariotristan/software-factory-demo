@@ -217,3 +217,23 @@ test('choosing an agent or a stage is announced to screen readers', async ({ pag
   await page.locator('.team-card[data-stage=security]').click();
   await expect(page.locator('#announcer')).toContainText('Security.');
 });
+
+test('M mutes and unmutes the sounds, and the volume is remembered', async ({ page }) => {
+  await open(page);
+  await expect(page.locator('#sound')).toBeChecked();
+  await page.keyboard.press('m');
+  await expect(page.locator('#sound')).not.toBeChecked();
+  await expect(page.locator('#announcer')).toContainText('Sounds muted');
+  await page.keyboard.press('m');
+  await expect(page.locator('#sound')).toBeChecked();
+  await page.locator('#volume').fill('0.2');
+  await page.reload();
+  await expect(page.locator('#volume')).toHaveValue('0.2');
+});
+
+test('typing M in the live requests box does not mute the sounds', async ({ page }) => {
+  await open(page);
+  await page.locator('#requirement').evaluate((el) => { el.hidden = false; el.focus(); });
+  await page.keyboard.type('mmm');
+  await expect(page.locator('#sound')).toBeChecked();
+});

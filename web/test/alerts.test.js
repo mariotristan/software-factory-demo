@@ -66,3 +66,57 @@ test('sounds start off for people who asked for reduced motion, unless they chos
   assert.equal(soundDefault({ saved: 'on', reducedMotion: true }), true);
   assert.equal(soundDefault({ saved: 'off', reducedMotion: false }), false);
 });
+
+import { clampVolume, isMuteKey, groupNotifications, createNotifier } from '../alerts.js';
+
+test('clampVolume keeps the volume between 0 and 1 and falls back to a gentle default', () => {
+  assert.equal(clampVolume(0.4), 0.4);
+  assert.equal(clampVolume(5), 1);
+  assert.equal(clampVolume(-1), 0);
+  assert.equal(clampVolume('abc'), 0.6);
+  assert.equal(clampVolume(null), 0.6);
+});
+
+test('M mutes, but not while typing and not with a modifier', () => {
+  const key = (k, extra = {}) => ({ key: k, ctrlKey: false, metaKey: false, altKey: false, target: { tagName: 'BODY', isContentEditable: false }, ...extra });
+  assert.equal(isMuteKey(key('m')), true);
+  assert.equal(isMuteKey(key('M')), true);
+  assert.equal(isMuteKey(key('x')), false);
+  assert.equal(isMuteKey(key('m', { metaKey: true })), false);
+  assert.equal(isMuteKey(key('m', { target: { tagName: 'TEXTAREA' } })), false);
+  assert.equal(isMuteKey(key('m', { target: { tagName: 'SELECT' } })), false);
+  assert.equal(isMuteKey(key('m', { target: { tagName: 'DIV', isContentEditable: true } })), false);
+});
+
+test('groupNotifications turns a burst into one sentence per kind', () => {
+  const approval = (t) => ({ title: 'Your approval is needed', body: `${t} passed its checks and is waiting for you.`, kind: 'approval', item: t });
+  const done = (t) => ({ title: 'Shipped', body: `${t} was approved and deployed.`, kind: 'end', item: t });
+  assert.deepEqual(groupNotifications([approval('A')]), [approval('A')]);
+  const grouped = groupNotifications([approval('A'), approval('B'), approval('C')]);
+  assert.equal(grouped.length, 1);
+  assert.equal(grouped[0].title, '3 items need your approval');
+  assert.match(grouped[0].body, /A, B and C/);
+  const mixed = groupNotifications([approval('A'), approval('B'), done('C')]);
+  assert.equal(mixed.length, 2);
+  assert.deepEqual(groupNotifications([]), []);
+});
+
+test('the notifier sends the first at once and groups the rest of the burst into one more', () => {
+  const sent = [];
+  const timers = [];
+  let t = 0;
+  const n = createNotifier({ send: (x) => sent.push(x), windowMs: 5000, now: () => t, setTimer: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimer: () => {} });
+  const approval = (item) => ({ title: 'Your approval is needed', body: `${item} passed`, kind: 'approval', item });
+  n.push(approval('A'));
+  assert.equal(sent.length, 1);
+  n.push(approval('B')); n.push(approval('C'));
+  assert.equal(sent.length, 1, 'held back inside the window');
+  assert.equal(timers.length, 1);
+  assert.equal(timers[0].ms, 5000);
+  t = 5000; timers[0].fn();
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1].title, '2 items need your approval');
+  t = 20000;
+  n.push(approval('D'));
+  assert.equal(sent.length, 3, 'a quiet period resets the window');
+});

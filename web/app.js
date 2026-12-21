@@ -3,7 +3,7 @@ import { STAGE_IDS, initialBatch, reduceBatch, batchSummary, splitRequirements, 
 import { toTeam } from './panel.js';
 import { deliveryMetrics, PRICES } from './metrics.js';
 import { laneRecording, scenarioBundle, findSecrets, parseBundle, saveRun, listRuns } from './export.js';
-import { soundDefault, announcementFor, cueFor, notificationFor, titleFor, createSound, canNotify, showNotification } from './alerts.js';
+import { clampVolume, isMuteKey, createNotifier, soundDefault, announcementFor, cueFor, notificationFor, titleFor, createSound, canNotify, showNotification } from './alerts.js';
 import { typedSlice, parseTestSummary, progressFraction } from './motion.js';
 import { captionFor, STAGE_INFO } from './captions.js';
 import { avatarHtml, avatarPosition, STAGE_NAMES, TEAM } from './avatars.js';
@@ -81,6 +81,7 @@ const heldGates = new Map(); // lane -> resolve (recorded mode: replay is held a
 const dropped = new Set(); // recorded lanes the presenter rejected: ignore their remaining events
 const baseTitle = document.title;
 const sound = createSound();
+const notifier = createNotifier({ send: (n) => showNotification(n) }); // a burst becomes one notification
 let soundOn = true;
 let notifyOn = false;
 let motion = !matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -380,7 +381,7 @@ function alertFor(e, title) {
   if (soundOn) { const cue = cueFor(e); if (cue) sound.play(cue); }
   if (notifyOn && (document.hidden || !document.hasFocus()) && Notification.permission === 'granted') {
     const n = notificationFor(e, title);
-    if (n) showNotification(n);
+    if (n) notifier.push({ ...n, kind: e.type === 'gate' ? 'approval' : e.type, item: title });
   }
 }
 
@@ -711,6 +712,21 @@ $('sound').addEventListener('change', () => {
   if (soundOn) { sound.unlock(); sound.play('done'); }
 });
 $('run').addEventListener('click', () => sound.unlock());
+let savedVolume = null;
+try { savedVolume = localStorage.getItem('sf-volume'); } catch { /* storage blocked */ }
+$('volume').value = String(clampVolume(savedVolume));
+sound.setVolume($('volume').value);
+$('volume').addEventListener('input', () => {
+  sound.setVolume($('volume').value);
+  try { localStorage.setItem('sf-volume', $('volume').value); } catch { /* storage blocked */ }
+});
+$('volume').addEventListener('change', () => { if (soundOn) { sound.unlock(); sound.play('done'); } }); // a sample at the new level
+addEventListener('keydown', (ev) => {
+  if (!isMuteKey(ev)) return;
+  $('sound').checked = !$('sound').checked;
+  $('sound').dispatchEvent(new Event('change'));
+  announce($('sound').checked ? 'Sounds on.' : 'Sounds muted.');
+});
 if (!canNotify()) {
   $('notify').disabled = true;
   $('notify-label').title = 'This browser does not support notifications';

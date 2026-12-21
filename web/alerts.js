@@ -56,6 +56,53 @@ export function announcementFor(e, title) {
 // Sounds are on by default, except for people who asked their system for reduced motion. A saved choice wins.
 export const soundDefault = ({ saved, reducedMotion }) => (saved === 'on' ? true : saved === 'off' ? false : !reducedMotion);
 
+export const clampVolume = (v) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? 0.6 : Math.min(1, Math.max(0, Number(v))));
+
+// "M" toggles sound, unless the person is typing or using a shortcut.
+export function isMuteKey(ev) {
+  if (!ev || String(ev.key).toLowerCase() !== 'm' || ev.ctrlKey || ev.metaKey || ev.altKey) return false;
+  const t = ev.target ?? {};
+  return !(t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(String(t.tagName).toUpperCase()));
+}
+
+const names = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
+
+// A burst of notifications becomes one per kind: "3 items need your approval".
+export function groupNotifications(list) {
+  const out = [];
+  for (const kind of [...new Set(list.map((n) => n.kind))]) {
+    const same = list.filter((n) => n.kind === kind);
+    if (same.length === 1 || !['approval', 'end'].includes(kind)) { out.push(...same); continue; }
+    const items = same.map((n) => n.item);
+    out.push(kind === 'approval'
+      ? { title: `${same.length} items need your approval`, body: `${names(items)} are waiting for you.`, kind }
+      : { title: `${same.length} items finished`, body: `${names(items)} finished.`, kind });
+  }
+  return out;
+}
+
+// Sends the first notification at once; anything arriving within the window is held and sent together.
+export function createNotifier({ send, windowMs = 5000, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout }) {
+  let last = -Infinity;
+  let pending = [];
+  let timer = null;
+  const flush = () => {
+    timer = null;
+    const batch = groupNotifications(pending);
+    pending = [];
+    batch.forEach(send);
+    last = now();
+  };
+  return {
+    push(n) {
+      if (!timer && now() - last >= windowMs) { send(n); last = now(); return; }
+      pending.push(n);
+      if (!timer) timer = setTimer(flush, Math.max(0, windowMs - (now() - last)));
+    },
+    cancel() { if (timer) clearTimer(timer); timer = null; pending = []; },
+  };
+}
+
 export function titleFor(base, waiting) {
   return waiting > 0 ? `(${waiting}) Waiting for you · ${base}` : base;
 }
@@ -72,6 +119,7 @@ const TONES = {
 
 export function createSound() {
   let ctx = null;
+  let volume = 0.6;
   const last = new Map();
   return {
     // Call from a click so the browser allows audio.
@@ -81,6 +129,7 @@ export function createSound() {
         if (ctx.state === 'suspended') ctx.resume();
       } catch { ctx = null; }
     },
+    setVolume(v) { volume = clampVolume(v); },
     play(cue) {
       const tones = TONES[cue];
       if (!ctx || !tones) return;
@@ -93,7 +142,7 @@ export function createSound() {
         osc.type = type;
         osc.frequency.value = freq;
         gain.gain.setValueAtTime(0.0001, now + at);
-        gain.gain.exponentialRampToValueAtTime(vol, now + at + 0.01);
+        gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol * volume * 1.6), now + at + 0.01);
         gain.gain.exponentialRampToValueAtTime(0.0001, now + at + len);
         osc.connect(gain).connect(ctx.destination);
         osc.start(now + at);
