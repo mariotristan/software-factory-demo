@@ -145,3 +145,7 @@ pre { margin: 0; padding: 12px; background: #F5F5F5; border-radius: 10px; overfl
 .explainer .learn { margin-bottom: 0; line-height: 1.9; }
 .explainer .learn a { color: var(--dark); font-weight: 700; white-space: nowrap; }
 .explainer .learn a:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+
+/* Logo */
+.top h1 { display: flex; align-items: center; gap: 12px; }
+.top .logo { width: 44px; height: 44px; flex: none; }
