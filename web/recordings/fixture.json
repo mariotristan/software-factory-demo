@@ -1,0 +1,157 @@
+[
+ {
+  "at": 0,
+  "type": "stage",
+  "stage": "requirement",
+  "status": "done"
+ },
+ {
+  "at": 200,
+  "type": "stage",
+  "stage": "planner",
+  "status": "running"
+ },
+ {
+  "at": 500,
+  "type": "log",
+  "stage": "planner",
+  "text": "Reading sample app and requirement..."
+ },
+ {
+  "at": 1100,
+  "type": "output",
+  "stage": "planner",
+  "kind": "plan",
+  "content": "1. Add POST /orders/:id/discount\n2. Support code SAVE10 (10% off)\n3. Return 400 for unknown codes\n4. Add tests"
+ },
+ {
+  "at": 1200,
+  "type": "stage",
+  "stage": "planner",
+  "status": "done"
+ },
+ {
+  "at": 1400,
+  "type": "stage",
+  "stage": "coder",
+  "status": "running"
+ },
+ {
+  "at": 1800,
+  "type": "log",
+  "stage": "coder",
+  "text": "Editing src/orders.js, adding test/discount.test.js"
+ },
+ {
+  "at": 2600,
+  "type": "output",
+  "stage": "coder",
+  "kind": "diff",
+  "content": "+  if (method === 'POST' && /discount$/.test(path)) {\n+    // apply SAVE10\n+  }\n-  return { status: 404 };"
+ },
+ {
+  "at": 2700,
+  "type": "stage",
+  "stage": "coder",
+  "status": "done"
+ },
+ {
+  "at": 2900,
+  "type": "stage",
+  "stage": "tester",
+  "status": "running"
+ },
+ {
+  "at": 3400,
+  "type": "log",
+  "stage": "tester",
+  "text": "Running node --test..."
+ },
+ {
+  "at": 3900,
+  "type": "output",
+  "stage": "tester",
+  "kind": "tests",
+  "content": "7 passed, 0 failed"
+ },
+ {
+  "at": 4000,
+  "type": "stage",
+  "stage": "tester",
+  "status": "done"
+ },
+ {
+  "at": 4200,
+  "type": "stage",
+  "stage": "security",
+  "status": "running"
+ },
+ {
+  "at": 4800,
+  "type": "output",
+  "stage": "security",
+  "kind": "findings",
+  "content": "No high severity findings.\n- low: discount codes are hard-coded"
+ },
+ {
+  "at": 4900,
+  "type": "stage",
+  "stage": "security",
+  "status": "done"
+ },
+ {
+  "at": 5100,
+  "type": "gate",
+  "stage": "deployer",
+  "status": "waiting"
+ },
+ {
+  "at": 5200,
+  "type": "stage",
+  "stage": "deployer",
+  "status": "waiting"
+ },
+ {
+  "at": 5500,
+  "type": "gate",
+  "stage": "deployer",
+  "status": "approved"
+ },
+ {
+  "at": 5600,
+  "type": "stage",
+  "stage": "deployer",
+  "status": "running"
+ },
+ {
+  "at": 6100,
+  "type": "log",
+  "stage": "deployer",
+  "text": "Deploying to staging..."
+ },
+ {
+  "at": 6600,
+  "type": "output",
+  "stage": "deployer",
+  "kind": "deploy",
+  "content": "Deployed to staging (simulated)."
+ },
+ {
+  "at": 6700,
+  "type": "stage",
+  "stage": "deployer",
+  "status": "done"
+ },
+ {
+  "at": 6800,
+  "type": "metrics",
+  "cycleSeconds": 42,
+  "checksPassed": 8,
+  "checksTotal": 8
+ },
+ {
+  "at": 6900,
+  "type": "end",
+  "outcome": "deployed"
+ }
+]
