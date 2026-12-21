@@ -118,8 +118,19 @@
   </div>
 
   <div id="view-results" role="tabpanel" aria-labelledby="tab-results" tabindex="-1" hidden>
-  <section class="impact" id="impact" aria-label="What this means for you">
-    <h2>What this means for you</h2>
+  <section class="card" id="shipped" aria-labelledby="shipped-title">
+    <h2 id="shipped-title">What shipped</h2>
+    <p id="shipped-headline" class="lead">Nothing has run yet.</p>
+    <ul id="shipped-items" class="shipped-items"></ul>
+    <h3 id="files-title">Files changed by shipped items</h3>
+    <p id="files-empty" class="muted">No shipped item has changed a file yet.</p>
+    <table id="shipped-files" class="data-table" aria-labelledby="files-title" hidden>
+      <thead><tr><th scope="col">File</th><th scope="col">Changed by</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </section>
+  <section class="card impact" id="impact" aria-labelledby="impact-title">
+    <h2 id="impact-title">What this means for you</h2>
     <p id="save-row" hidden><button id="save-run">Save this run</button> <span class="muted">Downloads every item as a recording you can load later.</span></p>
     <dl>
       <div><dt id="m-shipped">—</dt><dd>items shipped</dd></div>
@@ -133,7 +144,9 @@
       <div><dt id="m-cost">—</dt><dd id="m-cost-note">estimated model cost</dd></div>
     </dl>
     <p id="metrics-note" class="muted" hidden></p>
-    <h3 id="cost-title">Cost and time per item</h3>
+  </section>
+  <section class="card" id="costs" aria-labelledby="cost-title">
+    <h2 id="cost-title">Cost and time per item</h2>
     <table id="item-costs" class="item-costs" aria-labelledby="cost-title">
       <thead><tr><th scope="col">Item</th><th scope="col">Outcome</th><th scope="col">Time</th><th scope="col">Tokens</th><th scope="col">Est. cost</th></tr></thead>
       <tbody></tbody>

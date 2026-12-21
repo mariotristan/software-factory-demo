@@ -247,7 +247,26 @@ body:not(.no-motion) .present-target { animation: present-pulse 1.6s ease-in-out
 .request-list[hidden] { display: none; }
 .req [hidden] { display: none; }
 
-.item-costs { width: 100%; border-collapse: collapse; margin: 8px 0 16px; }
-.item-costs th, .item-costs td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--light); }
-.item-costs thead th { color: var(--gray); font-weight: 600; }
+.card { border: 2px solid var(--light); border-radius: var(--radius); padding: 20px; background: #fff; }
+.card h3, .impact h3 { font-size: 1rem; margin: 20px 0 6px; }
+.lead { font-size: 1.05rem; margin: 6px 0 12px; }
+.data-table, .item-costs { width: 100%; border-collapse: collapse; margin: 8px 0 16px; }
+.data-table th, .data-table td, .item-costs th, .item-costs td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--light); font-weight: 400; }
+.data-table thead th, .item-costs thead th { color: var(--gray); font-weight: 600; }
+.shipped-items { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.shipped-items li { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: 4px 12px; align-items: baseline; }
+.shipped-items .pill { justify-self: start; }
+.shipped-items .why { grid-column: 2; display: block; color: var(--gray); }
+#view-results:not([hidden]) { display: grid; gap: 20px; }
+.card { min-width: 0; }
+.data-table code, .item-costs code { overflow-wrap: anywhere; }
+@media (max-width: 560px) { .shipped-items li { grid-template-columns: minmax(0, 1fr); } .shipped-items .why { grid-column: 1; } .data-table th, .data-table td, .item-costs th, .item-costs td { padding: 6px 6px; overflow-wrap: anywhere; } }
+/* A quiet button for use on white backgrounds (the header buttons are white-on-blue). */
+.card button, #see-results-row button:not(.primary), #save-row button { color: var(--dark); border-color: var(--dark); }
+.card button.primary, button.primary { color: #fff; }
+.card .impact-note { margin: 12px 0 0; }
+.pill { display: inline-block; border-radius: 999px; padding: 1px 10px; font-size: .75rem; font-weight: 700; border: 2px solid var(--light); color: #000; background: #fff; white-space: nowrap; }
+.pill.ok { background: #E6F4EA; border-color: #0B6B2E; color: #0B6B2E; }
+.pill.stop { background: #FDECEE; border-color: var(--coral-dark); color: var(--coral-dark); }
+.pill.note { background: #EAF1FF; border-color: var(--blue); color: var(--dark); }
 .manual input { width: 5.5em; padding: 4px 6px; }

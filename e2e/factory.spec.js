@@ -181,6 +181,19 @@ test('delivery metrics and an estimated cost appear when items finish, labelled 
   await expect(page.locator('#metrics-note')).toContainText('sample numbers');
 });
 
+test('Results opens with what shipped: items with reasons, and the files that shipped items changed', async ({ page }) => {
+  await open(page);
+  await page.click('#run');
+  await expect.poll(async () => { await approveAll(page); return page.locator('#m-shipped').textContent(); }).toBe('3/4');
+  await page.getByRole('tab', { name: 'Results' }).click();
+  await expect(page.locator('#shipped-headline')).toHaveText('3 of 4 items shipped, 1 stopped before deploy.');
+  const items = page.locator('#shipped-items li');
+  await expect(items).toHaveCount(4);
+  await expect(items.nth(2)).toContainText('Stopped at security');
+  await expect(page.locator('#shipped-files tbody tr').first()).toContainText('src/orders.js');
+  await expect(page.locator('#shipped-files')).toContainText('touched by more than one item');
+});
+
 test('Results lists cost and time per item and compares shipped items with a manual estimate', async ({ page }) => {
   await open(page);
   await page.click('#run');

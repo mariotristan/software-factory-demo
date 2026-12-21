@@ -64,6 +64,8 @@ Under "What this means for you" the page shows four more figures once items fini
 
 The Results tab also has a **cost and time table with one row per item** (outcome, active time, tokens, estimated cost) and a **manual-effort comparison**: type how long one item takes by hand (default 180 minutes, `DEFAULT_MANUAL_MINUTES` in `web/metrics.js`) and the page compares that with the factory's time and cost for the items that shipped. It is labelled as an estimate.
 
+The Results tab opens with **What shipped**: how many items shipped, each item's outcome with the reason when one stopped (for example the security finding that blocked it), and a table of the files the shipped items changed. A file touched by more than one shipped item is flagged.
+
 ## Keyboard and screen readers
 
 Everything is reachable with the keyboard. When you approve, reject or settle a conflict, focus stays in the "Waiting for you" list (on the same button if it is still there, otherwise the next one) and moves to the work items when the list is empty, so you never lose your place. A hidden live region announces what needs attention in short sentences ("Discount code needs your approval", "Two items conflict", "Discount code shipped"), and choosing an agent or a stage reads out what it does. Stage buttons read as "Coder done", work items are labelled groups, and decorative characters are hidden from assistive technology. The audit and what it fixed are in `docs/accessibility.md`, and axe runs in the browser tests on every push.

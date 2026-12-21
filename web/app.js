@@ -2,6 +2,7 @@ import { loadRecording, replay, loadScenario, replayAll } from './player.js';
 import { requestText, STAGE_IDS, initialBatch, reduceBatch, batchSummary, splitRequirements, blockedLanes, corrections, unfinishedLanes } from './state.js';
 import { toTeam } from './panel.js';
 import { diffHtml } from './diff.js';
+import { shippedSummary } from './summary.js';
 import { deliveryMetrics, PRICES, itemCosts, manualComparison, formatUsd } from './metrics.js';
 import { laneRecording, scenarioBundle, findSecrets, parseBundle, saveRun, listRuns } from './export.js';
 import { clampVolume, isMuteKey, createNotifier, soundDefault, announcementFor, cueFor, notificationFor, titleFor, createSound, canNotify, showNotification } from './alerts.js';
@@ -403,8 +404,23 @@ function renderSummary() {
     ? `Cost is an estimate at illustrative rates ($${PRICES.input} in / $${PRICES.output} out per million tokens). Put your own rates in web/metrics.js.`
     : 'These figures come from a recorded run, so they are sample numbers. Run live mode to see your own. Cost uses illustrative rates.';
   renderItemCosts();
+  renderShipped();
   const fixes = batch.lanes.reduce((n, l) => n + corrections(l.state.metrics), 0);
   $('m-fixes').textContent = ended.length ? String(fixes) : '—';
+}
+
+function renderShipped() {
+  const sum = shippedSummary(batch);
+  $('shipped-headline').textContent = sum.headline;
+  $('shipped-items').innerHTML = sum.items.map((it) => {
+    const ok = it.outcome === 'deployed' || it.outcome === 'merged';
+    const label = it.outcome ? OUTCOME_LABEL[it.outcome] ?? it.outcome : 'Not finished';
+    return `<li><span class="pill ${ok ? 'ok' : it.outcome ? 'stop' : 'wait'}">${label}</span> <strong>${esc(it.title)}</strong>${it.reason ? `<span class="why">${esc(it.reason)}</span>` : ''}</li>`;
+  }).join('');
+  $('files-empty').hidden = sum.files.length > 0;
+  $('shipped-files').hidden = sum.files.length === 0;
+  $('shipped-files').querySelector('tbody').innerHTML = sum.files.map((f) =>
+    `<tr><th scope="row"><code>${esc(f.path)}</code></th><td>${f.items.map(esc).join(', ')}${f.shared ? ' <span class="pill note">touched by more than one item</span>' : ''}</td></tr>`).join('');
 }
 
 const OUTCOME_LABEL = { deployed: 'Shipped', merged: 'Shipped (merged)', rejected: 'Rejected', failed: 'Failed', stopped: 'Stopped' };
