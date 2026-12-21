@@ -160,3 +160,5 @@ pre { margin: 0; padding: 12px; background: #F5F5F5; border-radius: 10px; overfl
 .scenario { display: inline-flex; gap: 6px; align-items: center; }
 .conflict .note { color: #9b1c2c; font-weight: 600; }
 .conflict .merge-row { margin: 12px 0 0; }
+.file-row { margin: 6px 0 0; font-size: .9rem; }
+#save-row { margin: 8px 0 0; }

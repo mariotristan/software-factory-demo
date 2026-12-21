@@ -9,9 +9,11 @@ async function open(page) {
   return errors;
 }
 
-const approveAll = async (page) => {
-  for (const b of await page.locator('#queue-list button[data-act=approve]:not([disabled])').all()) await b.click();
-};
+// Clicks inside the page in one step: the queue re-renders often, and a Playwright click on a button
+// that gets replaced mid-click would wait until the test times out.
+const approveAll = (page) => page.evaluate(() => {
+  document.querySelectorAll('#queue-list button[data-act=approve]:not([disabled])').forEach((b) => b.click());
+});
 
 test('first load shows the explainer, the logo and the six agents, with no errors or sideways scrolling', async ({ page }, testInfo) => {
   const errors = await open(page);
@@ -120,4 +122,43 @@ test('asking an agent to merge ships both requests as one change', async ({ page
   await expect(page.locator('.lane').nth(1)).toContainText('merged into the other item');
   await expect.poll(async () => { await approveAll(page); return page.locator('#m-shipped').textContent(); }).toBe('3/3');
   await expect(page.locator('#m-stopped')).toHaveText('0');
+});
+
+test('a finished run can be saved, then loaded from the file and replayed', async ({ page }) => {
+  await open(page);
+  await page.click('#run');
+  await expect(page.locator('#save-row')).toBeHidden();
+  await expect.poll(async () => { await approveAll(page); return page.locator('#save-row').isVisible(); }).toBe(true);
+  const [download] = await Promise.all([page.waitForEvent('download'), page.click('#save-run')]);
+  const file = await download.path();
+  const saved = JSON.parse(await (await import('node:fs/promises')).readFile(file, 'utf8'));
+  expect(saved.lanes).toHaveLength(4);
+  expect(JSON.stringify(saved)).not.toMatch(/sk-ant-|\/Users\/|ANTHROPIC/);
+
+  await page.reload();
+  await page.selectOption('#speed', '4');
+  await page.setInputFiles('#load-file', file);
+  await expect(page.locator('#scenario')).toHaveValue('file');
+  await expect(page.locator('#message')).toContainText('Loaded 4 item');
+  await page.click('#run');
+  await expect(page.locator('#queue')).toBeVisible();
+});
+
+test('loading a file that is not a saved run explains the problem', async ({ page }) => {
+  await open(page);
+  await page.setInputFiles('#load-file', { name: 'bad.json', mimeType: 'application/json', buffer: Buffer.from('{"nope":1}') });
+  await expect(page.locator('#message')).toContainText('Saved run');
+  await page.setInputFiles('#load-file', { name: 'bad.json', mimeType: 'application/json', buffer: Buffer.from('not json') });
+  await expect(page.locator('#message')).toContainText('not valid JSON');
+});
+
+test('one item can be saved from its detail panel', async ({ page }) => {
+  await open(page);
+  await page.click('#run');
+  await expect.poll(async () => { await approveAll(page); return page.locator('#save-row').isVisible(); }).toBe(true);
+  await page.locator('.lane').nth(1).locator('button[data-stage=deployer]').click();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: "Save this item's recording" }).click()]);
+  const events = JSON.parse(await (await import('node:fs/promises')).readFile(await download.path(), 'utf8'));
+  expect(Array.isArray(events)).toBe(true);
+  expect(events.at(-1).type).toBe('end');
 });

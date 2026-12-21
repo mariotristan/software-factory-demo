@@ -69,6 +69,7 @@
   <section class="req">
     <label for="requirement" id="req-label">The requests</label>
     <p id="recorded-note" class="muted"></p>
+    <p id="file-row" class="muted file-row"><label class="file">Load a saved run: <input type="file" id="load-file" accept=".json,application/json"></label></p>
     <textarea id="requirement" rows="4" hidden aria-describedby="req-help"></textarea>
     <p id="req-help" class="muted" hidden>One request per line. Up to 4 run at the same time.</p>
   </section>
@@ -79,6 +80,7 @@
 
   <section class="impact" aria-label="What this means for you">
     <h2>What this means for you</h2>
+    <p id="save-row" hidden><button id="save-run">Save this run</button> <span class="muted">Downloads every item as a recording you can load later.</span></p>
     <dl>
       <div><dt id="m-shipped">—</dt><dd>items shipped</dd></div>
       <div><dt id="m-stopped">—</dt><dd>stopped before deploy</dd></div>

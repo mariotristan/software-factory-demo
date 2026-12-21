@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { loadRecording } from '../player.js';
 import { laneActiveMs } from '../state.js';
+import { validateEvents } from '../validate.js';
 
 const DIR = new URL('../recordings/', import.meta.url);
 const TYPES = new Set(['stage', 'log', 'output', 'gate', 'metrics', 'error', 'end']);
@@ -21,6 +22,7 @@ for (const file of files) {
       assert.ok(TYPES.has(e.type), `unknown type ${e.type}`);
       if (e.stage) assert.ok(STAGES.has(e.stage), `unknown stage ${e.stage}`);
     }
+    assert.deepEqual(validateEvents(events), [], 'passes the shared schema check');
     assert.deepEqual(events.map((e) => e.at), [...events.map((e) => e.at)].sort((a, b) => a - b), 'at is non-decreasing');
     assert.equal(events.at(-1).type, 'end');
     assert.equal(events.at(-1).outcome, EXPECTED_OUTCOME[file] ?? 'deployed');

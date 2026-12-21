@@ -1,6 +1,7 @@
 import { loadRecording, replay, loadScenario, replayAll } from './player.js';
 import { STAGE_IDS, initialBatch, reduceBatch, batchSummary, splitRequirements, blockedLanes, corrections, unfinishedLanes } from './state.js';
 import { toTeam } from './panel.js';
+import { laneRecording, scenarioBundle, findSecrets, parseBundle, saveRun, listRuns } from './export.js';
 import { cueFor, notificationFor, titleFor, createSound, canNotify, showNotification } from './alerts.js';
 import { typedSlice, parseTestSummary, progressFraction } from './motion.js';
 import { captionFor, STAGE_INFO } from './captions.js';
@@ -13,6 +14,45 @@ const SCENARIOS = {
   three: 'recordings/batch.json',
   conflict: 'recordings/conflict-batch.json',
 };
+let loadedRun = null; // a run opened from a file: { lanes, conflicts }
+const store = (() => { try { return localStorage; } catch { return null; } })();
+
+function refreshScenarioOptions() {
+  const sel = $('scenario');
+  const keep = sel.value;
+  sel.querySelectorAll('option[data-extra]').forEach((o) => o.remove());
+  const add = (value, label) => { const o = new Option(label, value); o.dataset.extra = '1'; sel.add(o); };
+  for (const r of listRuns(store)) add(`saved:${r.id}`, `Saved run, ${new Date(r.savedAt).toLocaleString()} (${r.bundle.lanes.length} items)`);
+  if (loadedRun) add('file', `Loaded file (${loadedRun.lanes.length} items)`);
+  sel.value = [...sel.options].some((o) => o.value === keep) ? keep : 'three';
+}
+
+// The recorded scenario currently selected: a built-in one, a saved run, or a loaded file.
+async function loadSelected() {
+  const v = $('scenario').value;
+  if (v === 'file' && loadedRun) return loadedRun;
+  if (v.startsWith('saved:')) {
+    const r = listRuns(store).find((x) => `saved:${x.id}` === v);
+    if (r) return parseBundle(r.bundle);
+  }
+  return loadScenario(manifestUrl());
+}
+
+function download(name, data) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// Refuses to write anything that looks like a key or a home folder path.
+function saveFile(name, data) {
+  const found = findSecrets(JSON.stringify(data));
+  if (found.length) { showMessage(`Not saved: the run contains ${found[0]}. Nothing was downloaded.`); return; }
+  download(name, data);
+}
+
 const manifestUrl = () => SCENARIOS[$('scenario').value] ?? SCENARIOS.three;
 let recordedConflicts = []; // clashes the loaded recorded scenario declares; announced once both lanes wait
 const MAX_LANES = 4;
@@ -232,7 +272,7 @@ function renderPanel() {
   let html = (logs.length ? `<ul class="log">${logs.join('')}</ul>` : '') + outs.join('') || '<p class="muted">Nothing yet.</p>';
   if (l.state.outcome) {
     const text = { deployed: 'Deployed to staging.', merged: 'An agent merged this change with the other item. It ships as one change.', rejected: 'You stopped the deploy. Nothing shipped.', failed: 'The run stopped before deploy. Nothing shipped.' }[l.state.outcome];
-    html += `<p class="outcome">${text}</p>`;
+    html += `<p class="outcome">${text}</p><p><button data-save-lane="${selected.lane}">Save this item's recording</button></p>`;
   }
   if (html !== lastPanelHtml) { $('panel-body').innerHTML = html; lastPanelHtml = html; }
   return animating;
@@ -270,6 +310,7 @@ function renderQueue() {
 }
 
 function renderSummary() {
+  $('save-row').hidden = !(batch.lanes.length && batch.lanes.some((l) => l.events.length) && unfinishedLanes(batch).length === 0);
   const total = batch.lanes.length;
   const ended = batch.lanes.filter((l) => l.state.outcome);
   const sum = batchSummary(batch);
@@ -459,7 +500,7 @@ async function runRecorded(signal) {
     await replay(events, (e) => onRecordedEvent({ ...e, run: 0 }), { speed, signal });
     return;
   }
-  const loaded = await loadScenario(manifestUrl());
+  const loaded = await loadSelected();
   if (signal.aborted) return; // Reset happened while the recordings loaded: do not wipe the next run
   recordedConflicts = loaded.conflicts;
   buildLanes(loaded.lanes.map((l) => l.title));
@@ -494,7 +535,13 @@ async function run() {
   } catch (err) {
     if (err.name !== 'AbortError' && !signal.aborted) showMessage(err.message);
   } finally {
-    if (abort?.signal === signal) { running = false; render(); }
+    if (abort?.signal === signal) {
+      running = false;
+      render();
+      if (mode === 'live' && !signal.aborted && batch.lanes.some((l) => l.events.length) && unfinishedLanes(batch).length === 0) {
+        if (saveRun(store, scenarioBundle(batch))) refreshScenarioOptions();
+      }
+    }
   }
 }
 
@@ -516,7 +563,7 @@ async function showIdleLanes() {
   } else if (SINGLE_RECORDING) {
     titles = ['Work item'];
   } else {
-    recordedTitles ??= await loadScenario(manifestUrl()).then((sc) => sc.lanes.map((l) => l.title)).catch(() => []);
+    recordedTitles ??= await loadSelected().then((sc) => sc.lanes.map((l) => l.title)).catch(() => []);
     titles = recordedTitles;
   }
   if (running) return;
@@ -534,6 +581,7 @@ function applyMode() {
   $('req-help').hidden = !live;
   $('recorded-note').hidden = live;
   $('scenario-label').hidden = live;
+  $('file-row').hidden = live;
   $('req-label').textContent = live ? 'The requests (one per line)' : 'The requests';
   if (live && !$('requirement').value) $('requirement').value = LIVE_PREFILL;
   if (!running) showIdleLanes();
@@ -543,6 +591,29 @@ function applyMode() {
 
 $('run').addEventListener('click', run);
 $('reset').addEventListener('click', reset);
+$('panel-body').addEventListener('click', (ev) => {
+  const b = ev.target.closest('button[data-save-lane]');
+  if (b) saveFile(`software-factory-item-${Number(b.dataset.saveLane) + 1}.json`, laneRecording(batch, Number(b.dataset.saveLane)));
+});
+$('save-run').addEventListener('click', () => saveFile('software-factory-run.json', scenarioBundle(batch)));
+$('load-file').addEventListener('change', async () => {
+  const file = $('load-file').files[0];
+  $('load-file').value = '';
+  if (!file || running) return;
+  try {
+    if (file.size > 2_000_000) throw new Error('Saved run is too large to open (over 2 MB).');
+    loadedRun = parseBundle(JSON.parse(await file.text()));
+  } catch (err) {
+    showMessage(err instanceof SyntaxError ? 'Saved run is not valid JSON.' : err.message);
+    return;
+  }
+  refreshScenarioOptions();
+  $('scenario').value = 'file';
+  recordedTitles = null;
+  showMessage(`Loaded ${loadedRun.lanes.length} item(s). Press Run pipeline to replay.`);
+  showIdleLanes();
+});
+refreshScenarioOptions();
 $('scenario').addEventListener('change', () => { recordedTitles = null; if (!running) showIdleLanes(); });
 for (const radio of document.querySelectorAll('input[name=mode]')) radio.addEventListener('change', applyMode);
 $('requirement').addEventListener('input', () => { if (!running && mode === 'live') showIdleLanes(); });

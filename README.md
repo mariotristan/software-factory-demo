@@ -23,6 +23,10 @@ When two work items change the same part of the code, only one can ship. Pick **
 
 Live mode does the same on its own. When two items wait at the gate, the server compares what each one changed against the original file. Edits to different lines of a file merge cleanly. Overlapping edits, or two different versions of a new file, count as a conflict. `POST /api/resolve {runs:[a,b], keep:a}` keeps one and rejects the other (`keep: "merge"` starts the agent merge), and `POST /api/approve` returns 409 for a blocked item. Limits: it only compares items that are waiting at the same time, so an item approved before the other arrives is not checked. Merging is limited to two items at a time and rewrites whole files.
 
+## Saving and loading runs
+
+When a run has finished, **Save this run** (under "What this means for you") downloads every item as one JSON file, and **Save this item's recording** in an item's detail panel downloads just that item (a plain recording that also works with `?rec=<url>`). In Recorded mode, **Load a saved run** opens such a file and adds it to the Scenario list, so you can replay it. Live runs are also kept in your browser (the newest five) and appear in the Scenario list as "Saved run". Nothing leaves your machine. Before anything is written, the page refuses to save text that looks like an API key, the key variable, or a home folder path. Limits: replaying a run you stopped or merged ends the same way it did, and a run bigger than about 500 KB is not kept in the browser list.
+
 ## Parallel lanes
 
 A factory works on many things at once, so the page shows one lane per work item, all moving together. Each lane has its own agents, tests, self-fix loop and approval. A shared **Waiting for you** queue collects the approvals, and a summary strip shows how many items shipped, how many stopped, and how long the batch took in parallel compared with one after another.
