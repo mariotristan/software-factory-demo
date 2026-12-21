@@ -24,6 +24,7 @@ let liveAvailable = false;
 let liveTagged = false; // live batches tag events with `run`; a single live run does not
 let follow = 0; // lane whose stage changes the detail panel follows
 let selected = null; // { lane, stage }
+let captionHead = null; // which heading the caption currently shows ('intro' | 'live')
 let intro = null; // stage whose "Meet the team" card was clicked (only used while nothing is selected)
 let pinned = false; // the user clicked a chip: stop auto-following
 let abort = null;
@@ -175,10 +176,10 @@ function teamHtml() {
 function renderIntro() {
   const info = intro ? STAGE_INFO[intro] : null;
   $('caption').hidden = !info;
-  if (info && captionShown !== info) {
+  if (info && (captionShown !== info || captionHead !== 'intro')) {
     $('caption').innerHTML = `<p><strong>What I do.</strong> ${esc(info.what)}</p><p><strong>Why it matters.</strong> ${esc(info.why)}</p>`;
   }
-  captionShown = info;
+  captionShown = info; captionHead = 'intro';
   setPanelAvatar(intro);
   $('panel-title').textContent = intro ? panelTitle(intro) : 'Meet the team';
   const html = intro
@@ -193,10 +194,10 @@ function renderPanel() {
   if (!l) return renderIntro();
   const info = captionFor(l.state.stages, selected.stage);
   $('caption').hidden = !info;
-  if (info && captionShown !== info) {
+  if (info && (captionShown !== info || captionHead !== 'live')) {
     $('caption').innerHTML = `<p><strong>What's happening.</strong> ${esc(info.what)}</p><p><strong>Why it matters.</strong> ${esc(info.why)}</p>`;
   }
-  captionShown = info;
+  captionShown = info; captionHead = 'live';
   setPanelAvatar(selected.stage);
 
   const key = `${selected.lane}:${selected.stage}`;
