@@ -136,6 +136,15 @@
   </section>
   </div>
 </main>
+<script>
+// "Go to ..." buttons press the matching tab. This lives in the page itself, so it keeps working
+// even if a browser still has an older copy of app.js cached.
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-goto]');
+  const tab = b && document.getElementById('tab-' + b.dataset.goto);
+  if (tab) { tab.click(); tab.focus(); }
+});
+</script>
 <script type="module" src="app.js"></script>
 </body>
 </html>
