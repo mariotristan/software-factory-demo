@@ -139,3 +139,9 @@ export const splitRequirements = (text) => text.split(/\r?\n/).map((l) => l.trim
 
 // Lanes that never reported how they ended (used to notice a live stream that stopped early).
 export const unfinishedLanes = (batch) => batch.lanes.flatMap((l, i) => (l.state.outcome ? [] : [i]));
+
+// The request a recorded item was started with (its first requirement log line), or ''.
+export function requestText(events) {
+  const e = Array.isArray(events) ? events.find((x) => x && x.type === 'log' && x.stage === 'requirement' && typeof x.text === 'string') : null;
+  return e ? e.text : '';
+}

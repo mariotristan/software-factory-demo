@@ -1,5 +1,5 @@
 import { loadRecording, replay, loadScenario, replayAll } from './player.js';
-import { STAGE_IDS, initialBatch, reduceBatch, batchSummary, splitRequirements, blockedLanes, corrections, unfinishedLanes } from './state.js';
+import { requestText, STAGE_IDS, initialBatch, reduceBatch, batchSummary, splitRequirements, blockedLanes, corrections, unfinishedLanes } from './state.js';
 import { toTeam } from './panel.js';
 import { diffHtml } from './diff.js';
 import { deliveryMetrics, PRICES } from './metrics.js';
@@ -83,7 +83,7 @@ let captionHead = null; // which heading the caption currently shows ('intro' | 
 let intro = null; // stage whose "Meet the team" card was clicked (only used while nothing is selected)
 let pinned = false; // the user clicked a chip: stop auto-following
 let abort = null;
-let recordedTitles = null; // titles for the scenario currently selected (reset when it changes)
+let recordedItems = null; // {title, text} for the scenario currently selected (reset when it changes)
 const heldGates = new Map(); // lane -> resolve (recorded mode: replay is held at the approval gate)
 const heldLanes = new Set(); // live lanes the presenter asked to pause before their next stage
 const dropped = new Set(); // recorded lanes the presenter rejected: ignore their remaining events
@@ -674,14 +674,17 @@ async function showIdleLanes() {
   } else if (SINGLE_RECORDING) {
     titles = ['Work item'];
   } else {
-    recordedTitles ??= await loadSelected().then((sc) => sc.lanes.map((l) => l.title)).catch(() => []);
-    titles = recordedTitles;
+    recordedItems ??= await loadSelected().then((sc) => sc.lanes.map((l) => ({ title: l.title, text: requestText(l.events) }))).catch(() => []);
+    titles = recordedItems.map((i) => i.title);
   }
   if (running) return;
   buildLanes(titles);
   $('recorded-note').textContent = mode === 'recorded' && titles.length > 1
-    ? `${titles.length} work items run together: ${titles.join('; ')}.`
-    : mode === 'recorded' ? 'One work item.' : '';
+    ? `${titles.length} work items run together. Here is what each one will build:`
+    : mode === 'recorded' ? 'One work item. Here is what it will build:' : '';
+  $('request-list').innerHTML = mode === 'recorded' && !SINGLE_RECORDING
+    ? (recordedItems ?? []).map((i) => `<li><strong>${esc(i.title)}</strong>${i.text ? `<p>${esc(i.text)}</p>` : ''}</li>`).join('')
+    : '';
   render();
 }
 
@@ -693,7 +696,8 @@ function applyMode() {
   $('recorded-note').hidden = live;
   $('scenario-label').hidden = live;
   $('file-row').hidden = live;
-  $('req-label').textContent = live ? 'The requests (one per line)' : 'The requests';
+  $('req-label').hidden = !live;
+  $('request-list').hidden = live;
   if (live && !$('requirement').value) $('requirement').value = LIVE_PREFILL;
   if (!running) showIdleLanes();
 }
@@ -720,12 +724,12 @@ $('load-file').addEventListener('change', async () => {
   }
   refreshScenarioOptions();
   $('scenario').value = 'file';
-  recordedTitles = null;
+  recordedItems = null;
   showMessage(`Loaded ${loadedRun.lanes.length} item(s). Press Run pipeline to replay.`);
   showIdleLanes();
 });
 refreshScenarioOptions();
-$('scenario').addEventListener('change', () => { recordedTitles = null; if (!running) showIdleLanes(); });
+$('scenario').addEventListener('change', () => { recordedItems = null; if (!running) showIdleLanes(); });
 for (const radio of document.querySelectorAll('input[name=mode]')) radio.addEventListener('change', applyMode);
 $('requirement').addEventListener('input', () => { if (!running && mode === 'live') showIdleLanes(); });
 $('queue-list').addEventListener('click', (ev) => {

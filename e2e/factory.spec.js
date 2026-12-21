@@ -443,3 +443,17 @@ test('the Results tab is last and holds the delivery numbers; a button offers it
   await expect(page.locator('#m-shipped')).toHaveText('3/4');
   await expect(page.locator('#save-row')).toBeVisible();
 });
+
+test('the requests section sits below the team and lists what each item will build', async ({ page }) => {
+  await open(page);
+  const items = page.locator('#request-list li');
+  await expect(items).toHaveCount(4);
+  await expect(items.first()).toContainText('Discount code (with a self-fix)');
+  await expect(items.first()).toContainText('POST /orders/:id/discount');
+  await expect(items.nth(3)).toContainText('Discount validation (with a security fix)');
+  await expect(page.locator('#recorded-note')).toContainText('4 work items run together');
+  const [team, reqs] = await Promise.all([page.locator('#panel-body').boundingBox(), page.locator('#req-title').boundingBox()]);
+  expect(reqs.y).toBeGreaterThan(team.y);
+  await page.selectOption('#scenario', 'conflict');
+  await expect(page.locator('#request-list li').first()).toContainText('Free shipping over $100');
+});

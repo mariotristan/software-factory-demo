@@ -238,3 +238,11 @@ body:not(.no-motion) .present-target { animation: present-pulse 1.6s ease-in-out
 .concept-list h3 { margin: 0 0 4px; font-size: 1.05rem; }
 .concept-list p { margin: 0; }
 @media (max-width: 480px) { .tabs [role=tab] { padding: 10px 10px; } }
+
+.req h2 { margin: 0 0 6px; }
+.request-list { margin: 8px 0 12px; padding-left: 0; list-style: none; counter-reset: req; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.request-list li { counter-increment: req; border: 1px solid var(--light); border-radius: var(--radius); padding: 12px 16px; background: #fff; }
+.request-list li::before { content: counter(req); display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--blue); color: #fff; font-weight: 700; margin-right: 8px; }
+.request-list p { margin: 6px 0 0; color: var(--gray); }
+.request-list[hidden] { display: none; }
+.req [hidden] { display: none; }

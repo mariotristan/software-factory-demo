@@ -291,3 +291,17 @@ test('a gate that needs more than one approval shows how many it has', () => {
   assert.equal(b.lanes[0].state.approvals, null);
   assert.equal(rb2(ib2(['A']), { at: 1, type: 'gate', stage: 'deployer', status: 'waiting', run: 0 }).lanes[0].state.approvals, null);
 });
+
+import { requestText } from '../state.js';
+
+test('requestText returns the request a recording starts with', () => {
+  const events = [
+    { at: 0, type: 'stage', stage: 'requirement', status: 'running' },
+    { at: 1, type: 'log', stage: 'planner', text: 'not this' },
+    { at: 2, type: 'log', stage: 'requirement', text: 'Add a discount code' },
+  ];
+  assert.equal(requestText(events), 'Add a discount code');
+  assert.equal(requestText([]), '');
+  assert.equal(requestText(undefined), '');
+  assert.equal(requestText([{ type: 'log', stage: 'requirement', text: 5 }]), '');
+});

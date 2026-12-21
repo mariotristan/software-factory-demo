@@ -94,10 +94,12 @@
     <div id="panel-body" class="panel-body"></div>
   </section>
 
-  <section class="req">
-    <label for="requirement" id="req-label">The requests</label>
+  <section class="req" aria-labelledby="req-title">
+    <h2 id="req-title">The requests</h2>
     <p id="recorded-note" class="muted"></p>
+    <ol id="request-list" class="request-list"></ol>
     <p id="file-row" class="muted file-row"><label class="file">Load a saved run: <input type="file" id="load-file" accept=".json,application/json"></label></p>
+    <label for="requirement" id="req-label" hidden>One request per line</label>
     <textarea id="requirement" rows="4" hidden aria-describedby="req-help"></textarea>
     <p id="req-help" class="muted" hidden>One request per line. Up to 4 run at the same time.</p>
   </section>
