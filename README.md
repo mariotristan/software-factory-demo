@@ -50,6 +50,10 @@ The rules live in an optional `factory.config.json` next to `package.json` (copy
 
 The page explains the active rules in "The rules this factory follows" (recorded runs show the defaults). Not configurable yet: the list of stages itself. Adding or removing a stage also needs an avatar, a caption and test hooks, so it is a follow-up on issue #17.
 
+### Two tabs: Set up and Run
+
+The page has two tabs. **Set up** holds the explainer, the factory's rules, Meet the team and the requests. **Run** holds the work items, the approval queue and the delivery numbers. Pressing **Run pipeline** switches to the Run tab by itself, and **Reset** goes back to Set up. While you are on Set up, the Run tab shows a badge with how many items wait for your approval. The tabs work with the keyboard (left and right arrows, Home and End), and error messages show above both tabs. Presenter steps switch to the right tab on their own.
+
 ## Saving and loading runs
 
 When a run has finished, **Save this run** (under "What this means for you") downloads every item as one JSON file, and **Save this item's recording** in an item's result area downloads just that item (a plain recording that also works with `?rec=<url>`). In Recorded mode, **Load a saved run** opens such a file and adds it to the Scenario list, so you can replay it. Live runs are also kept in your browser (the newest five) and appear in the Scenario list as "Saved run". Nothing leaves your machine. Before anything is written, the page refuses to save text that looks like an API key, the key variable, or a home folder path. Limits: replaying a run you stopped or merged ends the same way it did, and a run bigger than about 500 KB is not kept in the browser list.

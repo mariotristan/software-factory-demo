@@ -37,6 +37,14 @@
 </header>
 
 <main>
+  <div id="message" role="status" class="message" hidden></div>
+
+  <div class="tabs" role="tablist" aria-label="Views">
+    <button type="button" role="tab" id="tab-setup" data-tab="setup" aria-controls="view-setup" aria-selected="true">Set up</button>
+    <button type="button" role="tab" id="tab-run" data-tab="run" aria-controls="view-run" aria-selected="false" tabindex="-1">Run <span id="tab-badge" class="tab-badge"></span></button>
+  </div>
+
+  <div id="view-setup" role="tabpanel" aria-labelledby="tab-setup" tabindex="-1">
   <section class="explainer" aria-labelledby="what-title">
     <h2 id="what-title">What is a software factory?</h2>
     <p>A software factory is a way of building software like a well-run production line. Every change follows the same steps—requirements, plan, code, tests, security review, release—so quality is built in and work moves quickly and predictably. Many changes can move down the line at once.</p>
@@ -55,12 +63,6 @@
     <ul id="policy-list"></ul>
     <p class="muted">Set in <code>factory.config.json</code> when you run the server. Recorded runs show the default rules.</p>
   </details>
-
-  <section id="queue" class="queue" hidden aria-labelledby="queue-title">
-    <h2 id="queue-title" tabindex="-1">Waiting for you</h2>
-    <p class="muted">The checks passed. Nothing ships until you decide.</p>
-    <ul id="queue-list" class="queue-list"></ul>
-  </section>
 
   <section class="panel" aria-labelledby="panel-title">
     <div class="panel-head">
@@ -81,8 +83,14 @@
     <textarea id="requirement" rows="4" hidden aria-describedby="req-help"></textarea>
     <p id="req-help" class="muted" hidden>One request per line. Up to 4 run at the same time.</p>
   </section>
+  </div>
 
-  <div id="message" role="status" class="message" hidden></div>
+  <div id="view-run" role="tabpanel" aria-labelledby="tab-run" tabindex="-1" hidden>
+  <section id="queue" class="queue" hidden aria-labelledby="queue-title">
+    <h2 id="queue-title" tabindex="-1">Waiting for you</h2>
+    <p class="muted">The checks passed. Nothing ships until you decide.</p>
+    <ul id="queue-list" class="queue-list"></ul>
+  </section>
 
   <section id="lanes" class="lanes" aria-label="Work items" tabindex="-1"></section>
 
@@ -102,6 +110,7 @@
     </dl>
     <p id="metrics-note" class="muted" hidden></p>
   </section>
+  </div>
 </main>
 <script type="module" src="app.js"></script>
 </body>

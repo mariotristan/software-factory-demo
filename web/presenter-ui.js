@@ -54,7 +54,11 @@ export async function initPresenter({ announce = () => {} } = {}) {
     q('pr-back').disabled = index === 0;
     q('pr-next').disabled = index === steps.length - 1;
     marked?.classList.remove('present-target');
-    marked = document.getElementById(s.target);
+    const el = document.getElementById(s.target);
+    // A step may point at something on the other tab: show that tab first.
+    const view = el?.closest('[role=tabpanel]');
+    if (view && view.hidden) document.getElementById(`tab-${view.id.replace('view-', '')}`)?.click();
+    marked = el;
     if (marked && !marked.hidden) {
       marked.classList.add('present-target');
       marked.scrollIntoView({ block: 'nearest' });

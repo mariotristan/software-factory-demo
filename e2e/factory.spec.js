@@ -397,3 +397,23 @@ test('the rules panel shows the default rules on the static site', async ({ page
   await expect(page.locator('#policy-list li')).toHaveCount(4);
   await expect(page.locator('#policy-list')).toContainText('one person approves');
 });
+
+test('Run pipeline switches to the Run tab; the tabs work with the keyboard; Reset goes back', async ({ page }) => {
+  await open(page);
+  await expect(page.getByRole('tab', { name: 'Set up' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#view-run')).toBeHidden();
+  await expect(page.locator('#view-setup')).toBeVisible();
+  await page.click('#run');
+  await expect(page.getByRole('tab', { name: /^Run/ })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#view-run')).toBeVisible();
+  await expect(page.locator('#view-setup')).toBeHidden();
+  await expect(page.locator('.lane').first()).toBeVisible();
+  await expect(page.getByRole('tab', { name: /^Run/ })).toContainText('waiting'); // items waiting for approval show on the tab
+  await page.getByRole('tab', { name: 'Set up' }).click();
+  await expect(page.locator('#view-setup')).toBeVisible();
+  await page.getByRole('tab', { name: 'Set up' }).press('ArrowRight');
+  await expect(page.locator('#view-run')).toBeVisible();
+  await expect(page.getByRole('tab', { name: /^Run/ })).toBeFocused();
+  await page.click('#reset');
+  await expect(page.locator('#view-setup')).toBeVisible();
+});

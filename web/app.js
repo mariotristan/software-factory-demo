@@ -8,6 +8,7 @@ import { clampVolume, isMuteKey, createNotifier, soundDefault, announcementFor, 
 import { typedSlice, parseTestSummary, progressFraction } from './motion.js';
 import { captionFor, STAGE_INFO } from './captions.js';
 import { DEFAULT_POLICY, describePolicy } from './policy.js';
+import { initTabs, badgeText } from './tabs.js';
 import { initPresenter } from './presenter-ui.js';
 import { avatarHtml, avatarPosition, STAGE_NAMES, TEAM } from './avatars.js';
 
@@ -69,6 +70,7 @@ const LIVE_PREFILL = [
 
 let batch = initialBatch([]);
 let lanes = []; // DOM handles, one per lane: { el, items, token, fill, status, title }
+const tabs = initTabs();
 let running = false;
 let mode = 'recorded';
 let runMode = 'recorded'; // the mode the current run started in; approvals follow this, not the radio
@@ -359,6 +361,7 @@ function renderQueue() {
   const html = conflictCardsHtml() + waiting.map(({ l, i }) => `<li data-lane="${i}"><span class="who">${esc(l.title)}</span>${policy.approvals === 2 && runMode === 'live' ? `<span class="muted">Approval ${(l.state.approvals?.have ?? 0) + 1} of 2</span>` : ''}
       <button class="primary" data-act="approve" ${blocked.has(i) ? 'disabled title="Resolve the conflict first"' : ''} aria-label="Approve deploy: ${esc(l.title)}${blocked.has(i) ? ' (resolve the conflict first)' : ''}">Approve deploy</button><button data-act="reject" aria-label="Reject: ${esc(l.title)}">Reject</button></li>`).join('');
   $('queue').hidden = waiting.length === 0;
+  $('tab-badge').textContent = badgeText(waiting.length);
   document.title = titleFor(baseTitle, waiting.length);
   if (html !== lastQueueHtml) {
     // Rebuilding the list would drop keyboard focus. Keep it on the same button if it survives,
@@ -571,6 +574,7 @@ async function runLive(signal) {
   if (signal.aborted) return; // Reset happened while we waited for the status check
   liveTagged = reqs.length > 1;
   buildLanes(reqs.map((r) => shorten(r)));
+  tabs.show('run');
   render();
   const res = await fetch(liveTagged ? '/api/batch' : '/api/run', {
     method: 'POST',
@@ -595,6 +599,7 @@ async function runRecorded(signal) {
     const events = await loadRecording(SINGLE_RECORDING);
     if (signal.aborted) return;
     buildLanes(['Work item']);
+    tabs.show('run');
     render();
     await replay(events, (e) => onRecordedEvent({ ...e, run: 0 }), { speed, signal });
     return;
@@ -604,6 +609,7 @@ async function runRecorded(signal) {
   recordedConflicts = loaded.conflicts;
   recordedWarnings = loaded.warnings ?? [];
   buildLanes(loaded.lanes.map((l) => l.title));
+  tabs.show('run');
   render();
   await replayAll(loaded.lanes.map((l) => l.events), onRecordedEvent, { speed, signal });
 }
@@ -654,6 +660,7 @@ function reset() {
   clearTransient();
   showMessage('');
   showIdleLanes();
+  tabs.show('setup');
 }
 
 // ---------- idle board and mode switching ----------
