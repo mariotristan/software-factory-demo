@@ -33,3 +33,44 @@ export async function replay(events, onEvent, { speed = 1, sleep = defaultSleep,
     await onEvent(e);
   }
 }
+
+// ---------- batch (parallel lanes) ----------
+
+const MAX_LANES = 4;
+
+// The manifest is an array of {title, url}; urls are relative to the manifest's folder.
+export async function loadBatch(manifestUrl, fetchFn = fetch) {
+  let res;
+  try {
+    res = await fetchFn(manifestUrl);
+  } catch (err) {
+    throw fail(`list could not be loaded: ${err.message}`);
+  }
+  if (!res.ok) throw fail(`list could not be loaded (HTTP ${res.status})`);
+  let manifest;
+  try {
+    manifest = await res.json();
+  } catch {
+    throw fail('list is not valid JSON');
+  }
+  if (!Array.isArray(manifest) || manifest.length < 1 || manifest.length > MAX_LANES) {
+    throw fail(`list must have 1 to ${MAX_LANES} entries`);
+  }
+  const valid = (v) => typeof v === 'string' && v.trim().length > 0;
+  if (!manifest.every((m) => m && valid(m.title) && valid(m.url))) throw fail('list entries need a title and a url');
+  const dir = manifestUrl.slice(0, manifestUrl.lastIndexOf('/') + 1);
+  const resolve = (u) => (/^(https?:)?\/\//.test(u) || u.startsWith('/') ? u : dir + u);
+  return Promise.all(manifest.map(async (m) => ({ title: m.title, events: await loadRecording(resolve(m.url), fetchFn) })));
+}
+
+// Plays every lane at once. Each lane keeps its own timing, and a lane held by a returned
+// promise (the approval gate) does not delay the others. Events are copies tagged with `run`.
+export async function replayAll(lanes, onEvent, { speed = 1, sleep = defaultSleep, signal } = {}) {
+  const aborted = new Promise((resolve) => {
+    if (signal?.aborted) resolve();
+    else signal?.addEventListener('abort', resolve, { once: true });
+  });
+  const all = Promise.all(lanes.map((events, run) =>
+    replay(events, (e) => onEvent({ ...e, run }), { speed, sleep, signal })));
+  await Promise.race([all, aborted]); // abort also frees a lane that is held at a gate
+}
