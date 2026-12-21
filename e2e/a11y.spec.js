@@ -58,8 +58,13 @@ test('at 320px wide (about 400% zoom) nothing scrolls sideways', async ({ page }
   await start(page);
   await page.click('#run');
   await expect(page.locator('#queue')).toBeVisible();
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  expect(overflow).toBeLessThanOrEqual(0);
+  const { overflow, wide } = await page.evaluate(() => {
+    const vw = document.documentElement.clientWidth;
+    const wide = [...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > vw + 1)
+      .slice(0, 8).map((e) => `${e.tagName.toLowerCase()}${e.id ? '#' + e.id : ''}.${String(e.className).slice(0, 30)} right=${Math.round(e.getBoundingClientRect().right)}`);
+    return { overflow: document.documentElement.scrollWidth - vw, wide };
+  });
+  expect(overflow, `wider than the screen: ${wide.join(' | ')}`).toBeLessThanOrEqual(0);
 });
 
 test('a system that asks for reduced motion gets no animation and sounds off', async ({ page }) => {
