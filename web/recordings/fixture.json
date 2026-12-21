@@ -207,7 +207,7 @@
  {
   "at": 11200,
   "type": "metrics",
-  "cycleSeconds": 58,
+  "cycleSeconds": 11,
   "checksPassed": 8,
   "checksTotal": 8,
   "fixes": 1

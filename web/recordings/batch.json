@@ -1,0 +1,14 @@
+[
+ {
+  "title": "Discount code (with a self-fix)",
+  "url": "fixture.json"
+ },
+ {
+  "title": "Order cancellation",
+  "url": "clean-run.json"
+ },
+ {
+  "title": "Reject empty orders",
+  "url": "security-stop.json"
+ }
+]

@@ -1,0 +1,158 @@
+[
+ {
+  "at": 0,
+  "type": "stage",
+  "stage": "requirement",
+  "status": "running"
+ },
+ {
+  "at": 300,
+  "type": "log",
+  "stage": "requirement",
+  "text": "Add order cancellation: POST /orders/:id/cancel marks the order cancelled; cancelling an unknown order returns 404."
+ },
+ {
+  "at": 500,
+  "type": "stage",
+  "stage": "requirement",
+  "status": "done"
+ },
+ {
+  "at": 700,
+  "type": "stage",
+  "stage": "planner",
+  "status": "running"
+ },
+ {
+  "at": 1200,
+  "type": "output",
+  "stage": "planner",
+  "kind": "plan",
+  "content": "1. Add POST /orders/:id/cancel\n2. Mark the order cancelled\n3. Return 404 for an unknown order\n4. Add tests for both cases"
+ },
+ {
+  "at": 1300,
+  "type": "stage",
+  "stage": "planner",
+  "status": "done"
+ },
+ {
+  "at": 1500,
+  "type": "stage",
+  "stage": "coder",
+  "status": "running"
+ },
+ {
+  "at": 1900,
+  "type": "log",
+  "stage": "coder",
+  "text": "Changed 2 file(s): src/orders.js, test/cancel.test.js"
+ },
+ {
+  "at": 2600,
+  "type": "output",
+  "stage": "coder",
+  "kind": "diff",
+  "content": "+++ src/orders.js\n+    const cancel = path.match(/^\\/orders\\/([^/]+)\\/cancel$/);\n+    if (method === 'POST' && cancel) {\n+      const order = store.get(cancel[1]);\n+      if (!order) return { status: 404, body: { error: 'not found' } };\n+      order.status = 'cancelled';\n+      return { status: 200, body: order };\n+    }\n\n+++ test/cancel.test.js\n+test('cancelling an order marks it cancelled', () => { /* ... */ });\n+test('cancelling an unknown order returns 404', () => { /* ... */ });"
+ },
+ {
+  "at": 2700,
+  "type": "stage",
+  "stage": "coder",
+  "status": "done"
+ },
+ {
+  "at": 2900,
+  "type": "stage",
+  "stage": "tester",
+  "status": "running"
+ },
+ {
+  "at": 3300,
+  "type": "log",
+  "stage": "tester",
+  "text": "Running the test suite..."
+ },
+ {
+  "at": 4200,
+  "type": "output",
+  "stage": "tester",
+  "kind": "tests",
+  "content": "6 passed, 0 failed"
+ },
+ {
+  "at": 4300,
+  "type": "stage",
+  "stage": "tester",
+  "status": "done"
+ },
+ {
+  "at": 4500,
+  "type": "stage",
+  "stage": "security",
+  "status": "running"
+ },
+ {
+  "at": 5200,
+  "type": "output",
+  "stage": "security",
+  "kind": "findings",
+  "content": "No high severity findings."
+ },
+ {
+  "at": 5300,
+  "type": "stage",
+  "stage": "security",
+  "status": "done"
+ },
+ {
+  "at": 5500,
+  "type": "gate",
+  "stage": "deployer",
+  "status": "waiting"
+ },
+ {
+  "at": 5800,
+  "type": "gate",
+  "stage": "deployer",
+  "status": "approved"
+ },
+ {
+  "at": 5900,
+  "type": "stage",
+  "stage": "deployer",
+  "status": "running"
+ },
+ {
+  "at": 6400,
+  "type": "log",
+  "stage": "deployer",
+  "text": "Deploying to staging..."
+ },
+ {
+  "at": 6900,
+  "type": "output",
+  "stage": "deployer",
+  "kind": "deploy",
+  "content": "Deployed to staging (simulated)."
+ },
+ {
+  "at": 7000,
+  "type": "stage",
+  "stage": "deployer",
+  "status": "done"
+ },
+ {
+  "at": 7100,
+  "type": "metrics",
+  "cycleSeconds": 7,
+  "checksPassed": 7,
+  "checksTotal": 7,
+  "fixes": 0
+ },
+ {
+  "at": 7200,
+  "type": "end",
+  "outcome": "deployed"
+ }
+]
