@@ -259,7 +259,8 @@ body:not(.no-motion) .present-target { animation: present-pulse 1.6s ease-in-out
 .shipped-items .why { grid-column: 2; display: block; color: var(--gray); }
 #view-results:not([hidden]) { display: grid; gap: 20px; }
 .card { min-width: 0; }
-.data-table code, .item-costs code { overflow-wrap: anywhere; }
+.data-table code, .item-costs code { overflow-wrap: normal; white-space: nowrap; }
+@media (max-width: 560px) { .data-table code, .item-costs code { white-space: normal; overflow-wrap: anywhere; } }
 @media (max-width: 560px) { .shipped-items li { grid-template-columns: minmax(0, 1fr); } .shipped-items .why { grid-column: 1; } .data-table th, .data-table td, .item-costs th, .item-costs td { padding: 6px 6px; overflow-wrap: anywhere; } }
 /* A quiet button for use on white backgrounds (the header buttons are white-on-blue). */
 .card button, #see-results-row button:not(.primary), #save-row button { color: var(--dark); border-color: var(--dark); }
@@ -275,3 +276,11 @@ body:not(.no-motion) .present-target { animation: present-pulse 1.6s ease-in-out
 .actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
 .table-wrap { overflow-x: auto; }
 .card ul { margin: 6px 0; padding-left: 1.2rem; }
+
+/* Selects on white cards (the header ones are white-on-blue). */
+select.plain { color: #000; border: 2px solid var(--dark); background: #fff; }
+.pickers { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 12px 0; }
+.pickers label { font-weight: 700; }
+.data-table tfoot th, .data-table tfoot td { font-weight: 700; border-bottom: 0; }
+.data-table tr.differs th { font-weight: 700; }
+.compare-rules { color: var(--gray); font-size: .9rem; }

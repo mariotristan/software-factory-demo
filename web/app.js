@@ -2,6 +2,7 @@ import { loadRecording, replay, loadScenario, replayAll } from './player.js';
 import { requestText, STAGE_IDS, initialBatch, reduceBatch, batchSummary, splitRequirements, blockedLanes, corrections, unfinishedLanes } from './state.js';
 import { toTeam } from './panel.js';
 import { diffHtml } from './diff.js';
+import { PRESETS, compare } from './whatif.js';
 import { auditEntries, auditCsv, auditBundle } from './audit.js';
 import { shippedSummary } from './summary.js';
 import { deliveryMetrics, PRICES, itemCosts, manualComparison, formatUsd } from './metrics.js';
@@ -407,6 +408,7 @@ function renderSummary() {
     : 'These figures come from a recorded run, so they are sample numbers. Run live mode to see your own. Cost uses illustrative rates.';
   renderItemCosts();
   renderShipped();
+  renderCompare();
   if (tabs.current() === 'audit') renderAudit();
   const fixes = batch.lanes.reduce((n, l) => n + corrections(l.state.metrics), 0);
   $('m-fixes').textContent = ended.length ? String(fixes) : '—';
@@ -420,6 +422,28 @@ function renderAudit() {
   $('audit-json').disabled = $('audit-csv').disabled = rows.length === 0;
   $('audit-table').querySelector('tbody').innerHTML = rows.map((r) =>
     `<tr><th scope="row">${esc(r.item)}</th><td>${r.seconds}s</td><td>${r.actor === 'A person' ? `<span class="pill note">${esc(r.actor)}</span>` : esc(r.actor)}</td><td>${esc(r.action)}</td></tr>`).join('');
+}
+
+function whatIfCell(r) {
+  if (r.result === 'unfinished') return '<span class="pill wait">Not finished</span>';
+  if (r.result === 'shipped') return `<span class="pill ok">Ships</span> <span class="muted">${r.humanApprovals === 0 ? 'no person needed' : `${r.humanApprovals} approval${r.humanApprovals === 1 ? '' : 's'}`}${r.fixes ? `, ${r.fixes} fix${r.fixes === 1 ? '' : 'es'}` : ''}</span>`;
+  return `<span class="pill stop">Stops</span> <span class="muted">${esc(r.why)}</span>`;
+}
+
+function renderCompare() {
+  const a = $('compare-a').value; const b = $('compare-b').value;
+  const done = batch.lanes.some((l) => l.state.outcome);
+  $('compare-empty').hidden = done;
+  $('compare-table').hidden = !done;
+  $('compare-rules').innerHTML = [a, b].map((k, n) => `<li><strong>Rules ${n ? 'B' : 'A'}, ${esc(PRESETS[k].label)}:</strong> ${describePolicy(PRESETS[k].policy).map(esc).join(' ')}</li>`).join('');
+  $('compare-head-a').textContent = `A: ${PRESETS[a].label}`;
+  $('compare-head-b').textContent = `B: ${PRESETS[b].label}`;
+  if (!done) return;
+  const c = compare(batch, PRESETS[a].policy, PRESETS[b].policy);
+  const tbl = $('compare-table');
+  tbl.querySelector('tbody').innerHTML = c.rows.map((r) => `<tr${r.differs ? ' class="differs"' : ''}><th scope="row">${esc(r.title)}${r.differs ? ' <span class="pill note">differs</span>' : ''}</th><td>${whatIfCell(r.a)}</td><td>${whatIfCell(r.b)}</td></tr>`).join('');
+  const t = (x) => `${x.totals.shipped} shipped, ${x.totals.stopped} stopped; ${x.totals.humanApprovals} human approval${x.totals.humanApprovals === 1 ? '' : 's'}; ${x.totals.fixes} fix${x.totals.fixes === 1 ? '' : 'es'}`;
+  tbl.querySelector('tfoot').innerHTML = `<tr><th scope="row">Total</th><td>${t(c.a)}</td><td>${t(c.b)}</td></tr>`;
 }
 
 function renderShipped() {
@@ -753,6 +777,13 @@ $('lanes').addEventListener('click', (ev) => {
   const b = ev.target.closest('button[data-save-lane]');
   if (b) saveFile(`software-factory-item-${Number(b.dataset.saveLane) + 1}.json`, laneRecording(batch, Number(b.dataset.saveLane)));
 });
+for (const id of ['compare-a', 'compare-b']) {
+  for (const [k, p] of Object.entries(PRESETS)) $(id).add(new Option(p.label, k));
+}
+$('compare-a').value = 'strict';
+$('compare-b').value = 'fast';
+$('compare-a').addEventListener('change', renderCompare);
+$('compare-b').addEventListener('change', renderCompare);
 $('tab-audit').addEventListener('click', renderAudit);
 $('audit-json').addEventListener('click', () => saveFile('software-factory-audit.json', auditBundle(batch, policy)));
 $('audit-csv').addEventListener('click', () => {

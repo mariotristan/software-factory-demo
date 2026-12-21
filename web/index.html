@@ -146,6 +146,20 @@
     </dl>
     <p id="metrics-note" class="muted" hidden></p>
   </section>
+  <section class="card" id="compare" aria-labelledby="compare-title">
+    <h2 id="compare-title">Compare two sets of rules</h2>
+    <p class="lead">Would a stricter or a faster factory have done the same? This replays what this run recorded under each set of rules. It is an estimate: the agents are not run again, and how many items run at once is not compared.</p>
+    <p class="pickers">
+      <label for="compare-a">Rules A</label> <select id="compare-a" class="plain"></select>
+      <label for="compare-b">Rules B</label> <select id="compare-b" class="plain"></select>
+    </p>
+    <p id="compare-empty" class="muted">Run the pipeline to compare.</p>
+    <div class="table-wrap"><table id="compare-table" class="data-table" aria-labelledby="compare-title" hidden>
+      <thead><tr><th scope="col">Item</th><th scope="col" id="compare-head-a">A</th><th scope="col" id="compare-head-b">B</th></tr></thead>
+      <tbody></tbody><tfoot></tfoot>
+    </table></div>
+    <ul id="compare-rules" class="compare-rules"></ul>
+  </section>
   <section class="card" id="costs" aria-labelledby="cost-title">
     <h2 id="cost-title">Cost and time per item</h2>
     <table id="item-costs" class="item-costs" aria-labelledby="cost-title">

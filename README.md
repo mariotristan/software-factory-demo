@@ -70,6 +70,8 @@ The **Scenario** menu includes *One request the tester cannot fix*: a loyalty-di
 
 The **Audit trail** tab (after Results) lists every action item by item: which agent did what, when a person approved or rejected, conflicts and early warnings, and the rules in force. Download it as JSON (with the rules) or CSV. Like saved runs, a download is refused if it contains a key or a home-folder path.
 
+**Compare two sets of rules** (on Results) replays the run under two presets, Strict, Balanced and Fast, and shows, per item, whether it would still ship and how many approvals and fixes it would need. It reuses the events the run recorded, so it is an estimate: the agents are not run again, and the number of items run at once is not compared.
+
 ## Keyboard and screen readers
 
 Everything is reachable with the keyboard. When you approve, reject or settle a conflict, focus stays in the "Waiting for you" list (on the same button if it is still there, otherwise the next one) and moves to the work items when the list is empty, so you never lose your place. A hidden live region announces what needs attention in short sentences ("Discount code needs your approval", "Two items conflict", "Discount code shipped"), and choosing an agent or a stage reads out what it does. Stage buttons read as "Coder done", work items are labelled groups, and decorative characters are hidden from assistive technology. The audit and what it fixed are in `docs/accessibility.md`, and axe runs in the browser tests on every push.

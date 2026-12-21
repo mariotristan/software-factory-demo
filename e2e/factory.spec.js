@@ -227,6 +227,22 @@ test('Audit trail lists who did what and downloads as CSV and JSON', async ({ pa
   expect(json.suggestedFilename()).toBe('software-factory-audit.json');
 });
 
+test('Compare rules replays the run under two rule sets and flags the differences', async ({ page }) => {
+  await open(page);
+  await page.click('#run');
+  await expect.poll(async () => { await approveAll(page); return page.locator('#m-shipped').textContent(); }).toBe('3/4');
+  await page.getByRole('tab', { name: 'Results' }).click();
+  const rows = page.locator('#compare-table tbody tr');
+  await expect(rows).toHaveCount(4);
+  await expect(page.locator('#compare-head-a')).toHaveText('A: Strict');
+  await expect(page.locator('#compare-table tfoot')).toContainText('human approval');
+  await expect(rows.nth(0)).toContainText('differs'); // the self-fix item needs a fix, which strict does not allow
+  await expect(rows.nth(2)).not.toContainText('differs'); // a serious finding stops it under any rules
+  await page.selectOption('#compare-a', 'balanced');
+  await page.selectOption('#compare-b', 'balanced');
+  await expect(page.locator('#compare-table .pill', { hasText: 'differs' })).toHaveCount(0);
+});
+
 test('Results lists cost and time per item and compares shipped items with a manual estimate', async ({ page }) => {
   await open(page);
   await page.click('#run');
