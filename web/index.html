@@ -133,6 +133,16 @@
       <div><dt id="m-cost">—</dt><dd id="m-cost-note">estimated model cost</dd></div>
     </dl>
     <p id="metrics-note" class="muted" hidden></p>
+    <h3 id="cost-title">Cost and time per item</h3>
+    <table id="item-costs" class="item-costs" aria-labelledby="cost-title">
+      <thead><tr><th scope="col">Item</th><th scope="col">Outcome</th><th scope="col">Time</th><th scope="col">Tokens</th><th scope="col">Est. cost</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <p class="manual">
+      <label for="manual-minutes">Doing one item by hand takes about</label>
+      <input id="manual-minutes" type="number" min="0" step="15" value="180"> minutes.
+    </p>
+    <p id="manual-note" aria-live="polite"></p>
   </section>
   </div>
 </main>

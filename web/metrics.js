@@ -4,6 +4,12 @@ import { laneActiveMs, corrections } from './state.js';
 // replace them with the rates on your own contract for the model in server/llm.js.
 export const PRICES = { input: 3, output: 15 };
 
+// Rough hours of manual work for one item like these (plan, code, test, review). An assumption the
+// viewer can change on the Results tab.
+export const DEFAULT_MANUAL_MINUTES = 180;
+
+export const formatUsd = (v) => (v === null || v === undefined ? '—' : `$${v < 0.1 ? v.toFixed(3) : v.toFixed(2)}`);
+
 export const costUsd = (usage, prices = PRICES) =>
   ((usage?.inputTokens ?? 0) * prices.input + (usage?.outputTokens ?? 0) * prices.output) / 1_000_000;
 
@@ -42,4 +48,26 @@ export function deliveryMetrics(batch) {
     tokens: usage.inputTokens + usage.outputTokens,
     costUsd: usage.calls ? costUsd(usage) : null,
   };
+}
+
+// One row per item: what it used and how long it actively ran.
+export function itemCosts(batch) {
+  return batch.lanes.map((l) => {
+    const u = l.state.usage;
+    return {
+      title: l.title,
+      tokens: (u?.inputTokens ?? 0) + (u?.outputTokens ?? 0),
+      costUsd: u?.calls ? costUsd(u) : null,
+      seconds: Math.round(laneActiveMs(l.events) / 100) / 10,
+      outcome: l.state.outcome ?? null,
+    };
+  });
+}
+
+// Shipped items against a manual-effort estimate. Items run in parallel, so the factory's time is the longest one.
+export function manualComparison(batch, minutesPerItem) {
+  const per = Number.isFinite(Number(minutesPerItem)) && Number(minutesPerItem) > 0 ? Number(minutesPerItem) : 0;
+  const shipped = batch.lanes.filter((l) => l.state.outcome === 'deployed' || l.state.outcome === 'merged').length;
+  const times = batch.lanes.filter((l) => l.state.outcome).map((l) => laneActiveMs(l.events));
+  return { shipped, manualMinutes: shipped * per, factorySeconds: Math.round(Math.max(0, ...times) / 1000) };
 }

@@ -2,7 +2,7 @@ import { loadRecording, replay, loadScenario, replayAll } from './player.js';
 import { requestText, STAGE_IDS, initialBatch, reduceBatch, batchSummary, splitRequirements, blockedLanes, corrections, unfinishedLanes } from './state.js';
 import { toTeam } from './panel.js';
 import { diffHtml } from './diff.js';
-import { deliveryMetrics, PRICES } from './metrics.js';
+import { deliveryMetrics, PRICES, itemCosts, manualComparison, formatUsd } from './metrics.js';
 import { laneRecording, scenarioBundle, findSecrets, parseBundle, saveRun, listRuns } from './export.js';
 import { clampVolume, isMuteKey, createNotifier, soundDefault, announcementFor, cueFor, notificationFor, titleFor, createSound, canNotify, showNotification } from './alerts.js';
 import { typedSlice, parseTestSummary, progressFraction } from './motion.js';
@@ -402,8 +402,23 @@ function renderSummary() {
   $('metrics-note').textContent = runMode === 'live'
     ? `Cost is an estimate at illustrative rates ($${PRICES.input} in / $${PRICES.output} out per million tokens). Put your own rates in web/metrics.js.`
     : 'These figures come from a recorded run, so they are sample numbers. Run live mode to see your own. Cost uses illustrative rates.';
+  renderItemCosts();
   const fixes = batch.lanes.reduce((n, l) => n + corrections(l.state.metrics), 0);
   $('m-fixes').textContent = ended.length ? String(fixes) : '—';
+}
+
+const OUTCOME_LABEL = { deployed: 'Shipped', merged: 'Shipped (merged)', rejected: 'Rejected', failed: 'Failed', stopped: 'Stopped' };
+function renderItemCosts() {
+  const rows = itemCosts(batch);
+  $('item-costs').querySelector('tbody').innerHTML = rows.length
+    ? rows.map((r) => `<tr><th scope="row">${esc(r.title)}</th><td>${r.outcome ? OUTCOME_LABEL[r.outcome] ?? r.outcome : 'Not finished'}</td><td>${r.seconds}s</td><td>${r.tokens ? r.tokens.toLocaleString() : '—'}</td><td>${formatUsd(r.costUsd)}</td></tr>`).join('')
+    : '<tr><td colspan="5">Nothing has run yet.</td></tr>';
+  const m = manualComparison(batch, $('manual-minutes').value);
+  const dm = deliveryMetrics(batch);
+  const hours = (min) => (min >= 90 ? `${Math.round(min / 6) / 10} hours` : `${Math.round(min)} minutes`);
+  $('manual-note').textContent = !m.shipped
+    ? 'Nothing has shipped yet, so there is nothing to compare.'
+    : `${m.shipped} shipped ${m.shipped === 1 ? 'item' : 'items'}: about ${hours(m.manualMinutes)} by hand, against ${m.factorySeconds} seconds${dm.costUsd === null ? '' : ` and ${formatUsd(dm.costUsd)}`} here. This is an estimate, not a measurement.`;
 }
 
 function render() {
@@ -731,6 +746,7 @@ refreshScenarioOptions();
 $('scenario').addEventListener('change', () => { recordedItems = null; if (!running) showIdleLanes(); });
 for (const radio of document.querySelectorAll('input[name=mode]')) radio.addEventListener('change', applyMode);
 $('requirement').addEventListener('input', () => { if (!running && mode === 'live') showIdleLanes(); });
+$('manual-minutes').addEventListener('input', renderItemCosts);
 $('queue-list').addEventListener('click', (ev) => {
   const btn = ev.target.closest('button[data-act]');
   if (!btn) return;

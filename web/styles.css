@@ -246,3 +246,8 @@ body:not(.no-motion) .present-target { animation: present-pulse 1.6s ease-in-out
 .request-list p { margin: 6px 0 0; color: var(--gray); }
 .request-list[hidden] { display: none; }
 .req [hidden] { display: none; }
+
+.item-costs { width: 100%; border-collapse: collapse; margin: 8px 0 16px; }
+.item-costs th, .item-costs td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--light); }
+.item-costs thead th { color: var(--gray); font-weight: 600; }
+.manual input { width: 5.5em; padding: 4px 6px; }

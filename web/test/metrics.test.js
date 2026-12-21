@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { initialBatch, reduceBatch, reduce, initialState } from '../state.js';
-import { costUsd, deliveryMetrics, approvalWaitMs, PRICES } from '../metrics.js';
+import { costUsd, deliveryMetrics, approvalWaitMs, PRICES, itemCosts, manualComparison, formatUsd } from '../metrics.js';
 
 test('usage events add up per lane', () => {
   let s = initialState();
@@ -50,4 +50,42 @@ test('deliveryMetrics returns nulls before anything has ended', () => {
   assert.equal(m.ended, 0);
   for (const k of ['leadSeconds', 'failureRate', 'correctionRate', 'approvalWaitSeconds']) assert.equal(m[k], null, k);
   assert.equal(m.costUsd, null, 'no usage means no cost figure');
+});
+
+test('itemCosts gives tokens, cost, active time and outcome for every item', () => {
+  const b = build(
+    lane(0, [
+      { at: 0, type: 'usage', stage: 'planner', inputTokens: 1000, outputTokens: 100 },
+      { at: 1000, type: 'gate', status: 'waiting' }, { at: 3000, type: 'gate', status: 'approved' },
+      { at: 5000, type: 'end', outcome: 'deployed' }]),
+    lane(1, [{ at: 0, type: 'stage', stage: 'planner' }]),
+  );
+  const [a, bb, c] = itemCosts(b);
+  assert.deepEqual({ title: a.title, tokens: a.tokens, seconds: a.seconds, outcome: a.outcome }, { title: 'A', tokens: 1100, seconds: 3, outcome: 'deployed' });
+  assert.ok(a.costUsd > 0);
+  assert.equal(bb.outcome, null, 'still running');
+  assert.equal(c.costUsd, null, 'an item with no model calls has no cost');
+  assert.equal(c.seconds, 0);
+});
+
+test('manualComparison weighs shipped items against the manual estimate', () => {
+  const b = build(
+    lane(0, [{ at: 6000, type: 'end', outcome: 'deployed' }]),
+    lane(1, [{ at: 6000, type: 'end', outcome: 'merged' }]),
+    lane(2, [{ at: 6000, type: 'end', outcome: 'rejected' }]),
+  );
+  const m = manualComparison(b, 180);
+  assert.equal(m.shipped, 2);
+  assert.equal(m.manualMinutes, 360, 'only shipped items count as manual work avoided');
+  assert.equal(m.factorySeconds, 6, 'items run in parallel, so the longest one');
+  assert.equal(manualComparison(b, 0).manualMinutes, 0);
+  assert.equal(manualComparison(b, -5).manualMinutes, 0, 'a bad estimate counts as zero');
+  assert.equal(manualComparison(b, 'abc').manualMinutes, 0);
+  assert.equal(manualComparison(initialBatch(['A']), 180).shipped, 0);
+});
+
+test('formatUsd keeps small amounts readable', () => {
+  assert.equal(formatUsd(null), '—');
+  assert.equal(formatUsd(0.0123), '$0.012');
+  assert.equal(formatUsd(1.234), '$1.23');
 });

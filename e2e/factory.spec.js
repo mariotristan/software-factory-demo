@@ -181,6 +181,20 @@ test('delivery metrics and an estimated cost appear when items finish, labelled 
   await expect(page.locator('#metrics-note')).toContainText('sample numbers');
 });
 
+test('Results lists cost and time per item and compares shipped items with a manual estimate', async ({ page }) => {
+  await open(page);
+  await page.click('#run');
+  await expect.poll(async () => { await approveAll(page); return page.locator('#m-shipped').textContent(); }).toBe('3/4');
+  await page.getByRole('tab', { name: 'Results' }).click();
+  const rows = page.locator('#item-costs tbody tr');
+  await expect(rows).toHaveCount(4);
+  await expect(rows.first()).toContainText('Shipped');
+  await expect(page.locator('#manual-note')).toContainText('3 shipped items: about 9 hours by hand');
+  await expect(page.locator('#manual-note')).toContainText('estimate');
+  await page.fill('#manual-minutes', '60');
+  await expect(page.locator('#manual-note')).toContainText('about 3 hours by hand');
+});
+
 // ---------- keyboard and screen reader flow ----------
 
 test('the live region is always present and announces approvals; the queue itself is not a live region', async ({ page }) => {
