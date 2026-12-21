@@ -188,3 +188,6 @@ pre.code { margin: 0; padding: 8px; border-radius: 8px; background: #f4f6fa; fon
 .tk-kw { color: #7A1FA2; font-weight: 600; } .tk-str { color: #0B6B2E; } .tk-num { color: #B34700; } .tk-com { color: #5F6368; font-style: italic; }
 
 .lane-warning { margin: 8px 0 0; padding: 8px 10px; border-left: 4px solid #B26A00; background: #FFF6E5; color: #5C3A00; border-radius: 8px; font-size: .88rem; }
+.lane-controls { display: flex; gap: 8px; margin-top: 8px; }
+.lane-controls button { padding: 6px 12px; font-size: .85rem; }
+.lane-controls[hidden] { display: none; }

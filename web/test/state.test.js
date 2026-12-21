@@ -271,3 +271,12 @@ test('overlap warnings with bad lane numbers are ignored', () => {
   assert.equal(rb2(ib2(['A']), { ...warn, runs: [0, 4] }).warnings.length, 0);
   assert.equal(rb2(ib2(['A', 'B']), { type: 'conflict', status: 'warning' }).warnings.length, 0);
 });
+
+test('a stopped lane counts as stopped in the summary and is not unfinished', () => {
+  let b = ib2(['A', 'B']);
+  b = rb2(b, { at: 1, type: 'end', outcome: 'stopped', run: 1 });
+  b = rb2(b, { at: 2, type: 'end', outcome: 'deployed', run: 0 });
+  assert.equal(batchSummary(b).stopped, 1);
+  assert.equal(batchSummary(b).shipped, 1);
+  assert.equal(unfinishedLanes(b).length, 0);
+});

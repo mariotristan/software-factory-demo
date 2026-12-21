@@ -684,3 +684,82 @@ test('a single requirement is never compared', async () => {
     assert.equal(compared, 0);
   } finally { await s.close(); }
 });
+
+// ---------- stopping and holding one lane ----------
+
+// The planner of a requirement containing HANG waits until the call is aborted; everything else is quick.
+const hangLlm = (seen) => {
+  const base = clashLlm();
+  return {
+    complete: async (system, user, opts = {}) => {
+      if (system.includes('planning agent') && user.includes('HANG')) {
+        await new Promise((resolve, reject) => {
+          opts.signal?.addEventListener('abort', () => { seen.aborted = true; reject(new Error('aborted')); }, { once: true });
+          seen.started = true;
+        });
+      }
+      return base.complete(system, user, opts);
+    },
+  };
+};
+const laneCmd = (base, body) => fetch(`${base}/api/lane`, {
+  method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+});
+
+test('stopping one lane aborts its model call, ends it as stopped, and leaves the other lane deployable', async () => {
+  const seen = {};
+  const s = await start(() => hangLlm(seen));
+  try {
+    const b = await openBatch(s.base, ['Fine one', 'HANG forever']);
+    await b.untilState((ev) => gateWaiting(ev, 0) && seen.started);
+    assert.equal((await laneCmd(s.base, { run: 1, action: 'stop' })).status, 200);
+    await b.untilState((ev) => outcomeOf(ev, 1));
+    assert.equal(outcomeOf(b.events, 1), 'stopped');
+    assert.equal(seen.aborted, true, 'the in-flight model call was aborted');
+    assert.equal(outcomeOf(b.events, 0), undefined, 'the other lane is untouched');
+    assert.equal((await approveRun(s.base, true, 0)).status, 200);
+    await b.untilState((ev) => outcomeOf(ev, 0));
+    assert.equal(outcomeOf(b.events, 0), 'deployed');
+  } finally { await s.close(); }
+});
+
+test('stopping a lane that waits at the approval gate ends it as stopped, not rejected', async () => {
+  const s = await start(clashLlm);
+  try {
+    const b = await openBatch(s.base, ['One SAME', 'Two SAME']);
+    await b.untilState((ev) => gateWaiting(ev, 0) && gateWaiting(ev, 1));
+    assert.equal((await laneCmd(s.base, { run: 0, action: 'stop' })).status, 200);
+    await b.untilState((ev) => outcomeOf(ev, 0));
+    assert.equal(outcomeOf(b.events, 0), 'stopped');
+  } finally { await s.close(); }
+});
+
+test('a held lane waits before its next stage until resumed', async () => {
+  const s = await start(clashLlm);
+  try {
+    assert.equal((await laneCmd(s.base, { run: 0, action: 'hold' })).status, 409, 'nothing is running yet');
+    const b = await openBatch(s.base, ['One SAME', 'Two SAME']);
+    await b.untilState((ev) => ev.some((e) => e.run === 0 && e.type === 'stage'));
+    assert.equal((await laneCmd(s.base, { run: 0, action: 'hold' })).status, 200);
+    await b.untilState((ev) => gateWaiting(ev, 1));
+    await new Promise((r) => setTimeout(r, 150));
+    assert.equal(gateWaiting(b.events, 0), false, 'the held lane did not reach the gate');
+    assert.ok(b.events.some((e) => e.run === 0 && e.type === 'log' && /held/i.test(e.text)));
+    assert.equal((await laneCmd(s.base, { run: 0, action: 'resume' })).status, 200);
+    await b.untilState((ev) => gateWaiting(ev, 0));
+  } finally { await s.close(); }
+});
+
+test('lane commands reject bad input and finished lanes', async () => {
+  const s = await start(clashLlm);
+  try {
+    const b = await openBatch(s.base, ['One SAME', 'Two SAME']);
+    await b.untilState((ev) => gateWaiting(ev, 0) && gateWaiting(ev, 1));
+    assert.equal((await laneCmd(s.base, { run: 0, action: 'explode' })).status, 400);
+    assert.equal((await laneCmd(s.base, { run: 7, action: 'stop' })).status, 400);
+    assert.equal((await laneCmd(s.base, { run: 'x', action: 'stop' })).status, 400);
+    await approveRun(s.base, false, 0);
+    await b.untilState((ev) => outcomeOf(ev, 0));
+    assert.equal((await laneCmd(s.base, { run: 0, action: 'stop' })).status, 409);
+  } finally { await s.close(); }
+});

@@ -80,6 +80,7 @@ let pinned = false; // the user clicked a chip: stop auto-following
 let abort = null;
 let recordedTitles = null; // titles for the scenario currently selected (reset when it changes)
 const heldGates = new Map(); // lane -> resolve (recorded mode: replay is held at the approval gate)
+const heldLanes = new Set(); // live lanes the presenter asked to pause before their next stage
 const dropped = new Set(); // recorded lanes the presenter rejected: ignore their remaining events
 const baseTitle = document.title;
 const sound = createSound();
@@ -114,6 +115,10 @@ function buildLanes(titles) {
     <article class="lane" data-lane="${i}" aria-labelledby="lane-title-${i}">
       <header><h3 id="lane-title-${i}">${esc(t)}</h3><span class="lane-status">waiting</span></header>
       <p class="lane-warning" hidden></p>
+      <div class="lane-controls" hidden>
+        <button type="button" data-act="stop" aria-label="Stop: ${esc(t)}">Stop</button>
+        <button type="button" data-act="hold" aria-label="Hold: ${esc(t)}" aria-pressed="false">Hold</button>
+      </div>
       <div class="flow">
         <div class="track" aria-hidden="true"><div class="track-fill"></div></div>
         <div class="token idle" aria-hidden="true">Request</div>
@@ -128,6 +133,7 @@ function buildLanes(titles) {
     fill: el.querySelector('.track-fill'),
     status: el.querySelector('.lane-status'),
     warning: el.querySelector('.lane-warning'),
+    controls: el.querySelector('.lane-controls'),
   }));
 }
 
@@ -154,14 +160,14 @@ function placeToken(lane, state) {
   token.textContent = { deployed: 'Shipped', merged: 'Merged', rejected: 'Stopped', failed: 'Stopped' }[state.outcome] || (fixing ? 'Fixing' : 'Request');
   token.classList.toggle('fixing', fixing);
   token.classList.toggle('shipped', state.outcome === 'deployed' || state.outcome === 'merged');
-  token.classList.toggle('stopped', state.outcome === 'rejected' || state.outcome === 'failed');
+  token.classList.toggle('stopped', ['rejected', 'failed', 'stopped'].includes(state.outcome));
   if (first) { void token.offsetWidth; token.style.transition = ''; token.classList.remove('idle'); }
 }
 
 function laneLabel(state) {
   if (state.outcome === 'deployed') return 'shipped';
   if (state.outcome === 'merged') return 'merged into the other item';
-  if (state.outcome === 'rejected') return 'stopped by you';
+  if (state.outcome === 'rejected' || state.outcome === 'stopped') return 'stopped by you';
   if (state.outcome === 'failed') return 'stopped';
   if (state.gate === 'waiting') return 'needs you';
   const stage = STAGE_IDS.find((id) => state.stages[id].status === 'running');
@@ -185,6 +191,14 @@ function renderLanes() {
     }
     lane.fill.style.width = `${progressFraction(STAGE_IDS.map((id) => l.state.stages[id].status)) * 100}%`;
     lane.status.textContent = laneLabel(l.state);
+    // Stop and Hold are offered while the item is still going. Hold needs the live server.
+    lane.controls.hidden = Boolean(l.state.outcome) || l.events.length === 0;
+    lane.controls.querySelector('[data-act=hold]').hidden = runMode !== 'live';
+    const holdBtn = lane.controls.querySelector('[data-act=hold]');
+    const isHeld = heldLanes.has(i);
+    holdBtn.textContent = isHeld ? 'Resume' : 'Hold';
+    holdBtn.setAttribute('aria-label', `${isHeld ? 'Resume' : 'Hold'}: ${l.title}`);
+    holdBtn.setAttribute('aria-pressed', String(isHeld));
     const heads = (batch.warnings ?? []).filter((w) => w.runs.includes(i));
     lane.warning.hidden = heads.length === 0;
     lane.warning.textContent = heads.map((w) => {
@@ -192,7 +206,7 @@ function renderLanes() {
       return `Heads up: this may change the same code as "${other}". ${w.reason}`.trim();
     }).join(' ');
     lane.el.classList.toggle('shipped', l.state.outcome === 'deployed' || l.state.outcome === 'merged');
-    lane.el.classList.toggle('stopped', l.state.outcome === 'rejected' || l.state.outcome === 'failed');
+    lane.el.classList.toggle('stopped', ['rejected', 'failed', 'stopped'].includes(l.state.outcome));
     placeToken(lane, l.state);
   });
 }
@@ -280,7 +294,7 @@ function renderPanel() {
   });
   let html = (logs.length ? `<ul class="log">${logs.join('')}</ul>` : '') + outs.join('') || '<p class="muted">Nothing yet.</p>';
   if (l.state.outcome) {
-    const text = { deployed: 'Deployed to staging.', merged: 'An agent merged this change with the other item. It ships as one change.', rejected: 'You stopped the deploy. Nothing shipped.', failed: 'The run stopped before deploy. Nothing shipped.' }[l.state.outcome];
+    const text = { deployed: 'Deployed to staging.', merged: 'An agent merged this change with the other item. It ships as one change.', rejected: 'You stopped the deploy. Nothing shipped.', stopped: 'You stopped this item. Nothing shipped.', failed: 'The run stopped before deploy. Nothing shipped.' }[l.state.outcome];
     html += `<p class="outcome">${text}</p><p><button data-save-lane="${selected.lane}">Save this item's recording</button></p>`;
   }
   if (html !== lastPanelHtml) { $('panel-body').innerHTML = html; lastPanelHtml = html; }
@@ -577,6 +591,7 @@ function clearTransient() {
   startedAt.clear();
   heldGates.clear();
   dropped.clear();
+  heldLanes.clear();
   lastPanelHtml = '';
   lastQueueHtml = '';
   captionShown = null;
@@ -699,7 +714,34 @@ $('to-team').addEventListener('click', () => {
   render();
   $('panel-title').focus?.();
 });
+function laneCommand(lane, act) {
+  if (runMode === 'live') {
+    const action = act === 'hold' ? (heldLanes.has(lane) ? 'resume' : 'hold') : 'stop';
+    fetch('/api/lane', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ run: lane, action }) })
+      .then((res) => {
+        if (!res.ok) return res.json().then((b) => showMessage(b.error || 'That did not work.'));
+        if (action === 'hold') heldLanes.add(lane); else heldLanes.delete(lane);
+        render();
+      })
+      .catch((err) => showMessage(`Could not reach the server: ${err.message}`));
+    return;
+  }
+  if (act !== 'stop' || batch.lanes[lane].state.outcome) return;
+  // Recorded mode: end the lane here and ignore the rest of its recording, like Reject does.
+  const at = batch.lanes[lane].events.at(-1)?.at ?? 0;
+  const busy = STAGE_IDS.find((id) => batch.lanes[lane].state.stages[id].status === 'running');
+  if (busy) apply({ at, type: 'stage', stage: busy, status: 'idle', run: lane });
+  apply({ at, type: 'end', outcome: 'stopped', run: lane });
+  dropped.add(lane);
+  const release = heldGates.get(lane);
+  heldGates.delete(lane);
+  release?.();
+  announce(`${batch.lanes[lane].title} was stopped.`);
+}
+
 $('lanes').addEventListener('click', (ev) => {
+  const ctl = ev.target.closest('button[data-act]');
+  if (ctl) { laneCommand(Number(ctl.closest('.lane').dataset.lane), ctl.dataset.act); return; }
   const b = ev.target.closest('button[data-stage]');
   if (!b) return;
   const lane = Number(b.closest('.lane').dataset.lane);

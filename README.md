@@ -29,6 +29,10 @@ Live mode does the same on its own. When two items wait at the gate, the server 
 
 Right after planning, before anyone writes code, a comparing agent reads the plans of every pair of items. If two plans would change the same behavior, both lanes show a "Heads up" note, and screen readers hear it. It is advice only: it never blocks an approval, and if the comparing agent fails or answers badly, the run goes on without a warning. The recorded "conflicting requests" scenario shows it, and saved runs keep it. It does not yet make an item wait for the other one (see issue #11's follow-ups).
 
+### Stop and Hold one item
+
+Each work item has its own **Stop** button (and, in live mode, **Hold**). Stop aborts that item's model calls and test process, frees its place in the approval queue, and ends it as stopped; the other items carry on. Hold pauses an item before its next stage until you press Resume. The buttons are named after the item ("Stop: Free shipping") and work from the keyboard. In recorded mode only Stop is offered, and it drops the item the way Reject does. The server side is `POST /api/lane` with `{run, action}` where action is `stop`, `hold` or `resume`.
+
 ## Saving and loading runs
 
 When a run has finished, **Save this run** (under "What this means for you") downloads every item as one JSON file, and **Save this item's recording** in an item's detail panel downloads just that item (a plain recording that also works with `?rec=<url>`). In Recorded mode, **Load a saved run** opens such a file and adds it to the Scenario list, so you can replay it. Live runs are also kept in your browser (the newest five) and appear in the Scenario list as "Saved run". Nothing leaves your machine. Before anything is written, the page refuses to save text that looks like an API key, the key variable, or a home folder path. Limits: replaying a run you stopped or merged ends the same way it did, and a run bigger than about 500 KB is not kept in the browser list.

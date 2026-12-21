@@ -69,7 +69,7 @@ export function createServer({ llmFactory, srcDir, webDir }) {
 
   // Starts every requirement at once. `tag` adds the lane index as `run` on each event (batch mode).
   async function startRuns(res, llm, requirements, tag) {
-    const run = { closed: false, controller: new AbortController(), gates: new Map(), changes: new Map(), conflicts: [], shipped: new Map(), t0: Date.now(), write: null, llm: null, requirements };
+    const run = { closed: false, controller: new AbortController(), gates: new Map(), changes: new Map(), conflicts: [], shipped: new Map(), lanes: new Map(), t0: Date.now(), write: null, llm: null, requirements };
     active = run;
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
 
@@ -90,7 +90,7 @@ export function createServer({ llmFactory, srcDir, webDir }) {
     const guardedLlm = {
       complete: (system, user, opts) => (run.closed
         ? Promise.reject(new Error('Run cancelled'))
-        : llm.complete(system, user, { ...opts, signal: run.controller.signal })),
+        : llm.complete(system, user, { ...opts, signal: opts?.signal ?? run.controller.signal })),
     };
     run.llm = guardedLlm;
     try {
@@ -107,13 +107,25 @@ export function createServer({ llmFactory, srcDir, webDir }) {
         }
       };
       // Each run is independent: runPipeline never throws, it reports failures as events.
-      await Promise.all(requirements.map((requirement, i) => runPipeline({
-        llm: guardedLlm,
+      await Promise.all(requirements.map((requirement, i) => {
+        // Each lane has its own controller so one lane can be stopped without touching the others.
+        const lane = { controller: new AbortController(), stopped: false, ended: false, held: false, release: null };
+        run.lanes.set(i, lane);
+        const laneSignal = AbortSignal.any([run.controller.signal, lane.controller.signal]);
+        const laneLlm = { complete: (system, user, opts) => guardedLlm.complete(system, user, { ...opts, signal: laneSignal }) };
+        return runPipeline({
+        llm: laneLlm,
         requirement,
         srcDir,
-        signal: run.controller.signal,
+        signal: laneSignal,
+        isStopped: () => lane.stopped,
+        hold: async (id, send) => {
+          if (!lane.held || run.closed || lane.stopped) return;
+          send({ type: 'log', stage: id, text: `Held before ${id}. Press Resume to continue.` });
+          await new Promise((resolve) => { lane.release = resolve; });
+        },
         onPlan: requirements.length > 1 ? onPlan(i) : undefined,
-        emit: (e) => write(tag ? { ...e, run: i } : e),
+        emit: (e) => { if (e.type === 'end') lane.ended = true; write(tag ? { ...e, run: i } : e); },
         waitForApproval: ({ changes, originals } = {}) => (run.closed
           ? Promise.resolve(false)
           : new Promise((resolve) => {
@@ -121,7 +133,8 @@ export function createServer({ llmFactory, srcDir, webDir }) {
             run.changes.set(i, { changes: changes ?? {}, originals: originals ?? {} });
             announceConflicts(run);
           })),
-      })));
+        });
+      }));
     } finally {
       if (active === run) active = null;
       if (!res.writableEnded) res.end();
@@ -176,6 +189,29 @@ export function createServer({ llmFactory, srcDir, webDir }) {
     gates.delete(lane);
     if (body.approved === true && active.changes.has(lane)) active.shipped.set(lane, active.changes.get(lane)); // later changes are checked against it
     resolve(body.approved === true);
+    sendJson(res, 200, { ok: true });
+  }
+
+  // Stop, hold or resume one lane. Stop aborts its model calls and tests and frees a waiting gate.
+  async function handleLane(req, res) {
+    if (!isJson(req)) return sendJson(res, 415, { error: 'Content-Type must be application/json' });
+    let body;
+    try { body = await readJson(req); } catch (err) { return sendJson(res, 400, { error: err.message }); }
+    if (!['stop', 'hold', 'resume'].includes(body.action)) return sendJson(res, 400, { error: 'action must be stop, hold or resume' });
+    if (!active) return sendJson(res, 409, { error: 'No run is in progress' });
+    const lane = Number.isInteger(body.run) ? active.lanes.get(body.run) : undefined;
+    if (!lane) return sendJson(res, 400, { error: 'Unknown item' });
+    if (lane.ended) return sendJson(res, 409, { error: 'That item has already finished' });
+    if (body.action === 'hold') lane.held = true;
+    if (body.action === 'resume') { lane.held = false; lane.release?.(); lane.release = null; }
+    if (body.action === 'stop') {
+      lane.stopped = true;
+      lane.held = false;
+      lane.release?.();
+      lane.controller.abort();
+      const gate = active.gates.get(body.run);
+      if (gate) { active.gates.delete(body.run); gate(false); }
+    }
     sendJson(res, 200, { ok: true });
   }
 
@@ -287,6 +323,7 @@ export function createServer({ llmFactory, srcDir, webDir }) {
       : req.method === 'POST' && pathname === '/api/run' ? () => handleRun(req, res)
       : req.method === 'POST' && pathname === '/api/batch' ? () => handleBatch(req, res)
       : req.method === 'POST' && pathname === '/api/approve' ? () => handleApprove(req, res)
+      : req.method === 'POST' && pathname === '/api/lane' ? () => handleLane(req, res)
       : req.method === 'POST' && pathname === '/api/resolve' ? () => handleResolve(req, res)
       : req.method === 'GET' ? () => handleStatic(req, res)
       : async () => sendJson(res, 405, { error: 'Method not allowed' });

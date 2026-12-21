@@ -22,7 +22,7 @@ export function diffFile(file, oldText) {
   ].join('\n');
 }
 
-export async function runPipeline({ llm: model, requirement, srcDir, emit, waitForApproval, onPlan, now = Date.now, signal }) {
+export async function runPipeline({ llm: model, requirement, srcDir, emit, waitForApproval, onPlan, hold, isStopped, now = Date.now, signal }) {
   const t0 = now();
   const send = (e) => emit({ at: now() - t0, ...e });
   const stage = (id, status) => send({ type: 'stage', stage: id, status });
@@ -31,21 +31,22 @@ export async function runPipeline({ llm: model, requirement, srcDir, emit, waitF
   const llm = { complete: (system, user, opts) => model.complete(system, user, { ...opts, onUsage: (u) => send({ type: 'usage', stage: current, ...u }) }) };
   let sandbox;
 
-  const begin = (id) => { current = id; stage(id, 'running'); };
+  // `hold` lets the presenter pause this lane before a stage starts; `isStopped` tells a stop from a failure.
+  const begin = async (id) => { await hold?.(id, send); current = id; stage(id, 'running'); };
 
   try {
-    begin('requirement');
+    await begin('requirement');
     send({ type: 'log', stage: 'requirement', text: requirement });
     stage('requirement', 'done');
 
-    begin('planner');
+    await begin('planner');
     const sourceText = await readFile(path.join(srcDir, 'src/orders.js'), 'utf8');
     const planText = await plan(llm, requirement, sourceText);
     send({ type: 'output', stage: 'planner', kind: 'plan', content: planText });
     stage('planner', 'done');
     await onPlan?.(planText);
 
-    begin('coder');
+    await begin('coder');
     const first = await code(llm, planText, sourceText);
     sandbox = await createSandbox(srcDir);
     const originals = new Map(); // path -> original text from the sample app (null if new)
@@ -70,7 +71,7 @@ export async function runPipeline({ llm: model, requirement, srcDir, emit, waitF
     let securityFixes = 0;
     for (;;) {
       for (;;) {
-        begin('tester');
+        await begin('tester');
         send({ type: 'log', stage: 'tester', text: fixes || securityFixes ? 'Running the tests again...' : 'Running the test suite...' });
         tests = await sandbox.runTests({ signal });
         send({ type: 'output', stage: 'tester', kind: 'tests', content: `${tests.passed} passed, ${tests.failed} failed` });
@@ -81,7 +82,7 @@ export async function runPipeline({ llm: model, requirement, srcDir, emit, waitF
           return;
         }
         fixes++;
-        begin('coder');
+        await begin('coder');
         send({ type: 'log', stage: 'coder', text: `Tests failed. Reading the failure and fixing it (attempt ${fixes} of ${MAX_FIXES}).` });
         const fixed = await fix(llm, planText, [...written].map(([p, content]) => ({ path: p, content })), tests.output);
         const fixDiff = await apply(fixed.files);
@@ -91,7 +92,7 @@ export async function runPipeline({ llm: model, requirement, srcDir, emit, waitF
       stage('tester', 'done');
 
       const diffText = [...written].map(([p, content]) => diffFile({ path: p, content }, originals.get(p))).join('\n\n');
-      begin('security');
+      await begin('security');
       const { findings } = await review(llm, diffText);
       const text = findings.length ? findings.map((f) => `- ${f.severity}: ${f.note}`).join('\n') : 'No findings.';
       send({ type: 'output', stage: 'security', kind: 'findings', content: text });
@@ -104,7 +105,7 @@ export async function runPipeline({ llm: model, requirement, srcDir, emit, waitF
       if (medium.length && securityFixes < MAX_SECURITY_FIXES) {
         stage('security', 'failed');
         securityFixes++;
-        begin('coder');
+        await begin('coder');
         send({ type: 'log', stage: 'coder', text: `Security found a problem. Fixing it (attempt ${securityFixes} of ${MAX_SECURITY_FIXES}).` });
         const fixed = await fixSecurity(llm, planText, [...written].map(([p, content]) => ({ path: p, content })), medium.map((f) => `- ${f.note}`).join('\n'));
         send({ type: 'output', stage: 'coder', kind: 'diff', content: await apply(fixed.files) });
@@ -121,6 +122,10 @@ export async function runPipeline({ llm: model, requirement, srcDir, emit, waitF
     if (decision === 'merged') { // another lane's change absorbed this one: nothing of its own to deploy
       send({ type: 'gate', stage: 'deployer', status: 'merged' });
       send({ type: 'end', outcome: 'merged' });
+      return;
+    }
+    if (isStopped?.()) {
+      send({ type: 'end', outcome: 'stopped' });
       return;
     }
     const approved = decision === true;
@@ -143,6 +148,10 @@ export async function runPipeline({ llm: model, requirement, srcDir, emit, waitF
     });
     send({ type: 'end', outcome: 'deployed' });
   } catch (err) {
+    if (isStopped?.()) {
+      send({ type: 'end', outcome: 'stopped' });
+      return;
+    }
     send({ type: 'error', message: err.message });
     stage(current, 'failed');
     send({ type: 'end', outcome: 'failed' });

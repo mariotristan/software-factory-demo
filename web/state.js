@@ -127,7 +127,7 @@ export function batchSummary(batch) {
   const outcomes = batch.lanes.map((l) => l.state.outcome);
   return {
     shipped: outcomes.filter((o) => o === 'deployed' || o === 'merged').length, // a merged item shipped inside the merged change
-    stopped: outcomes.filter((o) => o === 'rejected' || o === 'failed').length,
+    stopped: outcomes.filter((o) => o === 'rejected' || o === 'failed' || o === 'stopped').length,
     running: batch.lanes.filter((l) => !l.state.outcome && l.events.length > 0).length,
     parallelSeconds: Math.round(Math.max(0, ...times) / 1000),
     sequentialSeconds: Math.round(times.reduce((a, b) => a + b, 0) / 1000),

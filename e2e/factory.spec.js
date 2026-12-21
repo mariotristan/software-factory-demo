@@ -291,3 +291,37 @@ test('the early overlap warning shows on both lanes right after planning, and bl
   await expect(page.locator('li.conflict')).toHaveCount(0);
   await expect(page.locator('#announcer')).toContainText(/Heads up|conflict/);
 });
+
+test('Stop ends one item and leaves the others running; the button names the item (recorded mode)', async ({ page }) => {
+  await open(page);
+  await page.click('#run');
+  const stop = page.getByRole('button', { name: /^Stop: / });
+  await expect(stop.first()).toBeVisible();
+  const total = await stop.count();
+  const name = await stop.last().getAttribute('aria-label');
+  await stop.last().focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.lane').last().locator('.lane-status')).toHaveText('stopped by you');
+  await expect(page.getByRole('button', { name })).toBeHidden();
+  await expect(page.locator('#m-stopped')).not.toHaveText('—');
+  await expect.poll(async () => { await approveAll(page); return page.locator('#m-shipped').textContent(); }).toBe(`2/${total}`); // the default run ships 3 of 4; the stopped one is no longer shipped
+  await expect(page.getByRole('button', { name: /^Hold: / })).toHaveCount(0);
+});
+
+test('in live mode Stop and Hold call the lane API with the item number (mocked server)', async ({ page }) => {
+  const ev = (o) => `data: ${JSON.stringify(o)}\n\n`;
+  await page.route('**/api/status', (r) => r.fulfill({ json: { live: true } }));
+  const sent = [];
+  await page.route('**/api/lane', (r) => { sent.push(r.request().postDataJSON()); r.fulfill({ json: { ok: true } }); });
+  // The stream stays open so the items keep running while we press the buttons.
+  await page.route('**/api/batch', (r) => r.fulfill({ status: 200, contentType: 'text/event-stream',
+    body: [0, 1].map((run) => ev({ at: 0, type: 'stage', stage: 'requirement', status: 'running', run })).join('') }));
+  await page.goto('/');
+  await page.check('#live-radio');
+  await page.fill('#requirement', 'First item\nSecond item');
+  await page.click('#run');
+  await page.getByRole('button', { name: 'Hold: Second item' }).click();
+  await expect(page.getByRole('button', { name: 'Resume: Second item' })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Stop: First item' }).click();
+  expect(sent).toEqual([{ run: 1, action: 'hold' }, { run: 0, action: 'stop' }]);
+});
