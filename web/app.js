@@ -1,7 +1,8 @@
 import { loadRecording, replay, loadBatch, replayAll } from './player.js';
 import { STAGE_IDS, initialBatch, reduceBatch, batchSummary, splitRequirements } from './state.js';
 import { typedSlice, parseTestSummary, progressFraction } from './motion.js';
-import { captionFor } from './captions.js';
+import { captionFor, STAGE_INFO } from './captions.js';
+import { avatarHtml, avatarPosition, STAGE_NAMES, TEAM } from './avatars.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -23,6 +24,7 @@ let liveAvailable = false;
 let liveTagged = false; // live batches tag events with `run`; a single live run does not
 let follow = 0; // lane whose stage changes the detail panel follows
 let selected = null; // { lane, stage }
+let intro = null; // stage whose "Meet the team" card was clicked (only used while nothing is selected)
 let pinned = false; // the user clicked a chip: stop auto-following
 let abort = null;
 let recordedTitles = null;
@@ -37,7 +39,6 @@ let captionShown = null;
 
 const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const STATUS_TEXT = { idle: 'waiting', running: 'working…', done: 'done', failed: 'failed', waiting: 'needs you' };
-const cap = (s) => s[0].toUpperCase() + s.slice(1);
 const shorten = (s, n = 64) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 function showMessage(text) {
@@ -60,7 +61,7 @@ function buildLanes(titles) {
         <div class="track" aria-hidden="true"><div class="track-fill"></div></div>
         <div class="token idle" aria-hidden="true">Request</div>
         <ol class="timeline" aria-label="Pipeline stages for ${esc(t)}">${STAGE_IDS.map((id) =>
-          `<li data-id="${id}"><button data-stage="${id}"><span class="name">${id}</span><span class="st"></span></button></li>`).join('')}</ol>
+          `<li data-id="${id}"><button data-stage="${id}">${avatarHtml(id, 'sm')}<span class="name">${STAGE_NAMES[id]}</span><span class="st"></span></button></li>`).join('')}</ol>
       </div>
     </article>`).join('');
   lanes = [...$('lanes').children].map((el) => ({
@@ -158,20 +159,50 @@ function renderOutput(o, id) {
   return { html: `<div><span class="kind">${esc(o.kind)}</span><pre>${esc(text)}${caret}</pre></div>`, animating };
 }
 
+const panelTitle = (stage) => (stage === 'requirement' ? 'The request' : `${STAGE_NAMES[stage]} agent`);
+
+function setPanelAvatar(stage) {
+  const pos = stage && avatarPosition(stage);
+  $('panel-avatar').hidden = !pos;
+  if (pos) $('panel-avatar').style.backgroundPosition = `${pos.x} ${pos.y}`;
+}
+
+function teamHtml() {
+  return `<p class="muted">Six agents work on every request. Click one to hear what it does, or press <strong>Run pipeline</strong> to watch them work.</p>
+    <div class="team">${TEAM.map((t) => `<button class="team-card" data-stage="${t.stage}">${avatarHtml(t.stage, 'md')}<span class="tn">${esc(t.name)}</span><span class="tr">${esc(t.role)}</span></button>`).join('')}</div>`;
+}
+
+function renderIntro() {
+  const info = intro ? STAGE_INFO[intro] : null;
+  $('caption').hidden = !info;
+  if (info && captionShown !== info) {
+    $('caption').innerHTML = `<p><strong>What I do.</strong> ${esc(info.what)}</p><p><strong>Why it matters.</strong> ${esc(info.why)}</p>`;
+  }
+  captionShown = info;
+  setPanelAvatar(intro);
+  $('panel-title').textContent = intro ? panelTitle(intro) : 'Meet the team';
+  const html = intro
+    ? '<button class="back" data-act="back">← Back to the team</button><p class="muted">Press <strong>Run pipeline</strong> to watch this agent at work.</p>'
+    : teamHtml();
+  if (html !== lastPanelHtml) { $('panel-body').innerHTML = html; lastPanelHtml = html; }
+  return false;
+}
+
 function renderPanel() {
   const l = selected && batch.lanes[selected.lane];
-  const info = l ? captionFor(l.state.stages, selected.stage) : null;
+  if (!l) return renderIntro();
+  const info = captionFor(l.state.stages, selected.stage);
   $('caption').hidden = !info;
   if (info && captionShown !== info) {
     $('caption').innerHTML = `<p><strong>What's happening.</strong> ${esc(info.what)}</p><p><strong>Why it matters.</strong> ${esc(info.why)}</p>`;
   }
   captionShown = info;
-  if (!l) return false;
+  setPanelAvatar(selected.stage);
 
   const key = `${selected.lane}:${selected.stage}`;
   const s = l.state.stages[selected.stage];
   const multi = batch.lanes.length > 1;
-  $('panel-title').textContent = `${multi ? `${l.title} · ` : ''}${cap(selected.stage)} agent`;
+  $('panel-title').textContent = `${multi ? `${l.title} · ` : ''}${panelTitle(selected.stage)}`;
   let animating = false;
   const logs = s.logs.map((t, i) => {
     const text = typedSlice(t, elapsed(`${key}:log:${i}`), cps());
@@ -340,6 +371,7 @@ function clearTransient() {
   lastQueueHtml = '';
   captionShown = null;
   selected = null;
+  intro = null;
   pinned = false;
   follow = 0;
 }
@@ -368,8 +400,6 @@ function reset() {
   running = false;
   clearTransient();
   showMessage('');
-  $('panel-title').textContent = 'Pick a stage';
-  $('panel-body').innerHTML = '<p class="muted">Press <strong>Run pipeline</strong> to start. Click any stage to see what that agent did.</p>';
   showIdleLanes();
 }
 
@@ -420,9 +450,19 @@ $('lanes').addEventListener('click', (ev) => {
   if (!b) return;
   const lane = Number(b.closest('.lane').dataset.lane);
   selected = { lane, stage: b.dataset.stage };
+  intro = null;
   follow = lane;
   pinned = true;
   lastPanelHtml = '';
+  render();
+});
+$('panel-body').addEventListener('click', (ev) => {
+  const card = ev.target.closest('.team-card');
+  const back = ev.target.closest('[data-act=back]');
+  if (!card && !back) return;
+  intro = card ? card.dataset.stage : null;
+  lastPanelHtml = '';
+  captionShown = null;
   render();
 });
 $('motion').checked = motion;

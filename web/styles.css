@@ -107,3 +107,33 @@ pre { margin: 0; padding: 12px; background: #F5F5F5; border-radius: 10px; overfl
 .queue-list button { color: var(--dark); border-color: var(--dark); }
 .queue-list button.primary { color: #fff; }
 .req .muted { margin: 0; }
+
+/* Agent characters */
+.avatar { display: block; flex: none; background: url(assets/ai-agent-sprites.webp) no-repeat; background-size: 300% 200%; }
+.avatar.sm { width: 44px; height: 44px; margin: 0 auto 2px; }
+.avatar.md { width: 88px; height: 88px; }
+.avatar.lg { width: 96px; height: 96px; }
+.avatar[hidden] { display: none; }
+.timeline li .avatar { transition: filter .4s, opacity .4s; }
+.timeline li.idle .avatar { filter: grayscale(.85); opacity: .5; }
+.timeline li.running .avatar { animation: bob 1s ease-in-out infinite; }
+.timeline li.waiting .avatar { animation: pulse 1.2s ease-in-out infinite; }
+.timeline li.failed .avatar { animation: shake .5s ease-in-out 2; border-radius: 50%; box-shadow: 0 0 0 3px var(--coral); }
+.timeline li.done button { position: relative; }
+.timeline li.done button::after { content: "✓"; position: absolute; top: 4px; right: 6px; width: 18px; height: 18px; border-radius: 50%; background: #fff; color: var(--dark); font-size: .75rem; font-weight: 800; line-height: 18px; text-align: center; }
+@keyframes bob { 50% { transform: translateY(-4px); } }
+@keyframes shake { 20%, 60% { transform: translateX(-3px); } 40%, 80% { transform: translateX(3px); } }
+
+/* Detail panel header and speech bubble */
+.panel-head { display: flex; gap: 16px; align-items: flex-start; }
+.panel-head-text { flex: 1; min-width: 0; }
+.caption.bubble { position: relative; margin-top: 10px; }
+#panel-avatar:not([hidden]) + .panel-head-text .caption.bubble::before { content: ""; position: absolute; left: -8px; top: 18px; border: 8px solid transparent; border-left: 0; border-right-color: #EAF1FF; }
+
+/* Meet the team */
+.team { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 12px; }
+.team-card { display: grid; align-content: start; gap: 4px; justify-items: center; text-align: center; padding: 12px; border: 2px solid var(--light); background: #fff; color: #000; border-radius: var(--radius); cursor: pointer; font: inherit; }
+.team-card:hover, .team-card:focus-visible { border-color: var(--blue); }
+.team-card .tn { font-weight: 800; }
+.team-card .tr { font-size: .85rem; color: var(--gray); }
+.back { color: var(--dark); border-color: var(--dark); justify-self: start; }
