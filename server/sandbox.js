@@ -15,7 +15,7 @@ function assertSafe(p) {
 }
 
 function parseCounts(output) {
-  const num = (name) => Number(output.match(new RegExp(`ℹ ${name} (\\d+)`))?.[1] ?? 0);
+  const num = (name) => Number(output.match(new RegExp(`^# ${name} (\\d+)`, 'm'))?.[1] ?? 0);
   return { passed: num('pass'), failed: num('fail') };
 }
 
@@ -41,7 +41,7 @@ export async function createSandbox(srcDir) {
         // Minimal environment: model-written tests must never see the API key, and a parent
         // `node --test` leaks NODE_TEST_CONTEXT, which switches the child to a machine-readable reporter.
         const env = { PATH: process.env.PATH, HOME: process.env.HOME };
-        execFile(process.execPath, ['--test', 'test/*.test.js'], { cwd: dir, env, timeout: 30_000 }, (err, stdout, stderr) => {
+        execFile(process.execPath, ['--test', '--test-reporter=tap', 'test/*.test.js'], { cwd: dir, env, timeout: 30_000 }, (err, stdout, stderr) => {
           const output = `${stdout}${stderr}`;
           const counts = parseCounts(output);
           if (err && counts.failed === 0 && counts.passed === 0) counts.failed = 1; // crash or timeout
