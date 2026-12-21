@@ -10,7 +10,7 @@
 <header class="top">
   <div>
     <h1>Software factory</h1>
-    <p class="sub">Watch a team of AI agents turn a request into tested, reviewed, shipped software—with you in control.</p>
+    <p class="sub">Watch teams of AI agents turn several requests into tested, reviewed, shipped software at the same time—with you in control.</p>
   </div>
   <div class="controls">
     <fieldset class="mode" aria-label="Mode">
@@ -28,36 +28,36 @@
 
 <main>
   <section class="req">
-    <label for="requirement">The request</label>
-    <textarea id="requirement" rows="2">Add a discount code endpoint: POST /orders/:id/discount with {"code": "SAVE10"} applies 10% off; unknown codes return 400.</textarea>
+    <label for="requirement" id="req-label">The requests</label>
+    <p id="recorded-note" class="muted"></p>
+    <textarea id="requirement" rows="4" hidden aria-describedby="req-help"></textarea>
+    <p id="req-help" class="muted" hidden>One request per line. Up to 4 run at the same time.</p>
   </section>
 
   <div id="message" role="status" class="message" hidden></div>
 
-  <div class="flow" id="flow">
-    <div class="track" aria-hidden="true"><div id="track-fill"></div></div>
-    <div id="token" class="token idle" aria-hidden="true">Request</div>
-    <ol id="timeline" class="timeline" aria-label="Pipeline stages"></ol>
-  </div>
+  <section id="lanes" class="lanes" aria-label="Work items"></section>
+
+  <section id="queue" class="queue" hidden aria-live="polite">
+    <h2>Waiting for you</h2>
+    <p class="muted">The checks passed. Nothing ships until you decide.</p>
+    <ul id="queue-list" class="queue-list"></ul>
+  </section>
 
   <section class="panel" aria-live="polite">
     <h2 id="panel-title">Pick a stage</h2>
     <div id="caption" class="caption" hidden></div>
-    <div id="panel-body" class="panel-body"><p class="muted">Press <strong>Run pipeline</strong> to start. Each agent reports here as it works.</p></div>
-    <div id="gate" class="gate" hidden>
-      <p><strong>Your call.</strong> Checks passed. Approve the deploy to staging, or stop here.</p>
-      <button id="approve" class="primary">Approve deploy</button>
-      <button id="reject">Reject</button>
-    </div>
+    <div id="panel-body" class="panel-body"><p class="muted">Press <strong>Run pipeline</strong> to start. Click any stage to see what that agent did.</p></div>
   </section>
 
   <section class="impact" aria-label="What this means for you">
     <h2>What this means for you</h2>
     <dl>
-      <div><dt id="m-cycle">—</dt><dd>seconds from request to staging</dd></div>
-      <div><dt id="m-checks">—</dt><dd>automated checks passed</dd></div>
+      <div><dt id="m-shipped">—</dt><dd>items shipped</dd></div>
+      <div><dt id="m-stopped">—</dt><dd>stopped before deploy</dd></div>
+      <div><dt id="m-time">—</dt><dd id="m-time-note">time from requests to staging</dd></div>
       <div><dt id="m-fixes">—</dt><dd>self-corrections by the agents</dd></div>
-      <div><dt>1</dt><dd>human approval before anything ships</dd></div>
+      <div><dt>1</dt><dd>human approval per item before anything ships</dd></div>
     </dl>
   </section>
 </main>

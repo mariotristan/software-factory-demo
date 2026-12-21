@@ -43,21 +43,17 @@ textarea { width: 100%; font: inherit; padding: 10px 12px; border: 2px solid var
 pre { margin: 0; padding: 12px; background: #F5F5F5; border-radius: 10px; overflow-x: auto; white-space: pre-wrap; }
 .kind { font-size: .8rem; font-weight: 700; color: var(--blue); text-transform: uppercase; letter-spacing: .04em; }
 .add { color: #0B6B2E; display: block; } .del { color: #B3001B; display: block; }
-.gate { margin-top: 16px; padding: 16px; background: #EAF1FF; border-radius: var(--radius); display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
-.gate p { margin: 0; flex: 1 1 260px; }
-.gate button { color: var(--dark); border-color: var(--dark); }
-.gate button.primary { color: #fff; }
-.impact dl { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 12px 0 0; }
+.impact dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin: 12px 0 0; }
 .impact div { border: 2px solid var(--light); border-radius: var(--radius); padding: 16px; }
 .impact dt { font-size: 2rem; font-weight: 800; color: var(--blue); }
 .impact dd { margin: 0; color: var(--gray); }
 .outcome { font-weight: 700; color: var(--dark); }
-@media (max-width: 700px) { .timeline { grid-template-columns: repeat(2, 1fr); } .impact dl { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 700px) { .timeline { grid-template-columns: repeat(3, 1fr); } .top { padding: 20px; } main { padding: 20px 16px 40px; } }
 
 /* Flow: progress track and the travelling request token */
 .flow { position: relative; padding-top: 44px; }
 .track { position: absolute; left: 0; right: 0; top: 34px; height: 4px; background: var(--light); border-radius: 4px; overflow: hidden; }
-#track-fill { height: 100%; width: 0; background: var(--blue); border-radius: 4px; transition: width .7s ease; }
+.track-fill { height: 100%; width: 0; background: var(--blue); border-radius: 4px; transition: width .7s ease; }
 .token { position: absolute; left: 0; top: 0; z-index: 2; padding: 3px 12px; border-radius: 999px; background: var(--blue); color: #fff; font-size: .8rem; font-weight: 700; white-space: nowrap; box-shadow: 0 2px 8px rgba(12,98,251,.35); transition: transform .8s cubic-bezier(.4, 0, .2, 1), background .3s, opacity .3s; }
 .token.idle { opacity: 0; }
 .token.fixing, .token.stopped { background: var(--coral); box-shadow: 0 2px 8px rgba(255,77,95,.4); }
@@ -78,7 +74,7 @@ pre { margin: 0; padding: 12px; background: #F5F5F5; border-radius: 10px; overfl
 .tick.fail { background: var(--coral); transform: scale(1.05); }
 
 /* Approval gate attracts attention */
-.gate:not([hidden]) { animation: nudge 1.6s ease-in-out infinite; }
+.queue:not([hidden]) { animation: nudge 1.6s ease-in-out infinite; }
 
 @keyframes pulse { 50% { opacity: .45; } }
 @keyframes blink { to { visibility: hidden; } }
@@ -88,3 +84,26 @@ pre { margin: 0; padding: 12px; background: #F5F5F5; border-radius: 10px; overfl
 /* Animations off (toggle) or reduced motion requested by the OS */
 .no-motion *, .no-motion *::before, .no-motion *::after { animation: none !important; transition: none !important; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* Parallel lanes */
+.lanes { display: grid; gap: 14px; }
+.lane { border: 2px solid var(--light); border-radius: var(--radius); padding: 12px 14px 14px; transition: border-color .4s; }
+.lane.shipped { border-color: var(--dark); }
+.lane.stopped { border-color: var(--coral); }
+.lane header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.lane h3 { margin: 0; font-size: 1rem; }
+.lane .lane-status { font-size: .8rem; font-weight: 700; color: var(--gray); white-space: nowrap; }
+.lane .flow { padding-top: 40px; }
+.lane .track { top: 30px; }
+.lane .timeline button { padding: 8px 4px; font-size: .9rem; }
+.lane .timeline .st { font-size: .72rem; }
+
+/* Shared approval queue */
+.queue { border: 2px solid var(--blue); background: #EAF1FF; border-radius: var(--radius); padding: 16px 20px; }
+.queue p { margin: 4px 0 0; }
+.queue-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 10px; }
+.queue-list li { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; background: #fff; border-radius: 10px; padding: 10px 14px; }
+.queue-list .who { flex: 1 1 220px; font-weight: 700; }
+.queue-list button { color: var(--dark); border-color: var(--dark); }
+.queue-list button.primary { color: #fff; }
+.req .muted { margin: 0; }

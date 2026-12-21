@@ -148,3 +148,9 @@ test('splitRequirements trims and drops blank lines', () => {
   assert.deepEqual(splitRequirements('  one \n\n two\r\n   \nthree'), ['one', 'two', 'three']);
   assert.deepEqual(splitRequirements(''), []);
 });
+
+test('a lane rejected at the gate keeps its working time when local events reuse the last timestamp', () => {
+  const events = [ev(0), ev(9000), { at: 10000, type: 'gate', stage: 'deployer', status: 'waiting' },
+    { at: 10000, type: 'gate', stage: 'deployer', status: 'rejected' }, { at: 10000, type: 'end', outcome: 'rejected' }];
+  assert.equal(laneActiveMs(events), 10000);
+});

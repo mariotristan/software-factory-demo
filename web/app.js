@@ -1,26 +1,42 @@
-import { loadRecording, replay } from './player.js';
-import { STAGE_IDS, initialState, reduce } from './state.js';
+import { loadRecording, replay, loadBatch, replayAll } from './player.js';
+import { STAGE_IDS, initialBatch, reduceBatch, batchSummary, splitRequirements } from './state.js';
 import { typedSlice, parseTestSummary, progressFraction } from './motion.js';
 import { captionFor } from './captions.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
-const RECORDING_URL = params.get('rec') || 'recordings/fixture.json';
+const SINGLE_RECORDING = params.get('rec'); // ?rec=<url> plays one recording as a single lane
+const MANIFEST_URL = 'recordings/batch.json';
+const MAX_LANES = 4;
+const LIVE_PREFILL = [
+  'Add a discount code endpoint: POST /orders/:id/discount with {"code": "SAVE10"} applies 10% off; unknown codes return 400.',
+  'Add order cancellation: POST /orders/:id/cancel marks the order cancelled; cancelling an unknown order returns 404.',
+  'Reject empty orders: POST /orders with an empty items list returns 400.',
+].join('\n');
 
-let state = initialState();
+let batch = initialBatch([]);
+let lanes = []; // DOM handles, one per lane: { el, items, token, fill, status, title }
 let running = false;
-let selected = null;
+let mode = 'recorded';
+let liveTagged = false; // live batches tag events with `run`; a single live run does not
+let follow = 0; // lane whose stage changes the detail panel follows
+let selected = null; // { lane, stage }
+let pinned = false; // the user clicked a chip: stop auto-following
 let abort = null;
-let gateResolver = null;
-let currentMode = 'recorded';
+let recordedTitles = null;
+const heldGates = new Map(); // lane -> resolve (recorded mode: replay is held at the approval gate)
+const dropped = new Set(); // recorded lanes the presenter rejected: ignore their remaining events
 let motion = !matchMedia('(prefers-reduced-motion: reduce)').matches;
-const startedAt = new Map(); // item id -> performance.now() when it arrived, drives typing and ticking
+const startedAt = new Map(); // `${lane}:${stage}:log|out:${i}` -> performance.now() when it arrived
 let raf = 0;
-let captionShown = null;
 let lastPanelHtml = '';
+let lastQueueHtml = '';
+let captionShown = null;
 
-const esc = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const STATUS_TEXT = { idle: 'waiting', running: 'working…', done: 'done', failed: 'failed', waiting: 'needs you' };
+const cap = (s) => s[0].toUpperCase() + s.slice(1);
+const shorten = (s, n = 64) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 function showMessage(text) {
   $('message').hidden = !text;
@@ -31,7 +47,88 @@ const speedFactor = () => Number($('speed').value) || 1;
 const cps = () => (motion ? 90 * speedFactor() : 0);
 const elapsed = (id) => (startedAt.has(id) ? performance.now() - startedAt.get(id) : Infinity);
 
-// Returns { html, animating } for one output block; `id` keys its start time.
+// ---------- lanes ----------
+
+function buildLanes(titles) {
+  batch = initialBatch(titles);
+  $('lanes').innerHTML = titles.map((t, i) => `
+    <article class="lane" data-lane="${i}">
+      <header><h3>${esc(t)}</h3><span class="lane-status">waiting</span></header>
+      <div class="flow">
+        <div class="track" aria-hidden="true"><div class="track-fill"></div></div>
+        <div class="token idle" aria-hidden="true">Request</div>
+        <ol class="timeline" aria-label="Pipeline stages for ${esc(t)}">${STAGE_IDS.map((id) =>
+          `<li data-id="${id}"><button data-stage="${id}"><span class="name">${id}</span><span class="st"></span></button></li>`).join('')}</ol>
+      </div>
+    </article>`).join('');
+  lanes = [...$('lanes').children].map((el) => ({
+    el,
+    items: Object.fromEntries([...el.querySelectorAll('li')].map((li) => [li.dataset.id, li])),
+    token: el.querySelector('.token'),
+    fill: el.querySelector('.track-fill'),
+    status: el.querySelector('.lane-status'),
+  }));
+}
+
+function placeToken(lane, state) {
+  const { token, items } = lane;
+  const statuses = STAGE_IDS.map((id) => state.stages[id].status);
+  const started = statuses.some((s) => s !== 'idle') || state.outcome;
+  if (!started) { token.classList.add('idle'); return; }
+  let at = statuses.findIndex((s) => s === 'running' || s === 'waiting');
+  if (at < 0) {
+    const failedAt = statuses.indexOf('failed');
+    at = state.outcome === 'rejected' ? STAGE_IDS.indexOf('deployer') : failedAt >= 0 ? failedAt : Math.max(0, statuses.lastIndexOf('done'));
+  }
+  const li = items[STAGE_IDS[at]];
+  // When the chips wrap onto several rows (narrow screens), sit on the target chip's top edge so
+  // the token never covers another chip's label; otherwise float above the chip.
+  const wrapped = items.deployer.offsetTop > items.requirement.offsetTop + 4;
+  const x = wrapped ? li.offsetLeft + li.offsetWidth - token.offsetWidth - 6 : li.offsetLeft + li.offsetWidth / 2 - token.offsetWidth / 2;
+  const y = wrapped ? li.offsetTop - token.offsetHeight / 2 : li.offsetTop - token.offsetHeight - 10;
+  const first = token.classList.contains('idle');
+  if (first) token.style.transition = 'none';
+  token.style.transform = `translate(${x}px, ${y}px)`;
+  const fixing = !state.outcome && statuses[STAGE_IDS.indexOf('coder')] === 'running' && statuses[STAGE_IDS.indexOf('tester')] === 'failed';
+  token.textContent = { deployed: 'Shipped', rejected: 'Stopped', failed: 'Stopped' }[state.outcome] || (fixing ? 'Fixing' : 'Request');
+  token.classList.toggle('fixing', fixing);
+  token.classList.toggle('shipped', state.outcome === 'deployed');
+  token.classList.toggle('stopped', state.outcome === 'rejected' || state.outcome === 'failed');
+  if (first) { void token.offsetWidth; token.style.transition = ''; token.classList.remove('idle'); }
+}
+
+function laneLabel(state) {
+  if (state.outcome === 'deployed') return 'shipped';
+  if (state.outcome === 'rejected') return 'stopped by you';
+  if (state.outcome === 'failed') return 'stopped';
+  if (state.gate === 'waiting') return 'needs you';
+  const stage = STAGE_IDS.find((id) => state.stages[id].status === 'running');
+  const testsFailed = state.stages.tester.status === 'failed';
+  if (stage === 'coder' && testsFailed) return 'fixing…';
+  if (stage) return `${stage}…`;
+  return testsFailed ? 'tests failed' : 'waiting';
+}
+
+function renderLanes() {
+  batch.lanes.forEach((l, i) => {
+    const lane = lanes[i];
+    if (!lane) return;
+    for (const id of STAGE_IDS) {
+      const st = l.state.stages[id].status;
+      const isSel = selected && selected.lane === i && selected.stage === id;
+      lane.items[id].className = [st, isSel ? 'selected' : ''].join(' ').trim();
+      lane.items[id].querySelector('.st').textContent = STATUS_TEXT[st];
+    }
+    lane.fill.style.width = `${progressFraction(STAGE_IDS.map((id) => l.state.stages[id].status)) * 100}%`;
+    lane.status.textContent = laneLabel(l.state);
+    lane.el.classList.toggle('shipped', l.state.outcome === 'deployed');
+    lane.el.classList.toggle('stopped', l.state.outcome === 'rejected' || l.state.outcome === 'failed');
+    placeToken(lane, l.state);
+  });
+}
+
+// ---------- detail panel ----------
+
 function renderOutput(o, id) {
   if (o.kind === 'tests') {
     const sum = parseTestSummary(o.content);
@@ -58,138 +155,123 @@ function renderOutput(o, id) {
   return { html: `<div><span class="kind">${esc(o.kind)}</span><pre>${esc(text)}${caret}</pre></div>`, animating };
 }
 
-const items = {}; // stage id -> <li>
-function buildTimeline() {
-  $('timeline').innerHTML = STAGE_IDS.map((id) =>
-    `<li data-id="${id}"><button data-stage="${id}"><span class="name">${id}</span><span class="st"></span></button></li>`).join('');
-  for (const li of $('timeline').children) items[li.dataset.id] = li;
-}
-
-function placeToken() {
-  const token = $('token');
-  const statuses = STAGE_IDS.map((id) => state.stages[id].status);
-  const started = statuses.some((s) => s !== 'idle') || state.outcome;
-  if (!started) { token.classList.add('idle'); return; }
-  let at = statuses.findIndex((s) => s === 'running' || s === 'waiting');
-  if (at < 0) at = Math.max(0, statuses.lastIndexOf('done'));
-  const li = items[STAGE_IDS[at]];
-  const x = li.offsetLeft + li.offsetWidth / 2 - token.offsetWidth / 2;
-  const y = li.offsetTop - token.offsetHeight - 10;
-  const first = token.classList.contains('idle');
-  if (first) token.style.transition = 'none';
-  token.style.transform = `translate(${x}px, ${y}px)`;
-  const fixing = !state.outcome && statuses[STAGE_IDS.indexOf('coder')] === 'running' && statuses[STAGE_IDS.indexOf('tester')] === 'failed';
-  token.textContent = { deployed: 'Shipped', rejected: 'Stopped', failed: 'Stopped' }[state.outcome] || (fixing ? 'Fixing' : 'Request');
-  token.classList.toggle('fixing', fixing);
-  token.classList.toggle('shipped', state.outcome === 'deployed');
-  token.classList.toggle('stopped', state.outcome === 'rejected' || state.outcome === 'failed');
-  if (first) { void token.offsetWidth; token.style.transition = ''; token.classList.remove('idle'); }
-}
-
-function renderCaption() {
-  const info = selected ? captionFor(state.stages, selected) : null;
+function renderPanel() {
+  const l = selected && batch.lanes[selected.lane];
+  const info = l ? captionFor(l.state.stages, selected.stage) : null;
   $('caption').hidden = !info;
   if (info && captionShown !== info) {
     $('caption').innerHTML = `<p><strong>What's happening.</strong> ${esc(info.what)}</p><p><strong>Why it matters.</strong> ${esc(info.why)}</p>`;
   }
   captionShown = info;
+  if (!l) return false;
+
+  const key = `${selected.lane}:${selected.stage}`;
+  const s = l.state.stages[selected.stage];
+  const multi = batch.lanes.length > 1;
+  $('panel-title').textContent = `${multi ? `${l.title} · ` : ''}${cap(selected.stage)} agent`;
+  let animating = false;
+  const logs = s.logs.map((t, i) => {
+    const text = typedSlice(t, elapsed(`${key}:log:${i}`), cps());
+    if (text.length < t.length) animating = true;
+    return `<li>${esc(text)}${text.length < t.length ? '<span class="caret"></span>' : ''}</li>`;
+  });
+  const outs = s.outputs.map((o, i) => {
+    const r = renderOutput(o, `${key}:out:${i}`);
+    if (r.animating) animating = true;
+    return r.html;
+  });
+  let html = (logs.length ? `<ul class="log">${logs.join('')}</ul>` : '') + outs.join('') || '<p class="muted">Nothing yet.</p>';
+  if (l.state.outcome) {
+    const text = { deployed: 'Deployed to staging.', rejected: 'You stopped the deploy. Nothing shipped.', failed: 'The run stopped before deploy. Nothing shipped.' }[l.state.outcome];
+    html += `<p class="outcome">${text}</p>`;
+  }
+  if (html !== lastPanelHtml) { $('panel-body').innerHTML = html; lastPanelHtml = html; }
+  return animating;
+}
+
+// ---------- approval queue and summary ----------
+
+function renderQueue() {
+  const waiting = batch.lanes.map((l, i) => ({ l, i })).filter(({ l }) => l.state.gate === 'waiting' && !l.state.outcome);
+  const html = waiting.map(({ l, i }) => `<li data-lane="${i}"><span class="who">${esc(l.title)}</span>
+      <button class="primary" data-act="approve">Approve deploy</button><button data-act="reject">Reject</button></li>`).join('');
+  $('queue').hidden = waiting.length === 0;
+  if (html !== lastQueueHtml) { $('queue-list').innerHTML = html; lastQueueHtml = html; }
+}
+
+function renderSummary() {
+  const total = batch.lanes.length;
+  const ended = batch.lanes.filter((l) => l.state.outcome);
+  const sum = batchSummary(batch);
+  $('m-shipped').textContent = total && ended.length ? `${sum.shipped}/${total}` : '—';
+  $('m-stopped').textContent = total && ended.length ? String(sum.stopped) : '—';
+  const t = batchSummary({ lanes: ended }); // times only from lanes that have finished
+  $('m-time').textContent = ended.length ? `${t.parallelSeconds}s` : '—';
+  $('m-time-note').textContent = ended.length > 1
+    ? `in parallel, instead of ${t.sequentialSeconds}s one after another`
+    : 'time from requests to staging';
+  const fixes = batch.lanes.reduce((n, l) => n + (l.state.metrics?.fixes ?? 0), 0);
+  $('m-fixes').textContent = ended.length ? String(fixes) : '—';
 }
 
 function render() {
-  for (const id of STAGE_IDS) {
-    const st = state.stages[id].status;
-    items[id].className = [st, id === selected ? 'selected' : ''].join(' ').trim();
-    items[id].querySelector('.st').textContent = STATUS_TEXT[st];
-  }
-  $('track-fill').style.width = `${progressFraction(STAGE_IDS.map((id) => state.stages[id].status)) * 100}%`;
-  placeToken();
-  renderCaption();
-
-  let animating = false;
-  const s = selected && state.stages[selected];
-  if (s) {
-    $('panel-title').textContent = `${selected[0].toUpperCase()}${selected.slice(1)} agent`;
-    const logs = s.logs.map((l, i) => {
-      const text = typedSlice(l, elapsed(`${selected}:log:${i}`), cps());
-      if (text.length < l.length) animating = true;
-      return `<li>${esc(text)}${text.length < l.length ? '<span class="caret"></span>' : ''}</li>`;
-    });
-    const outs = s.outputs.map((o, i) => {
-      const r = renderOutput(o, `${selected}:out:${i}`);
-      if (r.animating) animating = true;
-      return r.html;
-    });
-    let html = (logs.length ? `<ul class="log">${logs.join('')}</ul>` : '') + outs.join('') || '<p class="muted">Nothing yet.</p>';
-    if (state.outcome) {
-      const text = { deployed: 'Deployed to staging.', rejected: 'You stopped the deploy. Nothing shipped.', failed: 'The run stopped before deploy. Nothing shipped.' }[state.outcome];
-      html += `<p class="outcome">${text}</p>`;
-    }
-    if (html !== lastPanelHtml) { $('panel-body').innerHTML = html; lastPanelHtml = html; }
-  }
-  $('gate').hidden = state.gate !== 'waiting';
-  $('m-cycle').textContent = state.metrics ? state.metrics.cycleSeconds : '—';
-  $('m-fixes').textContent = state.metrics ? state.metrics.fixes : '—';
-  $('m-checks').textContent = state.metrics ? `${state.metrics.checksPassed}/${state.metrics.checksTotal}` : '—';
+  renderLanes();
+  const animating = renderPanel();
+  renderQueue();
+  renderSummary();
   $('run').disabled = running;
-  if (state.error) showMessage(`Something went wrong: ${state.error}`);
+  const err = batch.lanes.find((l) => l.state.error);
+  if (err) showMessage(`Something went wrong${batch.lanes.length > 1 ? ` in "${err.title}"` : ''}: ${err.state.error}`);
   if (animating && !raf) raf = requestAnimationFrame(() => { raf = 0; render(); });
 }
 
+// ---------- events ----------
+
 function apply(e) {
-  state = reduce(state, e);
-  if (e.type === 'log') startedAt.set(`${e.stage}:log:${state.stages[e.stage].logs.length - 1}`, performance.now());
-  if (e.type === 'output') startedAt.set(`${e.stage}:out:${state.stages[e.stage].outputs.length - 1}`, performance.now());
-  if (e.type === 'stage' && e.status !== 'idle') selected = e.stage;
+  const lane = e.run === undefined ? 0 : e.run;
+  batch = reduceBatch(batch, e);
+  const l = batch.lanes[lane];
+  if (!l) return;
+  if (e.type === 'log') startedAt.set(`${lane}:${e.stage}:log:${l.state.stages[e.stage].logs.length - 1}`, performance.now());
+  if (e.type === 'output') startedAt.set(`${lane}:${e.stage}:out:${l.state.stages[e.stage].outputs.length - 1}`, performance.now());
+  if (e.type === 'stage' && e.status !== 'idle' && !pinned && lane === follow) selected = { lane, stage: e.stage };
   render();
 }
 
-function onEvent(e) {
+// Recorded mode: an event from a lane the presenter rejected is ignored; a gate holds only its own lane.
+function onRecordedEvent(e) {
+  if (dropped.has(e.run)) return;
   apply(e);
-  if (e.type === 'gate' && e.status === 'waiting') {
-    return new Promise((resolve) => { gateResolver = resolve; });
-  }
+  if (e.type === 'gate' && e.status === 'waiting') return new Promise((resolve) => { heldGates.set(e.run, resolve); });
 }
 
-function decide(approved) {
-  if (currentMode === 'live') {
-    fetch('/api/approve', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ approved }) })
+function decide(lane, approved) {
+  if (mode === 'live') {
+    const body = liveTagged ? { approved, run: lane } : { approved };
+    fetch('/api/approve', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
       .catch((err) => showMessage(`Could not reach the server: ${err.message}`));
     return;
   }
-  if (!gateResolver) return;
-  const resolve = gateResolver;
-  gateResolver = null;
-  if (approved) {
-    resolve();
-  } else {
-    abort?.abort();
-    apply({ at: 0, type: 'gate', stage: 'deployer', status: 'rejected' });
-    apply({ at: 0, type: 'stage', stage: 'deployer', status: 'idle' });
-    apply({ at: 0, type: 'end', outcome: 'rejected' });
-    resolve();
+  const release = heldGates.get(lane);
+  if (!release) return;
+  heldGates.delete(lane);
+  if (!approved) {
+    // Stamp local events with the lane's last real time so the lane's active time stays right.
+    const at = batch.lanes[lane].events.at(-1)?.at ?? 0;
+    apply({ at, type: 'gate', stage: 'deployer', status: 'rejected', run: lane });
+    apply({ at, type: 'stage', stage: 'deployer', status: 'idle', run: lane });
+    apply({ at, type: 'end', outcome: 'rejected', run: lane });
+    dropped.add(lane);
   }
+  release();
 }
 
-async function runLive(signal) {
-  const status = await fetch('/api/status').then((r) => r.json()).catch(() => null);
-  if (!status?.live) {
-    showMessage('Live mode needs ANTHROPIC_API_KEY on the server. Switch to Recorded.');
-    return;
-  }
-  const res = await fetch('/api/run', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ requirement: $('requirement').value }),
-    signal,
-  });
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new Error(body.error || `Server error (HTTP ${res.status})`);
-  }
+async function readStream(res, signal) {
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buf = '';
   for (;;) {
+    if (signal.aborted) return;
     const { value, done } = await reader.read();
     if (done) break;
     buf += decoder.decode(value, { stream: true });
@@ -202,57 +284,138 @@ async function runLive(signal) {
   }
 }
 
+async function runLive(signal) {
+  const reqs = splitRequirements($('requirement').value);
+  if (reqs.length === 0) { showMessage('Add at least one request.'); return; }
+  if (reqs.length > MAX_LANES) { showMessage(`Up to ${MAX_LANES} requests at a time.`); return; }
+  const status = await fetch('/api/status').then((r) => r.json()).catch(() => null);
+  if (!status?.live) {
+    showMessage('Live mode needs ANTHROPIC_API_KEY on the server. Switch to Recorded.');
+    return;
+  }
+  liveTagged = reqs.length > 1;
+  buildLanes(reqs.map((r) => shorten(r)));
+  render();
+  const res = await fetch(liveTagged ? '/api/batch' : '/api/run', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(liveTagged ? { requirements: reqs } : { requirement: reqs[0] }),
+    signal,
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.error || `Server error (HTTP ${res.status})`);
+  }
+  await readStream(res, signal);
+}
+
+async function runRecorded(signal) {
+  const speed = speedFactor();
+  if (SINGLE_RECORDING) {
+    const events = await loadRecording(SINGLE_RECORDING);
+    buildLanes(['Work item']);
+    render();
+    await replay(events, (e) => onRecordedEvent({ ...e, run: 0 }), { speed, signal });
+    return;
+  }
+  const loaded = await loadBatch(MANIFEST_URL);
+  buildLanes(loaded.map((l) => l.title));
+  render();
+  await replayAll(loaded.map((l) => l.events), onRecordedEvent, { speed, signal });
+}
+
+function clearTransient() {
+  startedAt.clear();
+  heldGates.clear();
+  dropped.clear();
+  lastPanelHtml = '';
+  lastQueueHtml = '';
+  captionShown = null;
+  selected = null;
+  pinned = false;
+  follow = 0;
+}
+
 async function run() {
   if (running) return;
   running = true;
   showMessage('');
-  state = initialState();
-  selected = null;
-  startedAt.clear();
-  lastPanelHtml = '';
-  captionShown = null;
+  clearTransient();
+  mode = document.querySelector('input[name=mode]:checked').value;
   abort = new AbortController();
+  const signal = abort.signal;
   render();
-  currentMode = document.querySelector('input[name=mode]:checked').value;
   try {
-    if (currentMode === 'live') {
-      await runLive(abort.signal);
-    } else {
-      const events = await loadRecording(RECORDING_URL);
-      await replay(events, onEvent, { speed: Number($('speed').value), signal: abort.signal });
-    }
+    await (mode === 'live' ? runLive(signal) : runRecorded(signal));
   } catch (err) {
-    if (err.name === 'AbortError') return;
-    showMessage(err.message);
+    if (err.name !== 'AbortError' && !signal.aborted) showMessage(err.message);
   } finally {
-    running = false;
-    gateResolver = null;
-    render();
+    if (abort?.signal === signal) { running = false; render(); }
   }
 }
 
 function reset() {
-  abort?.abort(); // in live mode this drops the connection, which makes the server reject any waiting gate
-  if (currentMode !== 'live') decide(true); // release a local replay that is held at the gate
+  abort?.abort(); // live: drops the connection, so the server rejects every waiting gate (never an approve)
+  for (const release of heldGates.values()) release(); // recorded: free lanes held at a gate so they can stop
   running = false;
-  state = initialState();
-  selected = null;
-  startedAt.clear();
-  lastPanelHtml = '';
-  captionShown = null;
+  clearTransient();
   showMessage('');
   $('panel-title').textContent = 'Pick a stage';
-  $('panel-body').innerHTML = '<p class="muted">Press <strong>Run pipeline</strong> to start. Each agent reports here as it works.</p>';
+  $('panel-body').innerHTML = '<p class="muted">Press <strong>Run pipeline</strong> to start. Click any stage to see what that agent did.</p>';
+  showIdleLanes();
+}
+
+// ---------- idle board and mode switching ----------
+
+async function showIdleLanes() {
+  let titles = [];
+  if (mode === 'live') {
+    titles = splitRequirements($('requirement').value).slice(0, MAX_LANES).map((r) => shorten(r));
+  } else if (SINGLE_RECORDING) {
+    titles = ['Work item'];
+  } else {
+    recordedTitles ??= await loadBatch(MANIFEST_URL).then((ls) => ls.map((l) => l.title)).catch(() => []);
+    titles = recordedTitles;
+  }
+  if (running) return;
+  buildLanes(titles);
+  $('recorded-note').textContent = mode === 'recorded' && titles.length > 1
+    ? `${titles.length} work items run together: ${titles.join('; ')}.`
+    : mode === 'recorded' ? 'One work item.' : '';
   render();
 }
 
+function applyMode() {
+  mode = document.querySelector('input[name=mode]:checked').value;
+  const live = mode === 'live';
+  $('requirement').hidden = !live;
+  $('req-help').hidden = !live;
+  $('recorded-note').hidden = live;
+  $('req-label').textContent = live ? 'The requests (one per line)' : 'The requests';
+  if (live && !$('requirement').value) $('requirement').value = LIVE_PREFILL;
+  if (!running) showIdleLanes();
+}
+
+// ---------- wiring ----------
+
 $('run').addEventListener('click', run);
 $('reset').addEventListener('click', reset);
-$('approve').addEventListener('click', () => decide(true));
-$('reject').addEventListener('click', () => decide(false));
-$('timeline').addEventListener('click', (ev) => {
+for (const radio of document.querySelectorAll('input[name=mode]')) radio.addEventListener('change', applyMode);
+$('requirement').addEventListener('input', () => { if (!running && mode === 'live') showIdleLanes(); });
+$('queue-list').addEventListener('click', (ev) => {
+  const btn = ev.target.closest('button[data-act]');
+  if (!btn) return;
+  decide(Number(btn.closest('li').dataset.lane), btn.dataset.act === 'approve');
+});
+$('lanes').addEventListener('click', (ev) => {
   const b = ev.target.closest('button[data-stage]');
-  if (b) { selected = b.dataset.stage; render(); }
+  if (!b) return;
+  const lane = Number(b.closest('.lane').dataset.lane);
+  selected = { lane, stage: b.dataset.stage };
+  follow = lane;
+  pinned = true;
+  lastPanelHtml = '';
+  render();
 });
 $('motion').checked = motion;
 document.body.classList.toggle('no-motion', !motion);
@@ -262,7 +425,7 @@ $('motion').addEventListener('change', () => {
   render();
 });
 addEventListener('resize', () => render());
-buildTimeline();
+
 $('live-label').classList.add('disabled');
 $('live-label').title = 'Live mode runs locally';
 fetch('/api/status').then((r) => (r.ok ? r.json() : null)).then((s) => {
@@ -271,4 +434,4 @@ fetch('/api/status').then((r) => (r.ok ? r.json() : null)).then((s) => {
   $('live-label').classList.remove('disabled');
   $('live-label').title = s.live ? 'Real agents, real tests' : 'Needs ANTHROPIC_API_KEY on the server';
 }).catch(() => {});
-render();
+applyMode();
