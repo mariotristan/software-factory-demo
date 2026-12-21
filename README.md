@@ -1,3 +1,53 @@
-# Software Factory Demo
+# Software factory demo
 
-(Docs coming in Task 8.)
+A short, interactive demo of an AI-agent pipeline: a plain-English request goes in, and a team of agents plans it, writes the code, runs the tests, reviews it for security problems, and—once a person approves—deploys it to staging.
+
+It runs in two modes from the same screen:
+
+- **Recorded** (default): replays a captured run. It works offline, needs no keys, and can't fail mid-demo. This is the mode published on GitHub Pages.
+- **Live**: real Claude-powered agents work on a small sample orders API, and the tests really run. It runs locally and needs an API key.
+
+The deploy stage is simulated. Nothing is sent to a cloud account.
+
+## Run the recorded demo
+
+```bash
+python3 -m http.server -d web 8080
+# open http://localhost:8080
+```
+
+## Run live mode
+
+You need Node 20 or newer and an Anthropic API key. Set the key in your shell, never in a file in this repo:
+
+```bash
+export ANTHROPIC_API_KEY=...   # your key
+npm start
+# open http://127.0.0.1:8787 and choose Live
+```
+
+If the key is missing, the Live option explains what to do and Recorded keeps working.
+
+## Record a new run
+
+```bash
+export ANTHROPIC_API_KEY=...
+node scripts/record.js
+```
+
+This runs the real pipeline on the canned request and saves it to `web/recordings/discount-code.json`. To make it the default replay, change `RECORDING_URL` in `web/app.js`.
+
+## Tests
+
+```bash
+npm test          # player, UI state, sandbox, pipeline, server, recordings
+npm run sample:test   # the sample orders app the agents work on
+```
+
+## How it fits together
+
+- `web/` — the page. It turns a stream of events (stage changes, logs, outputs, the approval gate, metrics) into the pipeline view.
+- `server/` — live mode: agents, the pipeline, a sandbox that applies the coder's files and runs the tests, and a small server that streams events to the page.
+- `sample-app/` — the small orders API the agents change.
+- `scripts/record.js` — captures a live run as a recording.
+- `docs/` — the design and the implementation plan.
