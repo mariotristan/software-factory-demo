@@ -17,7 +17,8 @@ function reasonFor(state) {
   if (state.outcome === 'stopped') return 'Stopped by you before it finished.';
   if (state.outcome === 'failed') {
     const stage = STAGE_IDS.find((id) => state.stages[id].status === 'failed');
-    const detail = stage === 'security' ? firstFinding(lastOutput(state, 'security', 'findings')?.content) : '';
+    const detail = stage === 'security' ? firstFinding(lastOutput(state, 'security', 'findings')?.content)
+      : stage === 'tester' ? (state.stages.tester.logs.at(-1) ?? '') : '';
     const where = stage ? `Stopped at ${stage}` : 'Stopped';
     return `${where}${detail ? `: ${detail}` : '.'}`.replace(/\.?$/, '.');
   }

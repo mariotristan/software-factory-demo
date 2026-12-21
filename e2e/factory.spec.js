@@ -194,6 +194,18 @@ test('Results opens with what shipped: items with reasons, and the files that sh
   await expect(page.locator('#shipped-files')).toContainText('touched by more than one item');
 });
 
+test('failure drill: the tester gives up, a person is told, and the other item still ships', async ({ page }) => {
+  const errors = await open(page);
+  await page.selectOption('#scenario', 'drill');
+  await expect(page.locator('#request-list li')).toHaveCount(2);
+  await page.click('#run');
+  await expect.poll(async () => { await approveAll(page); return page.locator('#m-shipped').textContent(); }).toBe('1/2');
+  await expect(page.locator('.lane').nth(1).locator('.lane-status')).toHaveText(/failed/i);
+  await page.getByRole('tab', { name: 'Results' }).click();
+  await expect(page.locator('#shipped-items li').nth(1)).toContainText('Stopped at tester: Still failing after 2 fix attempts. A person needs to look at this.');
+  expect(errors).toEqual([]);
+});
+
 test('Results lists cost and time per item and compares shipped items with a manual estimate', async ({ page }) => {
   await open(page);
   await page.click('#run');

@@ -112,6 +112,10 @@ test('still failing after two fix attempts ends failed without an error event', 
   assert.equal(events.some((e) => e.type === 'error'), false);
   assert.equal(end(events).outcome, 'failed');
   assert.equal(tmpCount(), before, 'sandbox cleaned up on failure');
+  const handoff = events.filter((e) => e.type === 'log' && e.stage === 'tester').at(-1);
+  assert.match(handoff.text, /after 2 fix attempts/, 'says why it stopped');
+  assert.match(handoff.text, /person/, 'and who needs to look');
+  assert.ok(events.indexOf(handoff) < events.indexOf(end(events)), 'before the end event');
 });
 
 test('malformed coder JSON emits error and ends failed', async () => {

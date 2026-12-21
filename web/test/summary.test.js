@@ -50,3 +50,12 @@ test('a rejected item says it was rejected at approval', () => {
   const s = shippedSummary(build(lane(0, [{ at: 1, type: 'end', outcome: 'rejected' }])));
   assert.match(s.items[0].reason, /rejected/i);
 });
+
+test('an item the tester gave up on says what the tester reported last', () => {
+  const s = shippedSummary(build(lane(0, [
+    { at: 1, type: 'log', stage: 'tester', text: 'FAIL third order gets 5% off' },
+    { at: 2, type: 'log', stage: 'tester', text: 'Still failing after 2 fix attempts. A person needs to look at this.' },
+    { at: 3, type: 'stage', stage: 'tester', status: 'failed' },
+    { at: 4, type: 'end', outcome: 'failed' }])));
+  assert.equal(s.items[0].reason, 'Stopped at tester: Still failing after 2 fix attempts. A person needs to look at this.');
+});

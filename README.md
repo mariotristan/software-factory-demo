@@ -66,6 +66,8 @@ The Results tab also has a **cost and time table with one row per item** (outcom
 
 The Results tab opens with **What shipped**: how many items shipped, each item's outcome with the reason when one stopped (for example the security finding that blocked it), and a table of the files the shipped items changed. A file touched by more than one shipped item is flagged.
 
+The **Scenario** menu includes *One request the tester cannot fix*: a loyalty-discount request whose tests keep failing. The coder tries twice (the `maxFixes` rule), then the factory stops and says a person needs to look at it, while the other item ships. It shows the factory fails safely.
+
 ## Keyboard and screen readers
 
 Everything is reachable with the keyboard. When you approve, reject or settle a conflict, focus stays in the "Waiting for you" list (on the same button if it is still there, otherwise the next one) and moves to the work items when the list is empty, so you never lose your place. A hidden live region announces what needs attention in short sentences ("Discount code needs your approval", "Two items conflict", "Discount code shipped"), and choosing an agent or a stage reads out what it does. Stage buttons read as "Coder done", work items are labelled groups, and decorative characters are hidden from assistive technology. The audit and what it fixed are in `docs/accessibility.md`, and axe runs in the browser tests on every push.

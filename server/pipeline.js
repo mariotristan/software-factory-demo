@@ -84,6 +84,7 @@ export async function runPipeline({ llm: model, requirement, srcDir, emit, waitF
         if (tests.failed === 0) break;
         stage('tester', 'failed');
         if (fixes >= policy.maxFixes) {
+          send({ type: 'log', stage: 'tester', text: `Still failing after ${fixes} fix attempt${fixes === 1 ? '' : 's'}. A person needs to look at this.` });
           send({ type: 'end', outcome: 'failed' });
           return;
         }

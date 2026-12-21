@@ -1,0 +1,13 @@
+{
+ "lanes": [
+  {
+   "title": "Order cancellation",
+   "url": "clean-run.json"
+  },
+  {
+   "title": "Loyalty discount for repeat customers",
+   "url": "tester-gives-up.json"
+  }
+ ],
+ "conflicts": []
+}

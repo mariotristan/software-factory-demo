@@ -8,8 +8,8 @@ import { validateEvents } from '../validate.js';
 const DIR = new URL('../recordings/', import.meta.url);
 const TYPES = new Set(['stage', 'log', 'output', 'gate', 'metrics', 'usage', 'error', 'end']);
 const STAGES = new Set(['requirement', 'planner', 'coder', 'tester', 'security', 'deployer']);
-const files = readdirSync(DIR).filter((f) => f.endsWith('.json') && f !== 'batch.json' && f !== 'conflict-batch.json');
-const EXPECTED_OUTCOME = { 'security-stop.json': 'failed' }; // every other recording ends deployed
+const files = readdirSync(DIR).filter((f) => f.endsWith('.json') && f !== 'batch.json' && f !== 'conflict-batch.json' && f !== 'failure-drill.json');
+const EXPECTED_OUTCOME = { 'security-stop.json': 'failed', 'tester-gives-up.json': 'failed' }; // every other recording ends deployed
 
 test('at least one recording ships with the demo', () => assert.ok(files.length > 0));
 
@@ -107,4 +107,22 @@ test('conflict-batch.json scripts an agent merge that covers both requests', () 
   assert.ok(c.merge && c.merge.log && c.merge.diff.includes('+++ src/orders.js'));
   assert.match(c.merge.diff, /free/i);
   assert.match(c.merge.diff, /\$?10|flat/i);
+});
+
+test('tester-gives-up.json runs out of fix attempts, says why and hands over to a person', () => {
+  const events = JSON.parse(readFileSync(new URL('tester-gives-up.json', DIR), 'utf8'));
+  const runs = events.filter((e) => e.type === 'output' && e.kind === 'tests');
+  assert.equal(runs.length, 3, 'first run plus two fix attempts');
+  assert.ok(runs.every((r) => /[1-9]\d* failed/.test(r.content)), 'never goes green');
+  const stages = events.filter((e) => e.type === 'stage').map((e) => `${e.stage}:${e.status}`);
+  assert.ok(!stages.some((x) => x.startsWith('security') || x.startsWith('deployer')), 'never reaches security or deploy');
+  const last = events.filter((e) => e.type === 'log').at(-1);
+  assert.match(last.text, /after 2 fix attempts.*person/);
+});
+
+test('failure-drill.json pairs the failing item with one that ships and names real files', () => {
+  const m = JSON.parse(readFileSync(new URL('failure-drill.json', DIR), 'utf8'));
+  assert.equal(m.lanes.length, 2);
+  for (const l of m.lanes) assert.ok(files.includes(l.url), `${l.url} exists`);
+  assert.ok(m.lanes.some((l) => l.url === 'tester-gives-up.json'));
 });

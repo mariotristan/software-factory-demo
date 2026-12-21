@@ -19,6 +19,7 @@ const SINGLE_RECORDING = params.get('rec'); // ?rec=<url> plays one recording as
 const SCENARIOS = {
   three: 'recordings/batch.json',
   conflict: 'recordings/conflict-batch.json',
+  drill: 'recordings/failure-drill.json',
 };
 let loadedRun = null; // a run opened from a file: { lanes, conflicts }
 const store = (() => { try { return localStorage; } catch { return null; } })();
