@@ -282,8 +282,19 @@ function renderPanel() {
 
 function conflictCardsHtml() {
   const blocked = blockedLanes(batch);
-  return batch.conflicts.filter((c) => (c.status === 'open' || c.status === 'merging') && c.runs.every((r) => blocked.has(r))).map((c) => {
+  const visible = (c) => (c.status === 'open' || c.status === 'merging')
+    && (c.shipped !== null && c.shipped !== undefined ? blocked.has(c.runs.find((r) => r !== c.shipped)) : c.runs.every((r) => blocked.has(r)));
+  return batch.conflicts.filter(visible).map((c) => {
     const [a, b] = c.runs;
+    if (c.shipped !== null && c.shipped !== undefined) {
+      const waiting = c.runs.find((r) => r !== c.shipped);
+      const d = c.details.find((x) => x.run === waiting);
+      const merging = c.status === 'merging';
+      return `<li class="conflict" data-runs="${a},${b}"><p class="who"><strong>This change conflicts with work that already shipped.</strong> "${esc(batch.lanes[waiting].title)}" and "${esc(batch.lanes[c.shipped].title)}" both rewrite ${esc(c.files.join(', ') || 'the same code')}, and the second one was approved first. ${merging ? 'An agent is rebuilding this change on top of the shipped one and running the tests&hellip;' : 'Have an agent rebuild this change on top of the shipped one, or reject it.'}</p>
+        ${c.note ? `<p class="note">The rebase did not work: ${esc(c.note)} You can still reject this change.</p>` : ''}
+        ${d ? `<div class="sides"><div class="side"><h4>${esc(batch.lanes[waiting].title)} (waiting)</h4>${diffHtml(d.snippet, { snippet: true })}</div></div>` : ''}
+        ${merging ? '' : `<p class="merge-row">${mode === 'live' ? `<button class="primary" data-act="rebase" data-runs="${a},${b}" aria-label="Rebuild this change on top of the shipped one">Rebuild on the shipped change</button> ` : ''}<button data-act="reject-conflict" data-lane="${waiting}" aria-label="Reject: ${esc(batch.lanes[waiting].title)}">Reject this change</button></p>`}</li>`;
+    }
     const merging = c.status === 'merging';
     const side = (run) => {
       const d = c.details.find((x) => x.run === run);
@@ -423,6 +434,7 @@ function announceRecordedConflicts() {
 // The presenter (or you, live) keeps one of two clashing changes; the other is not shipped.
 function resolveConflict(runs, keep) {
   if (keep === 'merge' && runMode !== 'live') { playRecordedMerge(runs); return; }
+  if (keep === 'rebase' && runMode !== 'live') return; // only live runs can have shipped work to rebase on
   const drop = runs.find((r) => r !== keep);
   if (runMode === 'live') {
     fetch('/api/resolve', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ runs, keep }) })
@@ -654,8 +666,9 @@ $('requirement').addEventListener('input', () => { if (!running && mode === 'liv
 $('queue-list').addEventListener('click', (ev) => {
   const btn = ev.target.closest('button[data-act]');
   if (!btn) return;
-  if (btn.dataset.act === 'keep' || btn.dataset.act === 'merge') {
-    resolveConflict(btn.dataset.runs.split(',').map(Number), btn.dataset.act === 'merge' ? 'merge' : Number(btn.dataset.keep));
+  if (btn.dataset.act === 'reject-conflict') { decide(Number(btn.dataset.lane), false); return; }
+  if (['keep', 'merge', 'rebase'].includes(btn.dataset.act)) {
+    resolveConflict(btn.dataset.runs.split(',').map(Number), btn.dataset.act === 'keep' ? Number(btn.dataset.keep) : btn.dataset.act);
     return;
   }
   decide(Number(btn.closest('li').dataset.lane), btn.dataset.act === 'approve');

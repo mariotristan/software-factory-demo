@@ -63,7 +63,8 @@ function reduceConflict(batch, e) {
   const same = (c) => c.runs[0] === e.runs[0] && c.runs[1] === e.runs[1];
   if (e.status === 'found') {
     if ((batch.conflicts ?? []).some((c) => same(c) && c.status === 'open')) return batch;
-    const conflict = { runs: [...e.runs], files: e.files ?? [], details: e.details ?? [], status: 'open', keep: null };
+    const shipped = Number.isInteger(e.shipped) && e.runs.includes(e.shipped) ? e.shipped : null; // set when one side already shipped
+    const conflict = { runs: [...e.runs], files: e.files ?? [], details: e.details ?? [], status: 'open', keep: null, shipped };
     return { ...batch, conflicts: [...(batch.conflicts ?? []), conflict] };
   }
   if (e.status === 'merging') {
@@ -83,7 +84,13 @@ export function blockedLanes(batch) {
   const waiting = (i) => batch.lanes[i].state.gate === 'waiting' && !batch.lanes[i].state.outcome;
   const out = new Set();
   for (const c of batch.conflicts ?? []) {
-    if ((c.status === 'open' || c.status === 'merging') && c.runs.every(waiting)) c.runs.forEach((r) => out.add(r));
+    if (c.status !== 'open' && c.status !== 'merging') continue;
+    if (c.shipped !== null && c.shipped !== undefined) { // one side already shipped: only the waiting side is held
+      const other = c.runs.find((r) => r !== c.shipped);
+      if (waiting(other)) out.add(other);
+    } else if (c.runs.every(waiting)) {
+      c.runs.forEach((r) => out.add(r));
+    }
   }
   return out;
 }

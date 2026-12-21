@@ -43,17 +43,24 @@ function readJson(req) {
   });
 }
 
-// Lanes whose change clashes with another lane that is also waiting at its gate.
-const openConflicts = (run) => run.conflicts.filter((c) => !c.resolved && c.runs.every((r) => run.gates.has(r)));
-const isBlocked = (run, lane) => openConflicts(run).some((c) => c.runs.includes(lane));
+// A conflict is open until it is resolved and while the lane that can still be decided is waiting.
+// When one side already shipped, only the other side matters.
+const waitingSide = (c) => (c.shipped === undefined ? null : c.runs.find((r) => r !== c.shipped));
+const openConflicts = (run) => run.conflicts.filter((c) => !c.resolved && (c.shipped === undefined ? c.runs.every((r) => run.gates.has(r)) : run.gates.has(waitingSide(c))));
+const isBlocked = (run, lane) => openConflicts(run).some((c) => (c.shipped === undefined ? c.runs.includes(lane) : waitingSide(c) === lane));
 
-// Compares the lanes now waiting for approval and tells the page about each new clash once.
+// Compares the lanes now waiting for approval, and each of them with work that already shipped,
+// and tells the page about each new clash once.
 function announceConflicts(run) {
-  const waiting = [...run.gates.keys()].map((r) => ({ run: r, ...(run.changes.get(r) ?? { changes: {} }) }));
-  for (const c of findConflicts(waiting)) {
+  const entry = (r, store) => ({ run: r, ...(store.get(r) ?? { changes: {} }) });
+  const lanes = [...[...run.gates.keys()].map((r) => entry(r, run.changes)), ...[...run.shipped.keys()].map((r) => entry(r, run.shipped))];
+  for (const c of findConflicts(lanes)) {
+    const shipped = c.runs.filter((r) => run.shipped.has(r));
+    if (shipped.length === 2) continue; // both already out: nothing left to decide
     if (run.conflicts.some((k) => k.runs[0] === c.runs[0] && k.runs[1] === c.runs[1] && !k.resolved)) continue;
-    run.conflicts.push({ ...c, resolved: false });
-    run.write({ at: Date.now() - run.t0, type: 'conflict', status: 'found', ...c });
+    const extra = shipped.length ? { shipped: shipped[0] } : {};
+    run.conflicts.push({ ...c, resolved: false, ...extra });
+    run.write({ at: Date.now() - run.t0, type: 'conflict', status: 'found', ...c, ...extra });
   }
 }
 
@@ -62,7 +69,7 @@ export function createServer({ llmFactory, srcDir, webDir }) {
 
   // Starts every requirement at once. `tag` adds the lane index as `run` on each event (batch mode).
   async function startRuns(res, llm, requirements, tag) {
-    const run = { closed: false, controller: new AbortController(), gates: new Map(), changes: new Map(), conflicts: [], t0: Date.now(), write: null, llm: null, requirements };
+    const run = { closed: false, controller: new AbortController(), gates: new Map(), changes: new Map(), conflicts: [], shipped: new Map(), t0: Date.now(), write: null, llm: null, requirements };
     active = run;
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
 
@@ -154,6 +161,7 @@ export function createServer({ llmFactory, srcDir, webDir }) {
     }
     const resolve = gates.get(lane);
     gates.delete(lane);
+    if (body.approved === true && active.changes.has(lane)) active.shipped.set(lane, active.changes.get(lane)); // later changes are checked against it
     resolve(body.approved === true);
     sendJson(res, 200, { ok: true });
   }
@@ -162,12 +170,14 @@ export function createServer({ llmFactory, srcDir, webDir }) {
   // then lets the first lane carry the merged change to approval while the second ends as merged.
   async function mergeLanes(run, conflict) {
     const [a, b] = conflict.runs;
+    const rebase = conflict.shipped !== undefined; // one side already shipped: the other is rebuilt on top of it
+    const carry = rebase ? waitingSide(conflict) : a;
     const at = () => Date.now() - run.t0;
     run.write({ at: at(), type: 'conflict', status: 'merging', runs: conflict.runs });
     let sandbox;
     try {
-      const A = run.changes.get(a);
-      const B = run.changes.get(b);
+      const A = run.changes.get(a) ?? run.shipped.get(a);
+      const B = run.changes.get(b) ?? run.shipped.get(b);
       const originals = { ...B.originals, ...A.originals };
       const { files } = await merge(run.llm, {
         requirements: [run.requirements[a], run.requirements[b]], originals, changesA: A.changes, changesB: B.changes,
@@ -190,16 +200,19 @@ export function createServer({ llmFactory, srcDir, webDir }) {
         await apply(fixed.files);
       }
       const merged = Object.fromEntries(written);
-      run.changes.set(a, { changes: merged, originals });
-      run.changes.delete(b);
+      run.changes.set(carry, { changes: merged, originals });
+      if (!rebase) run.changes.delete(b);
       const diff = [...written].map(([path, content]) => diffFile({ path, content }, originals[path])).join('\n\n');
-      run.write({ run: a, at: at(), type: 'log', stage: 'coder', text: `Merged with "${run.requirements[b]}": one change now covers both requests.` });
-      run.write({ run: a, at: at(), type: 'output', stage: 'coder', kind: 'diff', content: diff });
+      const other = carry === a ? b : a;
+      run.write({ run: carry, at: at(), type: 'log', stage: 'coder', text: rebase ? `Rebased on "${run.requirements[other]}", which already shipped: the change now builds on it.` : `Merged with "${run.requirements[b]}": one change now covers both requests.` });
+      run.write({ run: carry, at: at(), type: 'output', stage: 'coder', kind: 'diff', content: diff });
       conflict.resolved = true;
-      run.write({ at: at(), type: 'conflict', status: 'resolved', runs: conflict.runs, keep: 'merged' });
-      const release = run.gates.get(b);
-      run.gates.delete(b);
-      release?.('merged');
+      run.write({ at: at(), type: 'conflict', status: 'resolved', runs: conflict.runs, keep: rebase ? 'rebased' : 'merged' });
+      if (!rebase) {
+        const release = run.gates.get(b);
+        run.gates.delete(b);
+        release?.('merged');
+      }
     } catch (err) {
       conflict.merging = false;
       run.write({ at: at(), type: 'conflict', status: 'merge-failed', runs: conflict.runs, reason: err.message });
@@ -213,13 +226,17 @@ export function createServer({ llmFactory, srcDir, webDir }) {
     let body;
     try { body = await readJson(req); } catch (err) { return sendJson(res, 400, { error: err.message }); }
     const { runs, keep } = body;
-    if (!Array.isArray(runs) || runs.length !== 2 || !runs.every(Number.isInteger) || !(keep === 'merge' || runs.includes(keep))) {
-      return sendJson(res, 400, { error: 'Send runs: [a, b] and keep: a, b or "merge"' });
+    if (!Array.isArray(runs) || runs.length !== 2 || !runs.every(Number.isInteger) || !(keep === 'merge' || keep === 'rebase' || runs.includes(keep))) {
+      return sendJson(res, 400, { error: 'Send runs: [a, b] and keep: a, b, "merge" or "rebase"' });
     }
     const conflict = active && openConflicts(active).find((c) => c.runs[0] === runs[0] && c.runs[1] === runs[1]);
     if (!conflict) return sendJson(res, 409, { error: 'No such conflict is waiting' });
     if (conflict.merging) return sendJson(res, 409, { error: 'The merge is already running' });
-    if (keep === 'merge') {
+    const shippedSide = conflict.shipped !== undefined;
+    if (shippedSide !== (keep === 'rebase') && (shippedSide || keep === 'rebase')) {
+      return sendJson(res, 400, { error: shippedSide ? 'One side already shipped: rebase the other on it, or reject it' : 'Rebase only applies when one side already shipped' });
+    }
+    if (keep === 'merge' || keep === 'rebase') {
       conflict.merging = true;
       mergeLanes(active, conflict); // runs in the background; progress arrives as conflict events
       return sendJson(res, 200, { ok: true });

@@ -585,3 +585,52 @@ test('a merge whose tests keep failing reopens the conflict so you can still kee
     await b.untilState((ev) => outcomeOf(ev, 1) === 'rejected');
   } finally { await s.close(); }
 });
+
+// ---------- conflicts with work that already shipped ----------
+
+// Same as clashLlm, plus a delay for requirements that say SLOW and a merging agent.
+const slowLlm = () => {
+  const base = mergeLlm('good');
+  return {
+    complete: async (system, user, opts) => {
+      if (!system.includes('merging agent') && !system.includes('planning agent') && !system.includes('security review')) {
+        const req = /Plan:\nplan:(.*?)\n/.exec(user)?.[1] ?? '';
+        if (req.includes('SLOW')) await new Promise((r) => setTimeout(r, 900));
+      }
+      return base.complete(system, user, opts);
+    },
+  };
+};
+
+test('a change that clashes with an already approved one is flagged, blocked, and can be rebased on it', async () => {
+  const s = await start(slowLlm);
+  try {
+    const b = await openBatch(s.base, ['free shipping over 100', 'SLOW flat 10 shipping']);
+    await b.untilState((ev) => gateWaiting(ev, 0));
+    assert.equal(conflictsIn(b.events, 'found').length, 0, 'lane 1 has not arrived yet');
+    assert.equal((await approveRun(s.base, true, 0)).status, 200);
+    await b.untilState((ev) => outcomeOf(ev, 0) === 'deployed' && conflictsIn(ev, 'found').length > 0);
+    const [c] = conflictsIn(b.events, 'found');
+    assert.equal(c.shipped, 0);
+    assert.deepEqual(c.files, ['src/shipping.js']);
+    assert.equal((await approveRun(s.base, true, 1)).status, 409);
+    assert.equal((await resolveRun(s.base, { runs: [0, 1], keep: 0 })).status, 400, 'shipped work cannot be un-shipped by keeping a side');
+    assert.equal((await resolveRun(s.base, { runs: [0, 1], keep: 'rebase' })).status, 200);
+    await b.untilState((ev) => conflictsIn(ev, 'resolved').length > 0);
+    assert.equal(conflictsIn(b.events, 'resolved')[0].keep, 'rebased');
+    assert.equal((await approveRun(s.base, true, 1)).status, 200);
+    await b.untilState((ev) => outcomeOf(ev, 1) === 'deployed');
+  } finally { await s.close(); }
+});
+
+test('a change that does not touch shipped code is not flagged, and rejecting a flagged one unblocks nothing else', async () => {
+  const s = await start(slowLlm);
+  try {
+    const b = await openBatch(s.base, ['SAME one', 'SLOW SAME two']);
+    await b.untilState((ev) => gateWaiting(ev, 0));
+    await approveRun(s.base, true, 0);
+    await b.untilState((ev) => gateWaiting(ev, 1));
+    assert.equal(conflictsIn(b.events, 'found').length, 0, 'identical content is not a conflict');
+    assert.equal((await approveRun(s.base, true, 1)).status, 200);
+  } finally { await s.close(); }
+});

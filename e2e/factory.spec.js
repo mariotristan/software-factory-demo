@@ -87,9 +87,9 @@ test('with Animations off, nothing animates', async ({ page }) => {
   await expect(page.locator('body')).toHaveClass(/no-motion/);
   await page.click('#run');
   await expect(page.locator('.lane button[data-stage=coder]').first()).toBeVisible();
-  const names = await page.$$eval('.lane .avatar', (els) => els.map((e) => getComputedStyle(e).animationName));
-  expect(names.length).toBeGreaterThan(0);
-  expect(names.every((n) => n === 'none')).toBe(true);
+  const found = await page.$$eval('.lane .avatar', (els) => els.map((e) => `${getComputedStyle(e).animationName} on ${e.className} in ${e.parentElement.className} (body: ${document.body.className})`));
+  expect(found.length).toBeGreaterThan(0);
+  expect(found.filter((f) => !f.startsWith('none ')), 'avatars that still animate').toEqual([]);
 });
 
 test('the page stays usable if the sprite image cannot load', async ({ page }) => {
@@ -252,4 +252,29 @@ test('the coder panel shows a readable diff, and the conflict card shows highlig
   await page.click('#reset');
   await page.click('#run');
   await expect(page.locator('li.conflict pre.code .tk-kw').first()).toBeVisible();
+});
+
+test('a change that clashes with already shipped work offers a rebase or a reject (live mode, mocked server)', async ({ page }) => {
+  const ev = (o) => `data: ${JSON.stringify(o)}\n\n`;
+  const stages = (run) => ['requirement', 'planner', 'coder', 'tester', 'security'].flatMap((stage, i) => [
+    ev({ at: i * 10, type: 'stage', stage, status: 'running', run }), ev({ at: i * 10 + 5, type: 'stage', stage, status: 'done', run })]).join('');
+  const body = stages(0) + ev({ at: 60, type: 'gate', stage: 'deployer', status: 'waiting', run: 0 })
+    + ev({ at: 70, type: 'gate', stage: 'deployer', status: 'approved', run: 0 }) + ev({ at: 80, type: 'end', outcome: 'deployed', run: 0 })
+    + stages(1) + ev({ at: 90, type: 'gate', stage: 'deployer', status: 'waiting', run: 1 })
+    + ev({ at: 91, type: 'conflict', status: 'found', runs: [0, 1], shipped: 0, files: ['src/orders.js'], details: [{ run: 0, snippet: 'const shipping = 5;' }, { run: 1, snippet: 'const shipping = 10;' }] });
+  await page.route('**/api/status', (r) => r.fulfill({ json: { live: true } }));
+  let resolved = null;
+  await page.route('**/api/resolve', (r) => { resolved = r.request().postDataJSON(); r.fulfill({ json: { ok: true } }); });
+  await page.route('**/api/batch', (r) => r.fulfill({ status: 200, contentType: 'text/event-stream', body }));
+  await page.goto('/');
+  await page.selectOption('#speed', '4');
+  await page.check('#live-radio');
+  await page.fill('#requirement', 'Free shipping over 100\nFlat 10 shipping');
+  await page.click('#run');
+  const card = page.locator('li.conflict');
+  await expect(card).toContainText('already shipped');
+  await expect(page.getByRole('button', { name: /Approve deploy: Flat 10 shipping/ })).toBeDisabled();
+  await page.getByRole('button', { name: 'Rebuild this change on top of the shipped one' }).click();
+  await expect.poll(() => resolved).toEqual({ runs: [0, 1], keep: 'rebase' });
+  await expect(page.getByRole('button', { name: /Reject: Flat 10 shipping/ }).first()).toBeVisible();
 });

@@ -232,3 +232,23 @@ test('merging keeps both lanes blocked until it finishes, and a failed merge reo
   assert.equal(ok.conflicts[0].keep, 'merged');
   assert.equal(blockedLanes(ok).size, 0);
 });
+
+// ---------- conflicts with work that already shipped ----------
+
+const foundShipped = { at: 5, type: 'conflict', status: 'found', runs: [0, 1], shipped: 0, files: ['src/a.js'], details: [{ run: 0, snippet: 'a' }, { run: 1, snippet: 'b' }] };
+
+test('a conflict with shipped work blocks only the lane still waiting', () => {
+  let b = rb2(ib2(['A', 'B']), { at: 1, type: 'end', outcome: 'deployed', run: 0 });
+  b = atGate(b, 1);
+  b = rb2(b, foundShipped);
+  assert.equal(b.conflicts[0].shipped, 0);
+  assert.deepEqual([...blockedLanes(b)], [1]);
+  const resolved = rb2(b, { at: 6, type: 'conflict', status: 'resolved', runs: [0, 1], keep: 'rebased' });
+  assert.equal(blockedLanes(resolved).size, 0);
+});
+
+test('a shipped conflict stops blocking when the waiting lane is rejected', () => {
+  let b = atGate(rb2(ib2(['A', 'B']), { at: 1, type: 'end', outcome: 'deployed', run: 0 }), 1);
+  b = rb2(rb2(b, foundShipped), { at: 7, type: 'end', outcome: 'rejected', run: 1 });
+  assert.equal(blockedLanes(b).size, 0);
+});
