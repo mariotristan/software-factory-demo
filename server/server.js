@@ -11,6 +11,7 @@ const MIME = {
 };
 const MAX_BODY = 100_000;
 const MAX_REQUIREMENT = 2000;
+const MAX_BATCH = 4;
 
 const sendJson = (res, status, body) => {
   res.writeHead(status, { 'content-type': 'application/json' });
@@ -37,29 +38,21 @@ function readJson(req) {
 }
 
 export function createServer({ llmFactory, srcDir, webDir }) {
-  let active = null; // { resolveGate: ((approved:boolean)=>void) | null }
+  let active = null; // { closed, controller, gates: Map<lane, (approved:boolean)=>void> }
 
-  async function handleRun(req, res) {
-    if (!isJson(req)) return sendJson(res, 415, { error: 'Content-Type must be application/json' });
-    const llm = llmFactory();
-    if (!llm) return sendJson(res, 503, { error: 'ANTHROPIC_API_KEY not set' });
-    if (active) return sendJson(res, 409, { error: 'A run is already in progress' });
-    let body;
-    try { body = await readJson(req); } catch (err) { return sendJson(res, 400, { error: err.message }); }
-    const requirement = typeof body.requirement === 'string' ? body.requirement.trim() : '';
-    if (!requirement || requirement.length > MAX_REQUIREMENT) return sendJson(res, 400, { error: 'Requirement must be 1-2000 characters' });
-    if (active) return sendJson(res, 409, { error: 'A run is already in progress' });
-
-    const run = { resolveGate: null, closed: false, controller: new AbortController() };
+  // Starts every requirement at once. `tag` adds the lane index as `run` on each event (batch mode).
+  async function startRuns(res, llm, requirements, tag) {
+    const run = { closed: false, controller: new AbortController(), gates: new Map() };
     active = run;
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
-    // Disconnect (including the presenter's Reset): reject any waiting gate, cancel the in-flight
-    // model call, and free the slot now so the next Run is not blocked by a run nobody is watching.
+
+    // Disconnect (including the presenter's Reset): reject every waiting gate, cancel in-flight
+    // model calls, and free the slot now so the next Run is not blocked by a run nobody is watching.
     res.on('close', () => {
       run.closed = true;
-      const gate = run.resolveGate;
-      run.resolveGate = null;
-      gate?.(false);
+      const gates = [...run.gates.values()];
+      run.gates.clear();
+      for (const gate of gates) gate(false);
       run.controller.abort();
       if (active === run) active = null;
     });
@@ -70,26 +63,65 @@ export function createServer({ llmFactory, srcDir, webDir }) {
         : llm.complete(system, user, { signal: run.controller.signal })),
     };
     try {
-      await runPipeline({
+      // Each run is independent: runPipeline never throws, it reports failures as events.
+      await Promise.all(requirements.map((requirement, i) => runPipeline({
         llm: guardedLlm,
         requirement,
         srcDir,
-        emit: (e) => { if (!run.closed) res.write(`data: ${JSON.stringify(e)}\n\n`); },
-        waitForApproval: () => (run.closed ? Promise.resolve(false) : new Promise((resolve) => { run.resolveGate = resolve; })),
-      });
+        emit: (e) => { if (!run.closed) res.write(`data: ${JSON.stringify(tag ? { ...e, run: i } : e)}\n\n`); },
+        waitForApproval: () => (run.closed
+          ? Promise.resolve(false)
+          : new Promise((resolve) => { run.gates.set(i, resolve); })),
+      })));
     } finally {
       if (active === run) active = null;
       if (!res.writableEnded) res.end();
     }
   }
 
+  const validRequirement = (r) => typeof r === 'string' && r.trim().length > 0 && r.trim().length <= MAX_REQUIREMENT;
+
+  async function handleRun(req, res) {
+    if (!isJson(req)) return sendJson(res, 415, { error: 'Content-Type must be application/json' });
+    const llm = llmFactory();
+    if (!llm) return sendJson(res, 503, { error: 'ANTHROPIC_API_KEY not set' });
+    if (active) return sendJson(res, 409, { error: 'A run is already in progress' });
+    let body;
+    try { body = await readJson(req); } catch (err) { return sendJson(res, 400, { error: err.message }); }
+    if (!validRequirement(body.requirement)) return sendJson(res, 400, { error: 'Requirement must be 1-2000 characters' });
+    if (active) return sendJson(res, 409, { error: 'A run is already in progress' });
+    await startRuns(res, llm, [body.requirement.trim()], false);
+  }
+
+  async function handleBatch(req, res) {
+    if (!isJson(req)) return sendJson(res, 415, { error: 'Content-Type must be application/json' });
+    const llm = llmFactory();
+    if (!llm) return sendJson(res, 503, { error: 'ANTHROPIC_API_KEY not set' });
+    if (active) return sendJson(res, 409, { error: 'A run is already in progress' });
+    let body;
+    try { body = await readJson(req); } catch (err) { return sendJson(res, 400, { error: err.message }); }
+    const list = body.requirements;
+    if (!Array.isArray(list) || list.length < 1 || list.length > MAX_BATCH || !list.every(validRequirement)) {
+      return sendJson(res, 400, { error: `Send 1-${MAX_BATCH} requirements of 1-2000 characters each` });
+    }
+    if (active) return sendJson(res, 409, { error: 'A run is already in progress' });
+    await startRuns(res, llm, list.map((r) => r.trim()), true);
+  }
+
   async function handleApprove(req, res) {
     if (!isJson(req)) return sendJson(res, 415, { error: 'Content-Type must be application/json' });
     let body;
     try { body = await readJson(req); } catch (err) { return sendJson(res, 400, { error: err.message }); }
-    if (!active?.resolveGate) return sendJson(res, 409, { error: 'No approval is waiting' });
-    const resolve = active.resolveGate;
-    active.resolveGate = null;
+    const gates = active?.gates;
+    let lane;
+    if (body.run === undefined) {
+      if (gates?.size === 1) lane = [...gates.keys()][0]; // unambiguous: exactly one gate is waiting
+    } else if (Number.isInteger(body.run) && gates?.has(body.run)) {
+      lane = body.run;
+    }
+    if (lane === undefined) return sendJson(res, 409, { error: 'No approval is waiting' });
+    const resolve = gates.get(lane);
+    gates.delete(lane);
     resolve(body.approved === true);
     sendJson(res, 200, { ok: true });
   }
@@ -116,6 +148,7 @@ export function createServer({ llmFactory, srcDir, webDir }) {
     const route =
       req.method === 'GET' && pathname === '/api/status' ? async () => sendJson(res, 200, { live: Boolean(llmFactory()) })
       : req.method === 'POST' && pathname === '/api/run' ? () => handleRun(req, res)
+      : req.method === 'POST' && pathname === '/api/batch' ? () => handleBatch(req, res)
       : req.method === 'POST' && pathname === '/api/approve' ? () => handleApprove(req, res)
       : req.method === 'GET' ? () => handleStatic(req, res)
       : async () => sendJson(res, 405, { error: 'Method not allowed' });

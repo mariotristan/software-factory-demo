@@ -207,3 +207,203 @@ test('a disconnected run releases the slot without waiting for in-flight model c
     assert.equal(status, 200);
   } finally { await s.close(); }
 });
+
+// ---------- parallel batch ----------
+
+// A fake model that answers by requirement text, so each lane can behave differently.
+// Requirements containing "BAD" get malformed coder JSON.
+const laneLlm = () => ({
+  complete: async (system, user) => {
+    if (system.includes('planning agent')) {
+      const req = /Requirement:\n(.*?)\n/.exec(user)[1];
+      return `plan:${req}\n1. add tests`;
+    }
+    if (system.includes('security review')) return JSON.stringify({ findings: [] });
+    const req = /Plan:\nplan:(.*?)\n/.exec(user)[1];
+    if (req.includes('BAD')) return 'sorry, no JSON here';
+    return JSON.stringify({ files: [{ path: 'test/d.test.js', content: "import { test } from 'node:test'; test('d', () => {});" }] });
+  },
+});
+
+async function openBatch(base, requirements, signal) {
+  const res = await fetch(`${base}/api/batch`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ requirements }), signal,
+  });
+  if (res.status !== 200) return { res };
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = '';
+  const events = [];
+  // Reads until fn(events) is true or the stream ends.
+  async function untilState(fn) {
+    while (!fn(events)) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf('\n\n')) >= 0) {
+        const chunk = buf.slice(0, i); buf = buf.slice(i + 2);
+        if (chunk.startsWith('data: ')) events.push(JSON.parse(chunk.slice(6)));
+      }
+    }
+    return events;
+  }
+  return { res, events, untilState };
+}
+
+const approveRun = (base, approved, run) =>
+  fetch(`${base}/api/approve`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(run === undefined ? { approved } : { approved, run }),
+  });
+
+const gateWaiting = (events, run) => events.some((e) => e.run === run && e.type === 'gate' && e.status === 'waiting');
+const outcomeOf = (events, run) => events.find((e) => e.run === run && e.type === 'end')?.outcome;
+
+test('batch streams tagged events from every run and ends deployed for each', async () => {
+  const s = await start(laneLlm);
+  try {
+    const b = await openBatch(s.base, ['alpha', 'beta', 'gamma']);
+    assert.match(b.res.headers.get('content-type'), /text\/event-stream/);
+    await b.untilState((ev) => [0, 1, 2].every((r) => gateWaiting(ev, r)));
+    for (const r of [0, 1, 2]) assert.equal((await approveRun(s.base, true, r)).status, 200);
+    const events = await b.untilState((ev) => [0, 1, 2].every((r) => outcomeOf(ev, r)));
+    assert.deepEqual([0, 1, 2].map((r) => outcomeOf(events, r)), ['deployed', 'deployed', 'deployed']);
+    assert.ok(events.every((e) => Number.isInteger(e.run)));
+  } finally { await s.close(); }
+});
+
+test('a lane waiting at its gate does not block other lanes', async () => {
+  const s = await start(laneLlm);
+  try {
+    const b = await openBatch(s.base, ['alpha', 'beta']);
+    await b.untilState((ev) => gateWaiting(ev, 0) && gateWaiting(ev, 1));
+    await approveRun(s.base, true, 1);
+    const events = await b.untilState((ev) => outcomeOf(ev, 1));
+    assert.equal(outcomeOf(events, 1), 'deployed');
+    assert.equal(outcomeOf(events, 0), undefined, 'lane 0 is still waiting');
+    await approveRun(s.base, true, 0);
+    assert.equal(outcomeOf(await b.untilState((ev) => outcomeOf(ev, 0)), 0), 'deployed');
+  } finally { await s.close(); }
+});
+
+test('one rejected lane leaves the others deployed', async () => {
+  const s = await start(laneLlm);
+  try {
+    const b = await openBatch(s.base, ['alpha', 'beta']);
+    await b.untilState((ev) => gateWaiting(ev, 0) && gateWaiting(ev, 1));
+    await approveRun(s.base, false, 0);
+    await approveRun(s.base, true, 1);
+    const events = await b.untilState((ev) => outcomeOf(ev, 0) && outcomeOf(ev, 1));
+    assert.equal(outcomeOf(events, 0), 'rejected');
+    assert.equal(outcomeOf(events, 1), 'deployed');
+  } finally { await s.close(); }
+});
+
+test('one failing run does not stop the others', async () => {
+  const s = await start(laneLlm);
+  try {
+    const b = await openBatch(s.base, ['BAD alpha', 'beta']);
+    await b.untilState((ev) => outcomeOf(ev, 0) && gateWaiting(ev, 1));
+    await approveRun(s.base, true, 1);
+    const events = await b.untilState((ev) => outcomeOf(ev, 1));
+    assert.equal(outcomeOf(events, 0), 'failed');
+    assert.equal(outcomeOf(events, 1), 'deployed');
+  } finally { await s.close(); }
+});
+
+test('batch refuses invalid lists with 400 and starts nothing', async () => {
+  const s = await start(laneLlm);
+  try {
+    const bad = [[], ['a', 'b', 'c', 'd', 'e'], ['  '], [123], ['x'.repeat(2001)], undefined];
+    for (const requirements of bad) {
+      const { res } = await openBatch(s.base, requirements);
+      assert.equal(res.status, 400, JSON.stringify(requirements)?.slice(0, 40));
+    }
+    const ok = await openRun(s.base);
+    assert.equal(ok.res.status, 200, 'the slot was not taken by the refused batches');
+    await ok.until(isGateWaiting);
+    await approve(s.base, true);
+    await ok.until(isEnd);
+  } finally { await s.close(); }
+});
+
+test('batch returns 503 without key', async () => {
+  const s = await start(() => null);
+  try {
+    assert.equal((await openBatch(s.base, ['alpha'])).res.status, 503);
+  } finally { await s.close(); }
+});
+
+test('batch returns 415 without a JSON content type', async () => {
+  const s = await start(laneLlm);
+  try {
+    const res = await fetch(`${s.base}/api/batch`, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: '{"requirements":["a"]}' });
+    assert.equal(res.status, 415);
+  } finally { await s.close(); }
+});
+
+test('batch while a run is active returns 409', async () => {
+  const s = await start(laneLlm);
+  try {
+    const run = await openRun(s.base);
+    await run.until(isGateWaiting);
+    assert.equal((await openBatch(s.base, ['alpha'])).res.status, 409);
+    await approve(s.base, true);
+    await run.until(isEnd);
+  } finally { await s.close(); }
+});
+
+test('approve without run resolves the only waiting gate', async () => {
+  const s = await start(laneLlm);
+  try {
+    const b = await openBatch(s.base, ['alpha']);
+    await b.untilState((ev) => gateWaiting(ev, 0));
+    assert.equal((await approveRun(s.base, true)).status, 200);
+    assert.equal(outcomeOf(await b.untilState((ev) => outcomeOf(ev, 0)), 0), 'deployed');
+  } finally { await s.close(); }
+});
+
+test('approve without run is 409 when two gates wait, and approves nothing', async () => {
+  const s = await start(laneLlm);
+  try {
+    const b = await openBatch(s.base, ['alpha', 'beta']);
+    await b.untilState((ev) => gateWaiting(ev, 0) && gateWaiting(ev, 1));
+    assert.equal((await approveRun(s.base, true)).status, 409);
+    await approveRun(s.base, true, 0);
+    await approveRun(s.base, true, 1);
+    const events = await b.untilState((ev) => outcomeOf(ev, 0) && outcomeOf(ev, 1));
+    assert.equal(events.filter((e) => e.type === 'gate' && e.status === 'approved').length, 2);
+  } finally { await s.close(); }
+});
+
+test('approve with a run that is not waiting is 409', async () => {
+  const s = await start(laneLlm);
+  try {
+    const b = await openBatch(s.base, ['alpha', 'BAD beta']);
+    await b.untilState((ev) => gateWaiting(ev, 0) && outcomeOf(ev, 1));
+    assert.equal((await approveRun(s.base, true, 1)).status, 409, 'lane 1 already ended');
+    assert.equal((await approveRun(s.base, true, 7)).status, 409, 'no such lane');
+    await approveRun(s.base, true, 0);
+    await b.untilState((ev) => outcomeOf(ev, 0));
+  } finally { await s.close(); }
+});
+
+test('batch disconnect rejects all gates and frees the slot', async () => {
+  const s = await start(laneLlm);
+  try {
+    const ac = new AbortController();
+    const b = await openBatch(s.base, ['alpha', 'beta'], ac.signal);
+    await b.untilState((ev) => gateWaiting(ev, 0) && gateWaiting(ev, 1));
+    ac.abort();
+    let status;
+    for (let i = 0; i < 20; i++) {
+      const next = await openRun(s.base);
+      status = next.res.status;
+      if (status === 200) { await next.until(isGateWaiting); await approve(s.base, true); await next.until(isEnd); break; }
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    assert.equal(status, 200);
+  } finally { await s.close(); }
+});
