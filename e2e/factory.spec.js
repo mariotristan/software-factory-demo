@@ -920,3 +920,48 @@ test('failure injection: a live run says it cannot be armed and still goes ahead
   await expect(page.locator('#announcer')).toContainText(/Armed failures only work on recorded runs/);
   await expect(page.locator('#armed')).toBeHidden();
 });
+
+test('rollback drill: a shipped item can be rolled back through the same pipeline and approval, and Results says how long it took', async ({ page }) => {
+  const errors = await open(page);
+  await page.click('#run');
+  await expect(page.locator('#queue-list button[data-act=approve]')).toHaveCount(3, { timeout: 40000 });
+  await approveAll(page);
+  await expect(page.locator('#see-results-row')).toBeVisible({ timeout: 40000 });
+  await page.getByRole('tab', { name: 'Run' }).click();
+  // Only shipped items offer it.
+  await expect(page.locator('.lane-rollback button:visible')).toHaveCount(3);
+  await page.getByRole('button', { name: 'Something broke, roll back: Order cancellation' }).click();
+  await expect(page.locator('.lane')).toHaveCount(5);
+  await expect(page.locator('.lane').last().locator('h3')).toHaveText('Revert: Order cancellation');
+  await expect(page.getByRole('button', { name: /roll back: Order cancellation/ })).toHaveCount(0); // once only
+  await expect(page.locator('.lane').last().locator('.lane-rollback button')).toBeHidden(); // a revert is not rolled back again
+  // The revert waits for a person like any other item.
+  await expect(page.locator('#queue-list li:has(button[data-act=approve])')).toHaveCount(1, { timeout: 30000 });
+  await expect(page.locator('#queue-list .who')).toContainText('Revert: Order cancellation');
+  await approveAll(page);
+  await expect(page.locator('.lane').last().locator('.lane-status')).toHaveText('shipped', { timeout: 30000 });
+  await page.getByRole('tab', { name: 'Results' }).click();
+  await expect(page.locator('#rollbacks')).toBeVisible();
+  await expect(page.locator('#rollbacks-body')).toContainText('Order cancellation');
+  await expect(page.locator('#rollbacks-body')).toContainText(/\d+s of agent work/);
+  await page.getByRole('tab', { name: 'Audit trail' }).click();
+  await expect(page.locator('#audit-table tbody')).toContainText('opened to undo "Order cancellation"');
+  expect(errors).toEqual([]);
+});
+
+test('rollback drill: Reset clears the revert item, and a new run starts clean', async ({ page }) => {
+  await open(page);
+  await page.selectOption('#scenario', 'clarify');
+  await page.click('#run');
+  await page.getByRole('button', { name: /^Skip the questions/ }).click();
+  await expect(page.locator('#queue-list button[data-act=approve]')).toHaveCount(2, { timeout: 40000 });
+  await approveAll(page);
+  await expect(page.locator('#see-results-row')).toBeVisible({ timeout: 40000 });
+  await page.getByRole('tab', { name: 'Run' }).click();
+  await page.getByRole('button', { name: /roll back: Order cancellation/ }).click();
+  await expect(page.locator('.lane')).toHaveCount(3);
+  await page.click('#reset');
+  await page.click('#run');
+  await expect(page.locator('.lane')).toHaveCount(2);
+  await expect(page.locator('.lane-rollback button:visible')).toHaveCount(0);
+});

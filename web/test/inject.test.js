@@ -26,6 +26,7 @@ test('a recorded failure replaces the first item and says so in its title; the o
     const out = injectFailure(lanes, key, recs);
     assert.deepEqual(out.lanes[0].events, recs[file]);
     assert.match(out.lanes[0].title, /\(injected failure\)$/);
+    assert.ok(!out.lanes[0].title.startsWith('Discount code'), 'the title follows the swapped-in work, not the old item');
     assert.deepEqual(out.lanes[1], lanes[1]);
     assert.equal(out.rejectLane, null);
     assert.equal(lanes[0].events[0].outcome, 'deployed', 'the input is not changed');
@@ -36,7 +37,7 @@ test('a rejected deploy keeps the recording and names the lane to reject at its 
   const out = injectFailure(lanes, 'reject', recs);
   assert.equal(out.rejectLane, 0);
   assert.equal(out.lanes[0].events, lanes[0].events);
-  assert.match(out.lanes[0].title, /\(injected failure\)$/);
+  assert.equal(out.lanes[0].title, 'Discount code (injected failure)', 'the item itself is unchanged, so it keeps its name');
 });
 
 test('an unknown key, or an empty list, is a no-op rather than an error', () => {

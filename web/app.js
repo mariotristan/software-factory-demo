@@ -1,8 +1,9 @@
 import { loadRecording, replay, loadScenario, replayAll } from './player.js';
-import { requestText, STAGE_IDS, initialBatch, reduceBatch, batchSummary, splitRequirements, blockedLanes, corrections, unfinishedLanes } from './state.js';
+import { requestText, STAGE_IDS, initialBatch, addLane, reduceBatch, batchSummary, splitRequirements, blockedLanes, corrections, unfinishedLanes } from './state.js';
 import { toTeam } from './panel.js';
 import { narrationFor } from './narrator.js';
 import { INJECTIONS, injectFailure } from './inject.js';
+import { canRollback, revertEvents, revertTitle } from './rollback.js';
 import { diffHtml } from './diff.js';
 import { initSettings } from './settings-ui.js';
 import { DEFAULT_SETTINGS, describeAgents, describePullRequest, teamNote } from './settings.js';
@@ -10,7 +11,7 @@ import { validateTheme, applyTheme } from './theme.js';
 import { shareUrl, decodeRun, runFromHash } from './share.js';
 import { PRESETS, compare } from './whatif.js';
 import { auditEntries, auditCsv, auditBundle } from './audit.js';
-import { shippedSummary } from './summary.js';
+import { shippedSummary, rollbackRows } from './summary.js';
 import { deliveryMetrics, PRICES, itemCosts, manualComparison, formatUsd } from './metrics.js';
 import { laneRecording, scenarioBundle, findSecrets, parseBundle, saveRun, listRuns } from './export.js';
 import { clampVolume, isMuteKey, createNotifier, soundDefault, announcementFor, cueFor, notificationFor, titleFor, createSound, canNotify, showNotification } from './alerts.js';
@@ -128,9 +129,8 @@ const elapsed = (id) => (startedAt.has(id) ? performance.now() - startedAt.get(i
 
 // ---------- lanes ----------
 
-function buildLanes(titles) {
-  batch = initialBatch(titles);
-  $('lanes').innerHTML = titles.map((t, i) => `
+function laneHtml(t, i) {
+  return `
     <article class="lane" data-lane="${i}" aria-labelledby="lane-title-${i}">
       <header><h3 id="lane-title-${i}">${esc(t)}</h3><span class="lane-status">waiting</span></header>
       <p class="lane-warning" hidden></p>
@@ -138,6 +138,7 @@ function buildLanes(titles) {
         <button type="button" data-act="stop" aria-label="Stop: ${esc(t)}">Stop</button>
         <button type="button" data-act="hold" aria-label="Hold: ${esc(t)}" aria-pressed="false">Hold</button>
       </div>
+      <p class="lane-rollback" hidden><button type="button" data-act="rollback" aria-label="Something broke, roll back: ${esc(t)}">Something broke: roll back</button></p>
       <div class="flow">
         <div class="track" aria-hidden="true"><div class="track-fill"></div></div>
         <div class="token idle" aria-hidden="true">Request</div>
@@ -145,17 +146,24 @@ function buildLanes(titles) {
           `<li data-id="${id}"><button data-stage="${id}">${avatarHtml(id, 'sm')}<span class="name">${STAGE_NAMES[id]}</span> <span class="st"></span></button></li>`).join('')}</ol>
       </div>
       <section class="lane-detail" role="region" hidden></section>
-    </article>`).join('');
-  lanes = [...$('lanes').children].map((el) => ({
-    el,
-    items: Object.fromEntries([...el.querySelectorAll('li')].map((li) => [li.dataset.id, li])),
-    token: el.querySelector('.token'),
-    fill: el.querySelector('.track-fill'),
-    status: el.querySelector('.lane-status'),
-    warning: el.querySelector('.lane-warning'),
-    controls: el.querySelector('.lane-controls'),
-    detail: el.querySelector('.lane-detail'),
-  }));
+    </article>`;
+}
+const laneHandles = (el) => ({
+  el,
+  items: Object.fromEntries([...el.querySelectorAll('li')].map((li) => [li.dataset.id, li])),
+  token: el.querySelector('.token'),
+  fill: el.querySelector('.track-fill'),
+  status: el.querySelector('.lane-status'),
+  warning: el.querySelector('.lane-warning'),
+  controls: el.querySelector('.lane-controls'),
+  rollback: el.querySelector('.lane-rollback'),
+  detail: el.querySelector('.lane-detail'),
+});
+
+function buildLanes(titles) {
+  batch = initialBatch(titles);
+  $('lanes').innerHTML = titles.map(laneHtml).join('');
+  lanes = [...$('lanes').children].map(laneHandles);
 }
 
 function placeToken(lane, state) {
@@ -215,6 +223,7 @@ function renderLanes() {
     lane.status.textContent = laneLabel(l.state);
     // Stop and Hold are offered while the item is still going. Hold needs the live server.
     lane.controls.hidden = Boolean(l.state.outcome) || l.events.length === 0;
+    lane.rollback.hidden = !canRollback(batch, i, runMode);
     lane.controls.querySelector('[data-act=hold]').hidden = runMode !== 'live';
     const holdBtn = lane.controls.querySelector('[data-act=hold]');
     const isHeld = heldLanes.has(i);
@@ -502,9 +511,12 @@ function renderShipped() {
   $('shipped-headline').textContent = sum.headline;
   $('shipped-items').innerHTML = sum.items.map((it) => {
     const ok = it.outcome === 'deployed' || it.outcome === 'merged';
-    const label = it.outcome ? OUTCOME_LABEL[it.outcome] ?? it.outcome : 'Not finished';
+    const label = batch.lanes[sum.items.indexOf(it)]?.revertOf !== undefined && it.outcome === 'deployed' ? 'Rollback shipped' : it.outcome ? OUTCOME_LABEL[it.outcome] ?? it.outcome : 'Not finished';
     return `<li><span class="pill ${ok ? 'ok' : it.outcome ? 'stop' : 'wait'}">${label}</span> <strong>${esc(it.title)}</strong>${it.reason ? `<span class="why">${esc(it.reason)}</span>` : ''}${it.link ? `<span class="why"><a href="${esc(it.link)}" target="_blank" rel="noopener noreferrer">Review the pull request on GitHub<span class="sr-only"> (opens in a new tab)</span></a></span>` : ''}</li>`;
   }).join('');
+  const rb = rollbackRows(batch);
+  $('rollbacks').hidden = rb.length === 0;
+  $('rollbacks-body').innerHTML = rb.map((r) => `<tr><th scope="row">${esc(r.item)}</th><td>${esc(r.revert)}</td><td>${r.restored ? `${r.seconds}s of agent work` : 'in progress'}</td></tr>`).join('');
   $('files-empty').hidden = sum.files.length > 0;
   $('shipped-files').hidden = sum.files.length === 0;
   $('shipped-files').querySelector('tbody').innerHTML = sum.files.map((f) =>
@@ -751,6 +763,26 @@ function setArmed(key) {
 }
 document.addEventListener('factory:arm-failure', (ev) => setArmed(ev.detail));
 
+// Rollback drill (recorded runs): "something broke" opens a revert item that goes through the same pipeline.
+const rollbacks = new Set(); // abort controllers of the reverts in flight
+async function startRollback(i) {
+  if (!canRollback(batch, i, runMode)) return;
+  const events = revertEvents(batch.lanes[i]);
+  const title = revertTitle(batch.lanes[i].title);
+  batch = addLane(batch, title, i);
+  const n = batch.lanes.length - 1;
+  $('lanes').insertAdjacentHTML('beforeend', laneHtml(title, n));
+  lanes.push(laneHandles($('lanes').children[n]));
+  announce(`${batch.lanes[i].title} was reported broken. A rollback item was added.`);
+  render();
+  lanes[n].el.scrollIntoView?.({ block: 'nearest' });
+  const controller = new AbortController();
+  rollbacks.add(controller);
+  try {
+    await replay(events, (e) => onRecordedEvent({ ...e, run: n }), { speed: speedFactor(), signal: controller.signal });
+  } finally { rollbacks.delete(controller); }
+}
+
 async function runRecorded(signal) {
   const speed = speedFactor();
   if (SINGLE_RECORDING) {
@@ -786,6 +818,8 @@ async function runRecorded(signal) {
 }
 
 function clearTransient() {
+  for (const c of rollbacks) c.abort();
+  rollbacks.clear();
   startedAt.clear();
   heldGates.clear();
   injectedReject = null;
@@ -1034,6 +1068,7 @@ $('lanes').addEventListener('click', (ev) => {
     return;
   }
   const ctl = ev.target.closest('button[data-act]');
+  if (ctl?.dataset.act === 'rollback') { startRollback(Number(ctl.closest('.lane').dataset.lane)).catch((err) => showMessage(err.message)); return; }
   if (ctl) { laneCommand(Number(ctl.closest('.lane').dataset.lane), ctl.dataset.act); return; }
   const b = ev.target.closest('button[data-stage]');
   if (!b) return;

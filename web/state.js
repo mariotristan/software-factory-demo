@@ -74,6 +74,12 @@ export function initialBatch(titles) {
   return { lanes: titles.map((title) => ({ title, state: initialState(), events: [] })), conflicts: [], warnings: [] };
 }
 
+// Adds an item to a running batch: a rollback of the item at index `revertOf`.
+export function addLane(batch, title, revertOf) {
+  if (!Number.isInteger(revertOf) || revertOf < 0 || revertOf >= batch.lanes.length) return batch;
+  return { ...batch, lanes: [...batch.lanes, { title, state: initialState(), events: [], revertOf }] };
+}
+
 const validRun = (batch, r) => Number.isInteger(r) && r >= 0 && r < batch.lanes.length;
 
 // A conflict is a batch-level fact about two lanes, so it is stored on the batch, not on a lane.

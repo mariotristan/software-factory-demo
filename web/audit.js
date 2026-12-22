@@ -40,7 +40,10 @@ function laneRows(title, events) {
 
 // Every recorded action in a batch as plain rows: item, seconds since that item started, who, what.
 export function auditEntries(batch) {
-  const rows = (batch.lanes ?? []).flatMap((l) => laneRows(l.title, l.events));
+  const rows = (batch.lanes ?? []).flatMap((l) => [
+    ...(l.revertOf !== undefined && batch.lanes[l.revertOf] ? [{ item: l.title, seconds: 0, actor: 'Factory', action: `opened to undo "${batch.lanes[l.revertOf].title}" after it was reported broken` }] : []),
+    ...laneRows(l.title, l.events),
+  ]);
   const name = (i) => batch.lanes[i]?.title ?? `item ${i + 1}`;
   for (const w of batch.warnings ?? []) rows.push({ item: w.runs.map(name).join(' and '), seconds: 0, actor: 'Factory', action: `early warning: ${w.reason || 'the plans overlap'}` });
   for (const c of batch.conflicts ?? []) {

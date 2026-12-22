@@ -155,6 +155,14 @@
       <thead><tr><th scope="col">File</th><th scope="col">Changed by</th></tr></thead>
       <tbody></tbody>
     </table>
+    <div id="rollbacks" hidden>
+      <h3 id="rollbacks-title">Rollbacks</h3>
+      <p class="muted">Something broke after these shipped, so each was undone by a revert that went through the same checks and approval. The time is the agents' work, not the wait for a person.</p>
+      <div class="table-wrap"><table class="data-table" aria-labelledby="rollbacks-title">
+        <thead><tr><th scope="col">Item</th><th scope="col">Rolled back by</th><th scope="col">Time to restore</th></tr></thead>
+        <tbody id="rollbacks-body"></tbody>
+      </table></div>
+    </div>
   </section>
   <section class="card impact" id="impact" aria-labelledby="impact-title">
     <h2 id="impact-title">What this means for you</h2>

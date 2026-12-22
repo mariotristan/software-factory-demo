@@ -40,7 +40,7 @@ export function parseBundle(data) {
     if (problems.length) throw fail(`is not a valid recording: ${problems[0]}`);
     return { lanes: [{ title: 'Work item', events: data }], conflicts: [], warnings: [] };
   }
-  if (!data || typeof data !== 'object' || !Array.isArray(data.lanes) || data.lanes.length < 1 || data.lanes.length > 4) {
+  if (!data || typeof data !== 'object' || !Array.isArray(data.lanes) || data.lanes.length < 1 || data.lanes.length > 8) {
     throw fail('must be a recording or a saved run with 1 to 4 items');
   }
   for (const l of data.lanes) {

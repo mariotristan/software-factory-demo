@@ -401,3 +401,6 @@ main:focus { outline: none; }
   .scenario select { flex: 1; width: 0; }
 }
 .presenter .inject { display: inline-flex; gap: 6px; align-items: center; }
+.lane-rollback { margin: 8px 0 0; }
+.lane-rollback[hidden] { display: none; }
+.lane-rollback button { padding: 4px 12px; min-height: 32px; font-size: .85rem; border-color: var(--danger-ink); color: var(--danger-ink); }

@@ -151,3 +151,35 @@ test.describe('dark mode', () => {
     }
   });
 });
+
+test('none on the clarifier question card, with the narrator on and a failure armed', async ({ page }) => {
+  await page.goto('/?present=1');
+  await page.selectOption('#speed', '4');
+  await page.uncheck('#motion');
+  await page.check('#narrator-on');
+  await page.selectOption('#pr-inject', 'reject');
+  await page.getByRole('tab', { name: 'Set up' }).click();
+  await page.selectOption('#scenario', 'clarify');
+  await expect(page.locator('#armed')).toBeVisible();
+  await page.click('#run');
+  await expect(page.locator('#queue-list li.clarify')).toBeVisible();
+  await expect(page.locator('#narrator')).toBeVisible();
+  await page.waitForTimeout(400);
+  await scan(page, 'with a question, the narrator and an armed failure');
+});
+
+test('none after a rollback has been started', async ({ page }) => {
+  await start(page);
+  await page.click('#run');
+  await expect(page.locator('#queue-list button[data-act=approve]')).toHaveCount(3, { timeout: 40000 });
+  await page.evaluate(() => document.querySelectorAll('#queue-list button[data-act=approve]').forEach((b) => b.click()));
+  await expect(page.locator('#see-results-row')).toBeVisible({ timeout: 40000 });
+  await page.getByRole('tab', { name: 'Run' }).click();
+  await page.locator('.lane-rollback button:visible').first().click();
+  await expect(page.locator('#queue-list li:has(button[data-act=approve])')).toHaveCount(1, { timeout: 30000 });
+  await scan(page, 'with a rollback waiting for approval');
+  await page.evaluate(() => document.querySelectorAll('#queue-list button[data-act=approve]').forEach((b) => b.click()));
+  await expect(page.locator('.lane').last().locator('.lane-status')).toHaveText('shipped', { timeout: 30000 });
+  await page.getByRole('tab', { name: 'Results' }).click();
+  await scan(page, 'on Results with a rollback row');
+});
