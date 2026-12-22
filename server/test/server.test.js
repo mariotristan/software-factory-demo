@@ -928,3 +928,65 @@ test('intake rejects a reply it cannot use, and caps the length of what it passe
     assert.ok(body.criteria.length <= 6);
   } finally { await long.close(); }
 });
+
+// ---- clarifier: /api/answer ----
+const askingLlm = () => {
+  const replies = [JSON.stringify({ questions: ['Percent or fixed?'] }), '1. add tests', JSON.stringify({ files: [{ path: 'test/d.test.js', content: "import { test } from 'node:test'; test('d', () => {});" }] }), JSON.stringify({ findings: [] })];
+  const seen = [];
+  return { seen, complete: async (system, user) => { seen.push(user); return replies.shift(); } };
+};
+async function startClarifying(llm) {
+  const server = createServer({ llmFactory: () => llm, srcDir: SRC, webDir: WEB, agents: { clarifier: { enabled: true } } });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  return { base, close: () => new Promise((r) => { server.closeAllConnections?.(); server.close(r); }) };
+}
+const answer = (base, body) => fetch(`${base}/api/answer`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+const isAsking = (e) => e.type === 'clarify' && e.status === 'asking';
+
+test('answer: the run waits for the answers, then plans with them', async () => {
+  const llm = askingLlm();
+  const s = await startClarifying(llm);
+  try {
+    const run = await openRun(s.base);
+    await run.until(isAsking);
+    assert.equal((await answer(s.base, { answers: ['Percent'] })).status, 200);
+    await run.until(isGateWaiting);
+    assert.ok(run.events.some((e) => e.type === 'clarify' && e.status === 'answered'));
+    assert.match(llm.seen[1], /Percent/);
+    await approve(s.base, true);
+    await run.until(isEnd);
+  } finally { await s.close(); }
+});
+
+test('answer: skipping carries on, and bad input is refused', async () => {
+  const s = await startClarifying(askingLlm());
+  try {
+    const run = await openRun(s.base);
+    await run.until(isAsking);
+    assert.equal((await answer(s.base, { answers: ['a', 'b'] })).status, 400, 'wrong number of answers');
+    assert.equal((await answer(s.base, { answers: [42] })).status, 400, 'not text');
+    assert.equal((await answer(s.base, { answers: ['x'.repeat(501)] })).status, 400, 'too long');
+    assert.equal((await answer(s.base, { skip: true })).status, 200);
+    await run.until(isGateWaiting);
+    assert.ok(run.events.some((e) => e.type === 'clarify' && e.status === 'skipped'));
+    assert.equal((await answer(s.base, { skip: true })).status, 409, 'nothing is asking any more');
+    await approve(s.base, false);
+    await run.until(isEnd);
+  } finally { await s.close(); }
+});
+
+test('answer: with no question waiting it returns 409, and a disconnect frees the run', async () => {
+  const s = await startClarifying(askingLlm());
+  try {
+    assert.equal((await answer(s.base, { skip: true })).status, 409);
+    const ac = new AbortController();
+    const run = await openRun(s.base, ac.signal);
+    await run.until(isAsking);
+    ac.abort();
+    await new Promise((r) => setTimeout(r, 200));
+    const next = await openRun(s.base);
+    assert.equal(next.res.status, 200, 'the slot was freed');
+    next.res.body.cancel().catch(() => {});
+  } finally { await s.close(); }
+});

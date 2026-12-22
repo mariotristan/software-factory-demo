@@ -1,4 +1,4 @@
-import { STAGE_IDS } from './state.js';
+import { STAGE_IDS, laneActiveMs } from './state.js';
 
 const SHIPPED = new Set(['deployed', 'merged']);
 
@@ -30,6 +30,15 @@ function reasonFor(state) {
     return `${where}${detail ? `: ${detail}` : '.'}`.replace(/\.?$/, '.');
   }
   return '';
+}
+
+// Rolled-back items: the item, its revert, and how long the revert took (null until it has shipped).
+export function rollbackRows(batch) {
+  const lanes = batch.lanes ?? [];
+  return lanes.filter((l) => l.revertOf !== undefined && lanes[l.revertOf]).map((l) => {
+    const restored = l.state.outcome === 'deployed';
+    return { item: lanes[l.revertOf].title, revert: l.title, seconds: restored ? Math.round(laneActiveMs(l.events) / 1000) : null, restored };
+  });
 }
 
 // One view of a whole batch: what shipped, which files changed (and which were touched twice), why anything stopped.

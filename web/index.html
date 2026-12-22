@@ -28,7 +28,7 @@
         <label id="live-label"><input type="radio" name="mode" value="live" id="live-radio" disabled> Live</label>
       </fieldset>
       <label class="scenario" id="scenario-label">Scenario
-        <select id="scenario"><option value="three">Three requests</option><option value="conflict">Two requests that conflict</option><option value="drill">One request the tester cannot fix</option></select>
+        <select id="scenario"><option value="three">Three requests</option><option value="conflict">Two requests that conflict</option><option value="drill">One request the tester cannot fix</option><option value="clarify">One vague request that asks a question</option></select>
       </label>
     </div>
     <div class="control-group">
@@ -41,6 +41,8 @@
       <label class="motion"><input type="checkbox" id="motion"> Animations</label>
       <label class="sound" title="Press M to mute or unmute"><input type="checkbox" id="sound"> Sounds</label>
       <label class="volume">Volume <input type="range" id="volume" min="0" max="1" step="0.05" value="0.6"></label>
+      <label class="narrator-toggle"><input type="checkbox" id="narrator-on"> Narrator</label>
+      <label class="narrator-toggle" id="speak-label" hidden><input type="checkbox" id="narrator-speak"> Read aloud</label>
       <label class="notify" id="notify-label"><input type="checkbox" id="notify"> Notifications</label>
       <label class="speed">Speed
         <select id="speed"><option value="1">1x</option><option value="2">2x</option><option value="4">4x</option></select>
@@ -52,6 +54,8 @@
 
 <main id="main" tabindex="-1">
   <div id="message" role="status" class="message" hidden></div>
+  <p id="armed" class="banner" hidden><span class="banner-label">Armed</span> <span id="armed-text"></span></p>
+  <p id="narrator" class="banner narrator" hidden><span class="banner-label">Narrator</span> <span id="narrator-text"></span></p>
   <p id="see-results-row" class="banner" hidden><span class="banner-text">Every item has finished.</span> <button type="button" class="primary" data-goto="results">See the results</button></p>
 
   <div class="tabs" role="tablist" aria-label="Views">
@@ -132,7 +136,7 @@
   <div id="view-run" role="tabpanel" aria-labelledby="tab-run" tabindex="-1" hidden>
   <section id="queue" class="queue" hidden aria-labelledby="queue-title">
     <h2 id="queue-title" tabindex="-1">Waiting for you</h2>
-    <p class="muted">The checks passed. Nothing ships until you decide.</p>
+    <p id="queue-note" class="muted">The checks passed. Nothing ships until you decide.</p>
     <ul id="queue-list" class="queue-list"></ul>
   </section>
 
@@ -151,6 +155,14 @@
       <thead><tr><th scope="col">File</th><th scope="col">Changed by</th></tr></thead>
       <tbody></tbody>
     </table>
+    <div id="rollbacks" hidden>
+      <h3 id="rollbacks-title">Rollbacks</h3>
+      <p class="muted">Something broke after these shipped, so each was undone by a revert that went through the same checks and approval. The time is the agents' work, not the wait for a person.</p>
+      <div class="table-wrap"><table class="data-table" aria-labelledby="rollbacks-title">
+        <thead><tr><th scope="col">Item</th><th scope="col">Rolled back by</th><th scope="col">Time to restore</th></tr></thead>
+        <tbody id="rollbacks-body"></tbody>
+      </table></div>
+    </div>
   </section>
   <section class="card impact" id="impact" aria-labelledby="impact-title">
     <h2 id="impact-title">What this means for you</h2>

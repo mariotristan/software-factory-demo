@@ -808,3 +808,160 @@ test('the requests section sits below the team and lists what each item will bui
   await page.selectOption('#scenario', 'conflict');
   await expect(page.locator('#request-list li').first()).toContainText('Free shipping over $100');
 });
+
+test('clarifier: a vague request asks a question, the answer is kept while other lanes redraw, and it lands in the audit trail', async ({ page }) => {
+  const errors = await open(page);
+  await page.selectOption('#scenario', 'clarify');
+  await page.click('#run');
+  const card = page.locator('#queue-list li.clarify');
+  await expect(card).toBeVisible();
+  await expect(card.locator('input')).toHaveCount(2);
+  await expect(page.locator('#queue-note')).toContainText(/answer/i);
+  // The other lane keeps working while this one waits.
+  await expect(page.locator('.lane').nth(1).locator('.lane-status')).not.toHaveText('waiting');
+  const first = card.locator('input').first();
+  await first.click();
+  await first.pressSequentially('Flat amount', { delay: 120 });
+  await expect(first).toBeFocused();
+  await expect(first).toHaveValue('Flat amount'); // not wiped by redraws caused by the other lane
+  await first.press('Enter');
+  await expect(card).toHaveCount(0);
+  await expect(page.locator('.lane').first().locator('.lane-status')).not.toHaveText(/waiting for answers/i);
+  await expect(page.locator('#queue-list li:not(.clarify) button[data-act=approve]')).toHaveCount(2, { timeout: 30000 }); // both items have reached the gate
+  await approveAll(page);
+  await expect(page.locator('#see-results-row')).toBeVisible({ timeout: 30000 });
+  await page.getByRole('tab', { name: 'Audit trail' }).click();
+  await expect(page.locator('#audit-table tbody')).toContainText('Clarifier agent');
+  await expect(page.locator('#audit-table tbody')).toContainText('Flat amount');
+  expect(errors).toEqual([]);
+});
+
+test('clarifier: skipping the questions carries on and is recorded', async ({ page }) => {
+  await open(page);
+  await page.selectOption('#scenario', 'clarify');
+  await page.click('#run');
+  await page.getByRole('button', { name: /^Skip the questions/ }).click();
+  await expect(page.locator('#queue-list li.clarify')).toHaveCount(0);
+  await expect(page.locator('#queue-list li:not(.clarify) button[data-act=approve]')).toHaveCount(2, { timeout: 30000 }); // both items have reached the gate
+  await approveAll(page);
+  await expect(page.locator('#see-results-row')).toBeVisible({ timeout: 30000 });
+  await page.getByRole('tab', { name: 'Audit trail' }).click();
+  await expect(page.locator('#audit-table tbody')).toContainText('skipped the questions');
+});
+
+test('narrator: off by default, then one plain sentence per moment, remembered, and cleared on Reset', async ({ page }) => {
+  await open(page);
+  await expect(page.locator('#narrator')).toBeHidden();
+  await page.check('#narrator-on');
+  await page.click('#run');
+  await expect(page.locator('#narrator')).toBeVisible();
+  await expect(page.locator('#narrator-text')).toContainText(/:/);
+  await expect(page.locator('#narrator-text')).toContainText(/tests|plan|coding|review|call|ships/i);
+  const seen = new Set();
+  for (let i = 0; i < 40 && seen.size < 3; i++) { seen.add(await page.locator('#narrator-text').innerText()); await page.waitForTimeout(250); }
+  expect(seen.size).toBeGreaterThanOrEqual(2); // it moves with the story
+  await page.click('#reset');
+  await expect(page.locator('#narrator')).toBeHidden();
+  await page.reload();
+  await expect(page.locator('#narrator-on')).toBeChecked();
+  await page.uncheck('#narrator-on');
+  await page.reload();
+  await expect(page.locator('#narrator-on')).not.toBeChecked();
+});
+
+test('narrator: the strip is not a live region, so screen readers are not told twice', async ({ page }) => {
+  await open(page);
+  await expect(page.locator('#narrator')).not.toHaveAttribute('aria-live', /.+/);
+  await expect(page.locator('#narrator')).not.toHaveAttribute('role', /status|alert|log/);
+});
+
+test('failure injection: arming a failure from the presenter bar breaks the first item once', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/?present=1');
+  await page.selectOption('#speed', '4');
+  await page.selectOption('#pr-inject', 'security');
+  await expect(page.locator('#armed')).toBeVisible();
+  await expect(page.locator('#armed-text')).toContainText(/security finding/i);
+  await page.getByRole('tab', { name: 'Set up' }).click();
+  await page.click('#run');
+  await expect(page.locator('#armed')).toBeHidden(); // used up by the run
+  await expect(page.locator('#pr-inject')).toHaveValue('none');
+  await expect(page.locator('.lane').first().locator('h3')).toContainText('(injected failure)');
+  await expect(page.locator('.lane').first().locator('.lane-status')).toHaveText('stopped', { timeout: 30000 });
+  await expect(page.locator('.lane').nth(1).locator('h3')).not.toContainText('injected');
+  await page.click('#reset');
+  await page.click('#run');
+  await expect(page.locator('.lane').first().locator('h3')).not.toContainText('injected'); // one run only
+  expect(errors).toEqual([]);
+});
+
+test('failure injection: a rejected deploy is rejected at the gate after the item passes everything', async ({ page }) => {
+  await page.goto('/?present=1');
+  await page.selectOption('#speed', '4');
+  await page.selectOption('#pr-inject', 'reject');
+  await page.getByRole('tab', { name: 'Set up' }).click();
+  await page.click('#run');
+  await expect(page.locator('.lane').first().locator('.lane-status')).toHaveText('stopped by you', { timeout: 40000 });
+  await expect(page.locator('.lane').first().locator('.lane-status')).toBeVisible();
+  await expect(page.locator('.lane').nth(1).locator('.lane-status')).not.toHaveText('stopped by you');
+});
+
+test('failure injection: a live run says it cannot be armed and still goes ahead', async ({ page }) => {
+  await page.route('**/api/status', (r) => r.fulfill({ json: { live: true, policy: { maxFixes: 2, securityBlocksOn: 'high', approvals: 1, maxParallel: 4 } } }));
+  await page.route('**/api/settings', (r) => r.fulfill({ status: 404, body: '' }));
+  await page.route('**/api/batch', (r) => r.fulfill({ status: 503, json: { error: 'stubbed' } }));
+  await page.route('**/api/run', (r) => r.fulfill({ status: 503, json: { error: 'stubbed' } }));
+  await page.goto('/?present=1');
+  await page.selectOption('#pr-inject', 'tests');
+  await page.check('#live-radio');
+  await page.getByRole('tab', { name: 'Set up' }).click();
+  await page.click('#run');
+  await expect(page.locator('#announcer')).toContainText(/Armed failures only work on recorded runs/);
+  await expect(page.locator('#armed')).toBeHidden();
+});
+
+test('rollback drill: a shipped item can be rolled back through the same pipeline and approval, and Results says how long it took', async ({ page }) => {
+  const errors = await open(page);
+  await page.click('#run');
+  await expect(page.locator('#queue-list button[data-act=approve]')).toHaveCount(3, { timeout: 40000 });
+  await approveAll(page);
+  await expect(page.locator('#see-results-row')).toBeVisible({ timeout: 40000 });
+  await page.getByRole('tab', { name: 'Run' }).click();
+  // Only shipped items offer it.
+  await expect(page.locator('.lane-rollback button:visible')).toHaveCount(3);
+  await page.getByRole('button', { name: 'Something broke, roll back: Order cancellation' }).click();
+  await expect(page.locator('.lane')).toHaveCount(5);
+  await expect(page.locator('.lane').last().locator('h3')).toHaveText('Revert: Order cancellation');
+  await expect(page.getByRole('button', { name: /roll back: Order cancellation/ })).toHaveCount(0); // once only
+  await expect(page.locator('.lane').last().locator('.lane-rollback button')).toBeHidden(); // a revert is not rolled back again
+  // The revert waits for a person like any other item.
+  await expect(page.locator('#queue-list li:has(button[data-act=approve])')).toHaveCount(1, { timeout: 30000 });
+  await expect(page.locator('#queue-list .who')).toContainText('Revert: Order cancellation');
+  await approveAll(page);
+  await expect(page.locator('.lane').last().locator('.lane-status')).toHaveText('shipped', { timeout: 30000 });
+  await page.getByRole('tab', { name: 'Results' }).click();
+  await expect(page.locator('#rollbacks')).toBeVisible();
+  await expect(page.locator('#rollbacks-body')).toContainText('Order cancellation');
+  await expect(page.locator('#rollbacks-body')).toContainText(/\d+s of agent work/);
+  await page.getByRole('tab', { name: 'Audit trail' }).click();
+  await expect(page.locator('#audit-table tbody')).toContainText('opened to undo "Order cancellation"');
+  expect(errors).toEqual([]);
+});
+
+test('rollback drill: Reset clears the revert item, and a new run starts clean', async ({ page }) => {
+  await open(page);
+  await page.selectOption('#scenario', 'clarify');
+  await page.click('#run');
+  await page.getByRole('button', { name: /^Skip the questions/ }).click();
+  await expect(page.locator('#queue-list button[data-act=approve]')).toHaveCount(2, { timeout: 40000 });
+  await approveAll(page);
+  await expect(page.locator('#see-results-row')).toBeVisible({ timeout: 40000 });
+  await page.getByRole('tab', { name: 'Run' }).click();
+  await page.getByRole('button', { name: /roll back: Order cancellation/ }).click();
+  await expect(page.locator('.lane')).toHaveCount(3);
+  await page.click('#reset');
+  await page.click('#run');
+  await expect(page.locator('.lane')).toHaveCount(2);
+  await expect(page.locator('.lane-rollback button:visible')).toHaveCount(0);
+});

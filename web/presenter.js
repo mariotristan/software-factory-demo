@@ -1,5 +1,6 @@
 // Presenter mode: the steps come from presenter/steps.json. The logic here is pure and tested.
 
+import { injectionKeys } from './inject.js';
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const SPEEDS = new Set(['1', '2', '4']);
 
@@ -32,6 +33,7 @@ export function stepActions(step) {
   if (step.scenario) out.scenario = step.scenario;
   if (step.speed) out.speed = step.speed;
   if (step.run) out.run = true;
+  if (step.inject) out.inject = step.inject;
   return out;
 }
 
@@ -49,6 +51,7 @@ export function validateSteps(steps, { ids, scenarios }) {
     if (s.scenario !== undefined && !scenarios.has(s.scenario)) problems.push(`${at} uses an unknown scenario "${s.scenario}".`);
     if (s.speed !== undefined && !SPEEDS.has(s.speed)) problems.push(`${at} uses an unknown speed "${s.speed}".`);
     if (s.seconds !== undefined && !(Number.isFinite(s.seconds) && s.seconds >= 3 && s.seconds <= 120)) problems.push(`${at} needs "seconds" between 3 and 120.`);
+    if (s.inject !== undefined && !injectionKeys().includes(s.inject)) problems.push(`${at} uses an unknown failure "${s.inject}".`);
     if (s.approve !== undefined && typeof s.approve !== 'boolean') problems.push(`${at} needs "approve" to be true or false.`);
   });
   return problems;

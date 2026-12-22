@@ -47,6 +47,18 @@ export function reduce(state, e) {
       }
       return { ...state, usage: next };
     }
+    case 'clarify': {
+      // The clarifier's questions before planning, and the person's answers (or skipping them).
+      if (e.status === 'asking') {
+        const qs = Array.isArray(e.questions) ? e.questions.filter((q) => typeof q === 'string' && q) : [];
+        return qs.length ? { ...state, clarify: { status: 'asking', questions: qs, answers: [] } } : state;
+      }
+      if ((e.status === 'answered' || e.status === 'skipped') && state.clarify) {
+        const answers = e.status === 'answered' && Array.isArray(e.answers) ? e.answers.filter((a) => a && typeof a.question === 'string' && typeof a.answer === 'string') : [];
+        return { ...state, clarify: { ...state.clarify, status: e.status, answers } };
+      }
+      return state;
+    }
     case 'error':
       return { ...state, error: e.message };
     case 'end':
@@ -60,6 +72,12 @@ export function reduce(state, e) {
 
 export function initialBatch(titles) {
   return { lanes: titles.map((title) => ({ title, state: initialState(), events: [] })), conflicts: [], warnings: [] };
+}
+
+// Adds an item to a running batch: a rollback of the item at index `revertOf`.
+export function addLane(batch, title, revertOf) {
+  if (!Number.isInteger(revertOf) || revertOf < 0 || revertOf >= batch.lanes.length) return batch;
+  return { ...batch, lanes: [...batch.lanes, { title, state: initialState(), events: [], revertOf }] };
 }
 
 const validRun = (batch, r) => Number.isInteger(r) && r >= 0 && r < batch.lanes.length;

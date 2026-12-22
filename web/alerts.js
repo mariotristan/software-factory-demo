@@ -9,6 +9,7 @@ export function cueFor(e) {
     case 'gate': return e.status === 'waiting' ? 'attention' : null;
     case 'end': return e.outcome === 'deployed' ? 'success' : e.outcome ? 'stop' : null;
     case 'conflict': return e.status === 'found' ? 'attention' : null;
+    case 'clarify': return e.status === 'asking' ? 'attention' : null;
     case 'error': return 'fail';
     default: return null;
   }
@@ -19,6 +20,7 @@ export function notificationFor(e, title) {
   if (e.type === 'gate' && e.status === 'waiting') {
     return { title: 'Your approval is needed', body: `${title} passed its checks and is waiting for you.` };
   }
+  if (e.type === 'clarify' && e.status === 'asking') return { title: 'A question for you', body: `${title} needs a short answer before planning can start.` };
   if (e.type === 'conflict' && e.status === 'found') {
     return { title: 'Two changes conflict', body: 'Two work items changed the same code. Choose which one to keep.' };
   }
@@ -34,6 +36,7 @@ export function notificationFor(e, title) {
 export function announcementFor(e, title) {
   if (!e || typeof e !== 'object') return null;
   if (e.type === 'gate' && e.status === 'waiting') return `${title} needs your approval.`;
+  if (e.type === 'clarify' && e.status === 'asking') return `${title} has a question for you.`;
   if (e.type === 'end') {
     return {
       deployed: `${title} shipped.`,

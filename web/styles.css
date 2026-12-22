@@ -157,6 +157,10 @@ pre { margin: 0; padding: 12px; background: var(--surface-2); border-radius: 10p
 .queue-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 10px; }
 .queue-list li { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; background: var(--surface); border-radius: 10px; padding: 10px 14px; }
 .queue-list .who { flex: 1 1 220px; font-weight: 700; }
+.queue-list li.clarify { display: block; }
+.queue-list li.clarify .field input { width: 100%; font: inherit; color: var(--text); background: var(--surface); padding: 8px 10px; border: 1.5px solid var(--border-strong); border-radius: var(--radius-sm); }
+.queue-list li.clarify .field label { font-weight: 600; display: block; margin-bottom: 4px; }
+.queue-list li.clarify .muted { margin: 6px 0; }
 .req .muted { margin: 0; }
 
 /* Agent characters */
@@ -363,6 +367,11 @@ body:not(.no-motion) .present-target { animation: present-pulse 1.6s ease-in-out
 /* A short notice above the tabs, in the same style as the message box but in the brand colour. */
 .banner { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: 0; padding: 12px 16px; border: 1.5px solid var(--blue); border-radius: var(--radius); background: var(--tint); }
 .banner[hidden] { display: none; }
+.narrator { background: var(--surface); border-color: var(--border-strong); }
+.banner-label { font-size: .75rem; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: var(--accent-ink); }
+#narrator-text { font-size: 1.05rem; }
+.narrator-toggle { display: inline-flex; gap: 6px; align-items: center; }
+.narrator-toggle[hidden] { display: none; }
 .banner-text { font-weight: 700; color: var(--accent-ink); }
 
 .tabs [role=tab]:hover:not([aria-selected=true]) { background: var(--tint); color: var(--text); }
@@ -391,3 +400,7 @@ main:focus { outline: none; }
   .scenario { display: flex; width: 100%; }
   .scenario select { flex: 1; width: 0; }
 }
+.presenter .inject { display: inline-flex; gap: 6px; align-items: center; }
+.lane-rollback { margin: 8px 0 0; }
+.lane-rollback[hidden] { display: none; }
+.lane-rollback button { padding: 4px 12px; min-height: 32px; font-size: .85rem; border-color: var(--danger-ink); color: var(--danger-ink); }

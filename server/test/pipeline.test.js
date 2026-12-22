@@ -4,6 +4,7 @@ import { readdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { runPipeline } from '../pipeline.js';
+import { DEFAULT_SETTINGS } from '../../web/settings.js';
 
 const SRC = new URL('../../sample-app', import.meta.url).pathname;
 // Own sandbox root so parallel test files cannot change the directory count.
@@ -311,4 +312,56 @@ test('a baseline of shipped files is in the sandbox, in the plan, and counts as 
   const diff = events.find((e) => e.type === 'output' && e.kind === 'diff').content;
   assert.match(diff, /^\+export const added = 1;/m);
   assert.doesNotMatch(diff, /SHIPPED VERSION/, 'unchanged shipped lines are not shown as this item\'s change');
+});
+
+// ---- clarifier ----
+const clarifierOn = { clarifier: { enabled: true, model: 'claude-sonnet-5-5', instructions: '', maxTokens: 4096, temperature: null } };
+const withClarifier = async ({ replies, ask, agents = clarifierOn }) => {
+  const events = [];
+  const llm = fakeLlm(...replies);
+  await runPipeline({ llm, requirement: 'Add a discount', srcDir: SRC, emit: (e) => events.push(e), waitForApproval: async () => true, askQuestions: ask, agents: { ...DEFAULT_SETTINGS.agents, ...agents } });
+  return { events, calls: llm.calls };
+};
+
+test('clarifier: a vague request pauses for answers, and the planner sees them', async () => {
+  const asked = [];
+  const { events, calls } = await withClarifier({
+    replies: [JSON.stringify({ questions: ['Percent or fixed amount?', 'Any expiry?'] }), ...happy()],
+    ask: async (qs) => { asked.push(qs); return ['Percent', 'No expiry']; },
+  });
+  assert.deepEqual(asked, [['Percent or fixed amount?', 'Any expiry?']]);
+  const c = events.filter((e) => e.type === 'clarify');
+  assert.deepEqual(c.map((e) => e.status), ['asking', 'answered']);
+  assert.deepEqual(c[0].questions, ['Percent or fixed amount?', 'Any expiry?']);
+  assert.deepEqual(c[1].answers, [{ question: 'Percent or fixed amount?', answer: 'Percent' }, { question: 'Any expiry?', answer: 'No expiry' }]);
+  assert.match(calls[0].system, /clarif/i);
+  assert.match(calls[1].user, /Percent or fixed amount\?[\s\S]*Percent/, 'the planner gets the questions and the answers');
+  assert.equal(end(events).outcome, 'deployed');
+});
+
+test('clarifier: a clear request adds no step and no event', async () => {
+  const { events, calls } = await withClarifier({ replies: [JSON.stringify({ questions: [] }), ...happy()], ask: async () => { throw new Error('should not ask'); } });
+  assert.equal(events.filter((e) => e.type === 'clarify').length, 0);
+  assert.equal(calls.length, 4);
+  assert.equal(end(events).outcome, 'deployed');
+});
+
+test('clarifier: skipping carries on with the original request', async () => {
+  const { events, calls } = await withClarifier({ replies: [JSON.stringify({ questions: ['Which one?'] }), ...happy()], ask: async () => null });
+  assert.deepEqual(events.filter((e) => e.type === 'clarify').map((e) => e.status), ['asking', 'skipped']);
+  assert.doesNotMatch(calls[1].user, /Which one\?/);
+  assert.equal(end(events).outcome, 'deployed');
+});
+
+test('clarifier: off by default, so there is no extra model call', async () => {
+  const { events, calls } = await withClarifier({ replies: happy(), ask: async () => ['x'], agents: {} });
+  assert.equal(calls.length, 3);
+  assert.equal(events.filter((e) => e.type === 'clarify').length, 0);
+});
+
+test('clarifier: a broken reply never blocks the run, and at most two questions are asked', async () => {
+  const bad = await withClarifier({ replies: ['not json', ...happy()], ask: async () => ['x'] });
+  assert.equal(end(bad.events).outcome, 'deployed');
+  const many = await withClarifier({ replies: [JSON.stringify({ questions: ['a?', 'b?', 'c?', ''] }), ...happy()], ask: async (qs) => qs.map(() => 'ok') });
+  assert.deepEqual(many.events.find((e) => e.status === 'asking').questions, ['a?', 'b?']);
 });
