@@ -10,9 +10,9 @@ test('defaults: today\'s rules, every agent on the default model with no extra i
   assert.deepEqual(DEFAULT_SETTINGS.policy, DEFAULT_POLICY);
   assert.deepEqual(Object.keys(DEFAULT_SETTINGS.agents), AGENT_NAMES);
   for (const a of AGENT_NAMES) {
-    assert.deepEqual(DEFAULT_SETTINGS.agents[a], { model: DEFAULT_MODEL, instructions: '', maxTokens: 4096, temperature: null, ...(OPTIONAL_AGENTS.includes(a) ? { enabled: true } : {}) });
+    assert.deepEqual(DEFAULT_SETTINGS.agents[a], { model: DEFAULT_MODEL, instructions: '', maxTokens: 4096, temperature: null, ...(OPTIONAL_AGENTS.includes(a) ? { enabled: a !== 'clarifier' } : {}) });
   }
-  assert.deepEqual(OPTIONAL_AGENTS, ['comparer', 'reviewer']);
+  assert.deepEqual(OPTIONAL_AGENTS, ['comparer', 'reviewer', 'clarifier']);
   assert.ok(MODELS.some((m) => m.id === DEFAULT_MODEL));
   assert.deepEqual(validateSettings({}), { settings: DEFAULT_SETTINGS, errors: [] });
 });
@@ -128,4 +128,14 @@ test('describePullRequest says where the pull requests go and that nothing is me
   const line = describePullRequest({ enabled: true, repo: 'acme/sandbox', base: 'develop' });
   assert.match(line, /opens a pull request on acme\/sandbox against develop/);
   assert.match(line, /never merged automatically/);
+});
+
+test('the clarifier is off by default, can be switched on, and is described only when it is on', () => {
+  assert.equal(DEFAULT_SETTINGS.agents.clarifier.enabled, false);
+  const on = validateSettings({ agents: { clarifier: { enabled: true } } });
+  assert.deepEqual(on.errors, []);
+  assert.equal(on.settings.agents.clarifier.enabled, true);
+  assert.deepEqual(toConfig(on.settings), { agents: { clarifier: { enabled: true } } });
+  assert.ok(describeAgents(on.settings.agents).some((l) => /clarifier/i.test(l) && /question/i.test(l)));
+  assert.ok(!describeAgents(DEFAULT_SETTINGS.agents).some((l) => /clarifier/i.test(l)), 'off is the default, so nothing to say');
 });

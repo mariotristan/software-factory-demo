@@ -26,6 +26,7 @@ const SCENARIOS = {
   three: 'recordings/batch.json',
   conflict: 'recordings/conflict-batch.json',
   drill: 'recordings/failure-drill.json',
+  clarify: 'recordings/clarify-batch.json',
 };
 let loadedRun = null; // a run opened from a file: { lanes, conflicts }
 const store = (() => { try { return localStorage; } catch { return null; } })();
@@ -91,6 +92,8 @@ let intro = null; // stage whose "Meet the team" card was clicked (only used whi
 let pinned = false; // the user clicked a chip: stop auto-following
 let abort = null;
 let recordedItems = null; // {title, text} for the scenario currently selected (reset when it changes)
+const recordedAnswered = new Set(); // recorded lanes whose recording already holds the answer (a saved live run): no need to ask again
+const clarifyDraft = new Map(); // `${lane}:${question}` -> what the person has typed so far
 const heldGates = new Map(); // lane -> resolve (recorded mode: replay is held at the approval gate)
 const heldLanes = new Set(); // live lanes the presenter asked to pause before their next stage
 const dropped = new Set(); // recorded lanes the presenter rejected: ignore their remaining events
@@ -184,6 +187,7 @@ function laneLabel(state) {
   if (state.outcome === 'rejected' || state.outcome === 'stopped') return 'stopped by you';
   if (state.outcome === 'failed') return 'stopped';
   if (state.gate === 'waiting') return 'needs you';
+  if (state.clarify?.status === 'asking') return 'has a question for you';
   const stage = STAGE_IDS.find((id) => state.stages[id].status === 'running');
   const testsFailed = state.stages.tester.status === 'failed';
   if (stage === 'coder' && testsFailed) return 'fixing…';
@@ -365,22 +369,59 @@ function renderPolicy() {
   $('policy-list').innerHTML = [...describePolicy(policy), describePullRequest(pullRequest), ...describeAgents(agents)].filter(Boolean).map((t) => `<li>${esc(t)}</li>`).join('');
 }
 
+// A question card for each item the clarifier is asking about. Typed text is kept outside the HTML, so a redraw never loses it.
+function questionCardsHtml(asking) {
+  return asking.map(({ l, i }) => {
+    const qs = l.state.clarify.questions;
+    return `<li class="clarify" data-lane="${i}"><span class="who">${esc(l.title)} has ${qs.length === 1 ? 'a question' : 'questions'}</span>
+      ${runMode === 'live' ? '' : '<p class="muted">This is a recording, so the plan is already written. Your answers go into the audit trail. In live mode the planner reads them.</p>'}
+      ${qs.map((q, k) => `<div class="field"><label for="cq-${i}-${k}">${esc(q)}</label><input type="text" id="cq-${i}-${k}" data-q="${k}" data-key="${i}:${k}" maxlength="500" autocomplete="off"></div>`).join('')}
+      <p class="merge-row"><button class="primary" data-act="answer" aria-label="Send answers: ${esc(l.title)}">Send answers</button> <button data-act="skip-questions" aria-label="Skip the questions: ${esc(l.title)}">Skip</button></p></li>`;
+  }).join('');
+}
+
+// Sends the answers (or a skip). Live mode tells the server; recorded mode records them here and lets the replay go on.
+function answerQuestions(lane, answers) {
+  const questions = batch.lanes[lane].state.clarify?.questions ?? [];
+  if (runMode === 'live') {
+    const body = { ...(liveTagged ? { run: lane } : {}), ...(answers ? { answers } : { skip: true }) };
+    fetch('/api/answer', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+      .then((res) => { if (!res.ok) return res.json().then((b) => showMessage(b.error || 'That did not work.')); return null; })
+      .catch((err) => showMessage(`Could not reach the server: ${err.message}`));
+    return;
+  }
+  const release = heldGates.get(lane);
+  if (!release) return;
+  heldGates.delete(lane);
+  const at = batch.lanes[lane].events.at(-1)?.at ?? 0;
+  const given = answers && answers.some((a) => a.trim());
+  apply(given
+    ? { at, type: 'clarify', status: 'answered', answers: questions.map((question, k) => ({ question, answer: answers[k].trim() })), run: lane }
+    : { at, type: 'clarify', status: 'skipped', run: lane });
+  release();
+}
+
 function renderQueue() {
   const blocked = blockedLanes(batch);
   const waiting = batch.lanes.map((l, i) => ({ l, i })).filter(({ l }) => l.state.gate === 'waiting' && !l.state.outcome);
-  const html = conflictCardsHtml() + waiting.map(({ l, i }) => `<li data-lane="${i}"><span class="who">${esc(l.title)}</span>${policy.approvals === 2 && runMode === 'live' ? `<span class="muted">Approval ${(l.state.approvals?.have ?? 0) + 1} of 2</span>` : ''}
+  const asking = batch.lanes.map((l, i) => ({ l, i })).filter(({ l }) => l.state.clarify?.status === 'asking' && !l.state.outcome);
+  const html = conflictCardsHtml() + questionCardsHtml(asking) + waiting.map(({ l, i }) => `<li data-lane="${i}"><span class="who">${esc(l.title)}</span>${policy.approvals === 2 && runMode === 'live' ? `<span class="muted">Approval ${(l.state.approvals?.have ?? 0) + 1} of 2</span>` : ''}
       <button class="primary" data-act="approve" ${blocked.has(i) ? 'disabled title="Resolve the conflict first"' : ''} aria-label="Approve deploy: ${esc(l.title)}${blocked.has(i) ? ' (resolve the conflict first)' : ''}">Approve deploy</button><button data-act="reject" aria-label="Reject: ${esc(l.title)}">Reject</button></li>`).join('');
-  $('queue').hidden = waiting.length === 0;
-  $('tab-badge').textContent = badgeText(waiting.length);
-  document.title = titleFor(baseTitle, waiting.length);
+  $('queue').hidden = waiting.length + asking.length === 0;
+  $('queue-note').textContent = waiting.length ? 'The checks passed. Nothing ships until you decide.' : 'A short answer now helps the planner get it right. You can also skip.';
+  $('tab-badge').textContent = badgeText(waiting.length + asking.length);
+  document.title = titleFor(baseTitle, waiting.length + asking.length);
   if (html !== lastQueueHtml) {
     // Rebuilding the list would drop keyboard focus. Keep it on the same button if it survives,
     // otherwise move it to the next one, and when the queue is empty to the work items.
     const list = $('queue-list');
     const hadFocus = list.contains(document.activeElement);
     const label = hadFocus ? document.activeElement.getAttribute('aria-label') : null;
+    const typing = hadFocus && document.activeElement.matches('input[data-q]') ? document.activeElement.id : null;
     list.innerHTML = html;
     lastQueueHtml = html;
+    for (const input of list.querySelectorAll('input[data-q]')) input.value = clarifyDraft.get(input.dataset.key) ?? '';
+    if (typing) { const again = document.getElementById(typing); if (again) { again.focus(); again.setSelectionRange(again.value.length, again.value.length); return; } }
     if (hadFocus) {
       const same = label && [...list.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === label && !b.disabled);
       (same || list.querySelector('button:not([disabled])') || $('lanes')).focus();
@@ -537,6 +578,9 @@ function apply(e) {
 function onRecordedEvent(e) {
   if (dropped.has(e.run)) return;
   apply(e);
+  if (e.type === 'clarify' && e.status === 'asking' && !recordedAnswered.has(e.run)) {
+    return new Promise((resolve) => { heldGates.set(e.run, resolve); }); // wait for the person to answer or skip
+  }
   if (e.type === 'stage' && e.stage === 'planner' && e.status === 'done') announceRecordedWarnings();
   if (e.type === 'gate' && e.status === 'waiting') {
     const held = new Promise((resolve) => { heldGates.set(e.run, resolve); });
@@ -683,6 +727,8 @@ async function runRecorded(signal) {
   if (signal.aborted) return; // Reset happened while the recordings loaded: do not wipe the next run
   recordedConflicts = loaded.conflicts;
   recordedWarnings = loaded.warnings ?? [];
+  recordedAnswered.clear();
+  loaded.lanes.forEach((l, i) => { if (l.events.some((e) => e.type === 'clarify' && e.status !== 'asking')) recordedAnswered.add(i); });
   buildLanes(loaded.lanes.map((l) => l.title));
   tabs.show('run');
   render();
@@ -692,6 +738,7 @@ async function runRecorded(signal) {
 function clearTransient() {
   startedAt.clear();
   heldGates.clear();
+  clarifyDraft.clear();
   dropped.clear();
   heldLanes.clear();
   lastPanelHtml = '';
@@ -875,9 +922,17 @@ $('scenario').addEventListener('change', () => { recordedItems = null; if (!runn
 for (const radio of document.querySelectorAll('input[name=mode]')) radio.addEventListener('change', applyMode);
 $('requirement').addEventListener('input', () => { if (!running && mode === 'live') showIdleLanes(); });
 $('manual-minutes').addEventListener('input', renderItemCosts);
+$('queue-list').addEventListener('input', (ev) => { if (ev.target.matches('input[data-q]')) clarifyDraft.set(ev.target.dataset.key, ev.target.value); });
+$('queue-list').addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ev.target.matches('input[data-q]')) { ev.preventDefault(); ev.target.closest('li').querySelector('[data-act=answer]').click(); } });
 $('queue-list').addEventListener('click', (ev) => {
   const btn = ev.target.closest('button[data-act]');
   if (!btn) return;
+  if (btn.dataset.act === 'answer' || btn.dataset.act === 'skip-questions') {
+    const card = btn.closest('li');
+    const lane = Number(card.dataset.lane);
+    answerQuestions(lane, btn.dataset.act === 'answer' ? [...card.querySelectorAll('input[data-q]')].map((i) => i.value) : null);
+    return;
+  }
   if (btn.dataset.act === 'reject-conflict') { decide(Number(btn.dataset.lane), false); return; }
   if (['keep', 'merge', 'rebase'].includes(btn.dataset.act)) {
     resolveConflict(btn.dataset.runs.split(',').map(Number), btn.dataset.act === 'keep' ? Number(btn.dataset.keep) : btn.dataset.act);

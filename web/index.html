@@ -28,7 +28,7 @@
         <label id="live-label"><input type="radio" name="mode" value="live" id="live-radio" disabled> Live</label>
       </fieldset>
       <label class="scenario" id="scenario-label">Scenario
-        <select id="scenario"><option value="three">Three requests</option><option value="conflict">Two requests that conflict</option><option value="drill">One request the tester cannot fix</option></select>
+        <select id="scenario"><option value="three">Three requests</option><option value="conflict">Two requests that conflict</option><option value="drill">One request the tester cannot fix</option><option value="clarify">One vague request that asks a question</option></select>
       </label>
     </div>
     <div class="control-group">
@@ -132,7 +132,7 @@
   <div id="view-run" role="tabpanel" aria-labelledby="tab-run" tabindex="-1" hidden>
   <section id="queue" class="queue" hidden aria-labelledby="queue-title">
     <h2 id="queue-title" tabindex="-1">Waiting for you</h2>
-    <p class="muted">The checks passed. Nothing ships until you decide.</p>
+    <p id="queue-note" class="muted">The checks passed. Nothing ships until you decide.</p>
     <ul id="queue-list" class="queue-list"></ul>
   </section>
 

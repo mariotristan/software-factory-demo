@@ -1,5 +1,5 @@
 // The event schema check shared by the recordings tests and by importing a saved run.
-export const EVENT_TYPES = new Set(['stage', 'log', 'output', 'gate', 'metrics', 'usage', 'conflict', 'error', 'end']);
+export const EVENT_TYPES = new Set(['stage', 'log', 'output', 'gate', 'metrics', 'usage', 'conflict', 'clarify', 'error', 'end']);
 export const STAGE_NAMES = new Set(['requirement', 'planner', 'coder', 'tester', 'security', 'deployer']);
 
 // Returns a list of problems (empty when the events are a valid recording).

@@ -6,9 +6,9 @@ import { laneActiveMs } from '../state.js';
 import { validateEvents } from '../validate.js';
 
 const DIR = new URL('../recordings/', import.meta.url);
-const TYPES = new Set(['stage', 'log', 'output', 'gate', 'metrics', 'usage', 'error', 'end']);
+const TYPES = new Set(['stage', 'log', 'output', 'gate', 'metrics', 'usage', 'clarify', 'error', 'end']);
 const STAGES = new Set(['requirement', 'planner', 'coder', 'tester', 'security', 'deployer']);
-const files = readdirSync(DIR).filter((f) => f.endsWith('.json') && f !== 'batch.json' && f !== 'conflict-batch.json' && f !== 'failure-drill.json');
+const files = readdirSync(DIR).filter((f) => f.endsWith('.json') && f !== 'batch.json' && f !== 'conflict-batch.json' && f !== 'failure-drill.json' && f !== 'clarify-batch.json');
 const EXPECTED_OUTCOME = { 'security-stop.json': 'failed', 'tester-gives-up.json': 'failed' }; // every other recording ends deployed
 
 test('at least one recording ships with the demo', () => assert.ok(files.length > 0));
@@ -125,4 +125,16 @@ test('failure-drill.json pairs the failing item with one that ships and names re
   assert.equal(m.lanes.length, 2);
   for (const l of m.lanes) assert.ok(files.includes(l.url), `${l.url} exists`);
   assert.ok(m.lanes.some((l) => l.url === 'tester-gives-up.json'));
+});
+
+test('clarify.json asks questions before planning and still ends deployed; its manifest points at real files', () => {
+  const events = load('clarify.json');
+  const ask = events.findIndex((e) => e.type === 'clarify' && e.status === 'asking');
+  assert.ok(ask >= 0, 'has a question');
+  assert.ok(events[ask].questions.length >= 1 && events[ask].questions.length <= 2);
+  assert.ok(ask < events.findIndex((e) => e.type === 'stage' && e.stage === 'planner' && e.status === 'running'), 'asked before the planner starts');
+  assert.equal(events.some((e) => e.type === 'clarify' && e.status !== 'asking'), false, 'the answer comes from the viewer, not the recording');
+  const m = load('clarify-batch.json');
+  assert.ok(m.lanes.length >= 1 && m.lanes.length <= 4);
+  for (const l of m.lanes) assert.ok(files.includes(l.url), `${l.url} exists`);
 });

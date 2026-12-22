@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createSandbox, assertSafePath } from './sandbox.js';
-import { plan, code, fix, fixSecurity, review } from './agents.js';
+import { plan, code, fix, fixSecurity, review, clarify } from './agents.js';
 import { DEFAULT_POLICY } from '../web/policy.js';
 import { DEFAULT_SETTINGS, DEFAULT_MODEL } from '../web/settings.js';
 
@@ -24,7 +24,7 @@ export function diffFile(file, oldText) {
   ].join('\n');
 }
 
-export async function runPipeline({ llm: model, requirement, srcDir, emit, waitForApproval, onPlan, hold, isStopped, policy = DEFAULT_POLICY, baseline = {}, agents = DEFAULT_SETTINGS.agents, deliver, now = Date.now, signal }) {
+export async function runPipeline({ llm: model, requirement, srcDir, emit, waitForApproval, onPlan, hold, isStopped, askQuestions, policy = DEFAULT_POLICY, baseline = {}, agents = DEFAULT_SETTINGS.agents, deliver, now = Date.now, signal }) {
   const t0 = now();
   const send = (e) => emit({ at: now() - t0, ...e });
   const stage = (id, status) => send({ type: 'stage', stage: id, status });
@@ -39,12 +39,29 @@ export async function runPipeline({ llm: model, requirement, srcDir, emit, waitF
   try {
     await begin('requirement');
     send({ type: 'log', stage: 'requirement', text: requirement });
+    // Optional: a vague request pauses for one or two questions. The answers are added to what the planner reads.
+    let planRequirement = requirement;
+    if (agents.clarifier?.enabled === true && askQuestions) {
+      const { questions } = await clarify(llm, requirement, agents.clarifier);
+      if (questions.length) {
+        send({ type: 'clarify', status: 'asking', questions });
+        const answers = await askQuestions(questions);
+        const given = Array.isArray(answers) && answers.length === questions.length && answers.some((a) => typeof a === 'string' && a.trim());
+        if (given) {
+          const pairs = questions.map((question, i) => ({ question, answer: String(answers[i] ?? '').trim().slice(0, 500) }));
+          send({ type: 'clarify', status: 'answered', answers: pairs });
+          planRequirement = `${requirement}\n\nClarifications from the requester:\n${pairs.map((p) => `Q: ${p.question}\nA: ${p.answer || '(no answer)'}`).join('\n')}`;
+        } else {
+          send({ type: 'clarify', status: 'skipped' });
+        }
+      }
+    }
     stage('requirement', 'done');
 
     await begin('planner');
     // `baseline` is what earlier items already shipped: this item starts from it, not from the original source.
     const sourceText = baseline['src/orders.js'] ?? await readFile(path.join(srcDir, 'src/orders.js'), 'utf8');
-    const planText = await plan(llm, requirement, sourceText, agents.planner);
+    const planText = await plan(llm, planRequirement, sourceText, agents.planner);
     send({ type: 'output', stage: 'planner', kind: 'plan', content: planText });
     stage('planner', 'done');
     await onPlan?.(planText);

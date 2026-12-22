@@ -2,11 +2,11 @@
 // both validate with this module, so they cannot disagree.
 import { DEFAULT_POLICY } from './policy.js';
 
-export const AGENT_NAMES = ['planner', 'coder', 'fixer', 'securityFixer', 'merger', 'comparer', 'reviewer', 'intake'];
-export const OPTIONAL_AGENTS = ['comparer', 'reviewer']; // the rest are required for a run to work
+export const AGENT_NAMES = ['planner', 'coder', 'fixer', 'securityFixer', 'merger', 'comparer', 'reviewer', 'intake', 'clarifier'];
+export const OPTIONAL_AGENTS = ['comparer', 'reviewer', 'clarifier']; // the rest are required for a run to work
 export const AGENT_LABELS = {
   planner: 'Planner', coder: 'Coder', fixer: 'Fixer (after failing tests)', securityFixer: 'Security fixer', merger: 'Merger',
-  comparer: 'Comparer (early overlap warning)', reviewer: 'Security reviewer', intake: 'Intake (ticket to request)',
+  comparer: 'Comparer (early overlap warning)', reviewer: 'Security reviewer', intake: 'Intake (ticket to request)', clarifier: 'Clarifier (asks about vague requests)',
 };
 // Illustrative prices in US dollars per million tokens. Replace them with the rates on your own contract.
 export const MODELS = [
@@ -19,7 +19,7 @@ export const DEFAULT_MODEL = 'claude-sonnet-5-5';
 export const MAX_INSTRUCTIONS = 2000;
 export const TOKEN_RANGE = [256, 8192];
 
-const defaultAgent = (name) => ({ model: DEFAULT_MODEL, instructions: '', maxTokens: 4096, temperature: null, ...(OPTIONAL_AGENTS.includes(name) ? { enabled: true } : {}) });
+const defaultAgent = (name) => ({ model: DEFAULT_MODEL, instructions: '', maxTokens: 4096, temperature: null, ...(OPTIONAL_AGENTS.includes(name) ? { enabled: name !== 'clarifier' } : {}) /* the clarifier is opt-in */ });
 const defaultPullRequest = () => ({ enabled: false, repo: '', base: 'main' });
 export const REPO_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 export const BRANCH_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$/;
@@ -139,6 +139,11 @@ export function describeAgents(agents) {
     const a = agents[n];
     const label = AGENT_LABELS[n].replace(/ \(.*\)$/, '');
     const the = `The ${label.toLowerCase()}`;
+    if (n === 'clarifier') {
+      if (a.enabled) lines.push('The clarifier is on: it may ask you one or two questions about a vague request before planning.');
+      if (a.enabled && a.model !== DEFAULT_MODEL) lines.push(`The clarifier uses ${modelLabel(a.model)}.`);
+      continue;
+    }
     if (a.enabled === false) {
       lines.push(n === 'comparer' ? `${the} is switched off, so there is no early overlap warning.` : `${the} is switched off, so that step is skipped.`);
       continue;

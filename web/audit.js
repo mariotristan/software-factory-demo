@@ -28,6 +28,10 @@ function laneRows(title, events) {
       else if (e.status === 'approved') add(e, 'A person', 'approved');
       else if (e.status === 'rejected') add(e, 'A person', 'rejected');
       else if (e.status === 'merged') add(e, 'Factory', 'merged this item into another before shipping');
+    } else if (e.type === 'clarify') {
+      if (e.status === 'asking') add(e, 'Clarifier agent', `asked ${e.questions.length} question${e.questions.length === 1 ? '' : 's'}: ${e.questions.join(' ')}`);
+      else if (e.status === 'answered') add(e, 'A person', `answered: ${(e.answers ?? []).map((a) => `${a.question} ${a.answer || '(no answer)'}`).join(' | ')}`);
+      else if (e.status === 'skipped') add(e, 'A person', 'skipped the questions');
     } else if (e.type === 'error') add(e, 'Factory', `error: ${e.message}`);
     else if (e.type === 'end') add(e, 'Factory', `item ended as ${e.outcome}`);
   }

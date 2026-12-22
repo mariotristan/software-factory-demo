@@ -5,7 +5,7 @@ import { BASE_PROMPTS, systemPrompt, REMINDER } from '../prompts.js';
 import { AGENT_NAMES } from '../../web/settings.js';
 
 const snapshot = JSON.parse(readFileSync(new URL('./fixtures/default-prompts.json', import.meta.url), 'utf8'));
-const KEY = { planner: 'PLANNER', coder: 'CODER', fixer: 'FIXER', securityFixer: 'SECURITY_FIXER', merger: 'MERGER', comparer: 'COMPARER', reviewer: 'REVIEWER', intake: 'INTAKE' };
+const KEY = { planner: 'PLANNER', coder: 'CODER', fixer: 'FIXER', securityFixer: 'SECURITY_FIXER', merger: 'MERGER', comparer: 'COMPARER', reviewer: 'REVIEWER', intake: 'INTAKE', clarifier: 'CLARIFIER' };
 
 test('with no extra instructions every agent gets exactly the prompt it always had', () => {
   assert.deepEqual(Object.keys(BASE_PROMPTS).sort(), [...AGENT_NAMES].sort());

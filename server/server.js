@@ -88,7 +88,7 @@ export function createServer({ llmFactory, srcDir, webDir, policy: policyIn, age
 
   // Starts every requirement at once. `tag` adds the lane index as `run` on each event (batch mode).
   async function startRuns(res, llm, requirements, tag) {
-    const run = { closed: false, controller: new AbortController(), gates: new Map(), changes: new Map(), conflicts: [], shipped: new Map(), lanes: new Map(), tag, t0: Date.now(), write: null, llm: null, requirements };
+    const run = { closed: false, controller: new AbortController(), gates: new Map(), questions: new Map(), asked: new Map(), changes: new Map(), conflicts: [], shipped: new Map(), lanes: new Map(), tag, t0: Date.now(), write: null, llm: null, requirements };
     active = run;
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
 
@@ -99,6 +99,8 @@ export function createServer({ llmFactory, srcDir, webDir, policy: policyIn, age
       const gates = [...run.gates.values()];
       run.gates.clear();
       for (const gate of gates) gate(false);
+      for (const q of run.questions.values()) q(null); // nobody is left to answer
+      run.questions.clear();
       run.controller.abort();
       if (active === run) active = null;
     });
@@ -156,6 +158,7 @@ export function createServer({ llmFactory, srcDir, webDir, policy: policyIn, age
         srcDir,
         signal: laneSignal,
         isStopped: () => lane.stopped,
+        askQuestions: (qs) => (run.closed || lane.stopped ? Promise.resolve(null) : new Promise((resolve) => { run.questions.set(i, resolve); run.asked.set(i, qs.length); })),
         hold: async (id, send) => {
           if (!lane.held || run.closed || lane.stopped) return;
           send({ type: 'log', stage: id, text: `Held before ${id}. Press Resume to continue.` });
@@ -284,6 +287,33 @@ export function createServer({ llmFactory, srcDir, webDir, policy: policyIn, age
     sendJson(res, 200, { ok: true });
   }
 
+  // Answers (or skips) the questions the clarifier asked. `answers` is one short text per question.
+  async function handleAnswer(req, res) {
+    if (!isJson(req)) return sendJson(res, 415, { error: 'Content-Type must be application/json' });
+    let body;
+    try { body = await readJson(req); } catch (err) { return sendJson(res, 400, { error: err.message }); }
+    const waiting = active?.questions;
+    let lane;
+    if (body.run === undefined) {
+      if (waiting?.size === 1) lane = [...waiting.keys()][0];
+    } else if (Number.isInteger(body.run) && waiting?.has(body.run)) {
+      lane = body.run;
+    }
+    if (lane === undefined) return sendJson(res, 409, { error: 'No question is waiting' });
+    let answers = null;
+    if (body.skip !== true) {
+      const asked = active.asked.get(lane) ?? 0;
+      const ok = Array.isArray(body.answers) && body.answers.length === asked && body.answers.every((a) => typeof a === 'string' && a.length <= 500);
+      if (!ok) return sendJson(res, 400, { error: `Send ${asked} answer${asked === 1 ? '' : 's'}, each up to 500 characters, or {"skip":true}.` });
+      answers = body.answers;
+    }
+    const resolve = waiting.get(lane);
+    waiting.delete(lane);
+    active.asked.delete(lane);
+    resolve(answers);
+    sendJson(res, 200, { ok: true });
+  }
+
   // Stop, hold or resume one lane. Stop aborts its model calls and tests and frees a waiting gate.
   async function handleLane(req, res) {
     if (!isJson(req)) return sendJson(res, 415, { error: 'Content-Type must be application/json' });
@@ -307,6 +337,8 @@ export function createServer({ llmFactory, srcDir, webDir, policy: policyIn, age
       lane.controller.abort();
       const gate = active.gates.get(body.run);
       if (gate) { active.gates.delete(body.run); gate(false); }
+      const question = active.questions.get(body.run);
+      if (question) { active.questions.delete(body.run); question(null); }
     }
     sendJson(res, 200, { ok: true });
   }
@@ -422,6 +454,7 @@ export function createServer({ llmFactory, srcDir, webDir, policy: policyIn, age
       : req.method === 'POST' && pathname === '/api/intake' ? () => handleIntake(req, res)
       : req.method === 'POST' && pathname === '/api/batch' ? () => handleBatch(req, res)
       : req.method === 'POST' && pathname === '/api/approve' ? () => handleApprove(req, res)
+      : req.method === 'POST' && pathname === '/api/answer' ? () => handleAnswer(req, res)
       : req.method === 'POST' && pathname === '/api/lane' ? () => handleLane(req, res)
       : req.method === 'POST' && pathname === '/api/resolve' ? () => handleResolve(req, res)
       : req.method === 'GET' ? () => handleStatic(req, res)

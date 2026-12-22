@@ -53,7 +53,7 @@ const agentFields = (name) => [
   { path: `agents.${name}.model`, label: 'Model', kind: 'select', options: MODELS.map((m) => [m.id, m.label]), help: '' },
   { path: `agents.${name}.instructions`, label: 'Extra instructions', kind: 'text', help: `Added after the built-in prompt. Up to ${MAX_INSTRUCTIONS} characters.` },
   { path: `agents.${name}.maxTokens`, label: 'Longest reply (tokens)', kind: 'number', min: TOKEN_RANGE[0], max: TOKEN_RANGE[1], step: 128, help: `${TOKEN_RANGE[0]} to ${TOKEN_RANGE[1]}.` },
-  ...(OPTIONAL_AGENTS.includes(name) ? [{ path: `agents.${name}.enabled`, label: 'Switch', kind: 'check', checkLabel: 'Run this agent', help: name === 'comparer' ? 'Off means no early overlap warning.' : 'Off means the security review step is skipped.' }] : []),
+  ...(OPTIONAL_AGENTS.includes(name) ? [{ path: `agents.${name}.enabled`, label: 'Switch', kind: 'check', checkLabel: 'Run this agent', help: name === 'comparer' ? 'Off means no early overlap warning.' : name === 'clarifier' ? 'On means a vague request pauses for one or two questions before planning. Off by default.' : 'Off means the security review step is skipped.' }] : []),
 ];
 
 // Builds the Settings tab. `onSettings(settings)` is told about every settings object the page should use

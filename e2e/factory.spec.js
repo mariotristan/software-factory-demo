@@ -808,3 +808,43 @@ test('the requests section sits below the team and lists what each item will bui
   await page.selectOption('#scenario', 'conflict');
   await expect(page.locator('#request-list li').first()).toContainText('Free shipping over $100');
 });
+
+test('clarifier: a vague request asks a question, the answer is kept while other lanes redraw, and it lands in the audit trail', async ({ page }) => {
+  const errors = await open(page);
+  await page.selectOption('#scenario', 'clarify');
+  await page.click('#run');
+  const card = page.locator('#queue-list li.clarify');
+  await expect(card).toBeVisible();
+  await expect(card.locator('input')).toHaveCount(2);
+  await expect(page.locator('#queue-note')).toContainText(/answer/i);
+  // The other lane keeps working while this one waits.
+  await expect(page.locator('.lane').nth(1).locator('.lane-status')).not.toHaveText('waiting');
+  const first = card.locator('input').first();
+  await first.click();
+  await first.pressSequentially('Flat amount', { delay: 120 });
+  await expect(first).toBeFocused();
+  await expect(first).toHaveValue('Flat amount'); // not wiped by redraws caused by the other lane
+  await first.press('Enter');
+  await expect(card).toHaveCount(0);
+  await expect(page.locator('.lane').first().locator('.lane-status')).not.toHaveText(/waiting for answers/i);
+  await expect(page.locator('#queue-list li:not(.clarify) button[data-act=approve]')).toHaveCount(2, { timeout: 30000 }); // both items have reached the gate
+  await approveAll(page);
+  await expect(page.locator('#see-results-row')).toBeVisible({ timeout: 30000 });
+  await page.getByRole('tab', { name: 'Audit trail' }).click();
+  await expect(page.locator('#audit-table tbody')).toContainText('Clarifier agent');
+  await expect(page.locator('#audit-table tbody')).toContainText('Flat amount');
+  expect(errors).toEqual([]);
+});
+
+test('clarifier: skipping the questions carries on and is recorded', async ({ page }) => {
+  await open(page);
+  await page.selectOption('#scenario', 'clarify');
+  await page.click('#run');
+  await page.getByRole('button', { name: /^Skip the questions/ }).click();
+  await expect(page.locator('#queue-list li.clarify')).toHaveCount(0);
+  await expect(page.locator('#queue-list li:not(.clarify) button[data-act=approve]')).toHaveCount(2, { timeout: 30000 }); // both items have reached the gate
+  await approveAll(page);
+  await expect(page.locator('#see-results-row')).toBeVisible({ timeout: 30000 });
+  await page.getByRole('tab', { name: 'Audit trail' }).click();
+  await expect(page.locator('#audit-table tbody')).toContainText('skipped the questions');
+});

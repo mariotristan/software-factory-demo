@@ -1,0 +1,13 @@
+{
+ "lanes": [
+  {
+   "title": "Shipping fee (asks a question)",
+   "url": "clarify.json"
+  },
+  {
+   "title": "Order cancellation",
+   "url": "clean-run.json"
+  }
+ ],
+ "conflicts": []
+}

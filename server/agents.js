@@ -78,6 +78,19 @@ export async function compare(llm, { requirements, plans }, cfg) {
   return { overlap: false, reason: '' };
 }
 
+// Advisory: returns { questions } with 0 to 2 short questions. Any trouble (bad JSON, a failed call) means no
+// questions, because a clarifying step must never stop a run.
+export async function clarify(llm, requirement, cfg) {
+  try {
+    const data = parseJson(await llm.complete(systemPrompt('clarifier', cfg), `Request:\n${requirement}`, callOpts(cfg)), 'Clarifier');
+    const questions = Array.isArray(data?.questions) ? data.questions.filter((q) => typeof q === 'string' && q.trim()).map((q) => q.replace(/\s+/g, ' ').trim().slice(0, 200)).slice(0, 2) : [];
+    return { questions };
+  } catch (err) {
+    if (/cancelled|abort/i.test(err.message)) throw err; // a stopped run is not a clear request
+    return { questions: [] };
+  }
+}
+
 const clip = (v, n) => String(v).replace(/\s+/g, ' ').trim().slice(0, n);
 
 // Turns a pasted ticket into { title, requirement, criteria, text }. `text` is the single requirement the planner gets:
