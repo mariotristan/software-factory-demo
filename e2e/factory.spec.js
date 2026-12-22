@@ -874,3 +874,49 @@ test('narrator: the strip is not a live region, so screen readers are not told t
   await expect(page.locator('#narrator')).not.toHaveAttribute('aria-live', /.+/);
   await expect(page.locator('#narrator')).not.toHaveAttribute('role', /status|alert|log/);
 });
+
+test('failure injection: arming a failure from the presenter bar breaks the first item once', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/?present=1');
+  await page.selectOption('#speed', '4');
+  await page.selectOption('#pr-inject', 'security');
+  await expect(page.locator('#armed')).toBeVisible();
+  await expect(page.locator('#armed-text')).toContainText(/security finding/i);
+  await page.getByRole('tab', { name: 'Set up' }).click();
+  await page.click('#run');
+  await expect(page.locator('#armed')).toBeHidden(); // used up by the run
+  await expect(page.locator('#pr-inject')).toHaveValue('none');
+  await expect(page.locator('.lane').first().locator('h3')).toContainText('(injected failure)');
+  await expect(page.locator('.lane').first().locator('.lane-status')).toHaveText('stopped', { timeout: 30000 });
+  await expect(page.locator('.lane').nth(1).locator('h3')).not.toContainText('injected');
+  await page.click('#reset');
+  await page.click('#run');
+  await expect(page.locator('.lane').first().locator('h3')).not.toContainText('injected'); // one run only
+  expect(errors).toEqual([]);
+});
+
+test('failure injection: a rejected deploy is rejected at the gate after the item passes everything', async ({ page }) => {
+  await page.goto('/?present=1');
+  await page.selectOption('#speed', '4');
+  await page.selectOption('#pr-inject', 'reject');
+  await page.getByRole('tab', { name: 'Set up' }).click();
+  await page.click('#run');
+  await expect(page.locator('.lane').first().locator('.lane-status')).toHaveText('stopped by you', { timeout: 40000 });
+  await expect(page.locator('.lane').first().locator('.lane-status')).toBeVisible();
+  await expect(page.locator('.lane').nth(1).locator('.lane-status')).not.toHaveText('stopped by you');
+});
+
+test('failure injection: a live run says it cannot be armed and still goes ahead', async ({ page }) => {
+  await page.route('**/api/status', (r) => r.fulfill({ json: { live: true, policy: { maxFixes: 2, securityBlocksOn: 'high', approvals: 1, maxParallel: 4 } } }));
+  await page.route('**/api/settings', (r) => r.fulfill({ status: 404, body: '' }));
+  await page.route('**/api/batch', (r) => r.fulfill({ status: 503, json: { error: 'stubbed' } }));
+  await page.route('**/api/run', (r) => r.fulfill({ status: 503, json: { error: 'stubbed' } }));
+  await page.goto('/?present=1');
+  await page.selectOption('#pr-inject', 'tests');
+  await page.check('#live-radio');
+  await page.getByRole('tab', { name: 'Set up' }).click();
+  await page.click('#run');
+  await expect(page.locator('#announcer')).toContainText(/Armed failures only work on recorded runs/);
+  await expect(page.locator('#armed')).toBeHidden();
+});

@@ -1,4 +1,5 @@
 import { move, stepActions, validateSteps, notesHtml, dwellMs, nextAuto } from './presenter.js';
+import { INJECTIONS, injectionKeys } from './inject.js';
 
 const typing = (el) => el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName));
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -39,6 +40,7 @@ export async function initPresenter({ announce = () => {} } = {}) {
       <button type="button" id="pr-next" class="primary">Next</button>
       <button type="button" id="pr-play" aria-pressed="false">Play tour</button>
       <button type="button" id="pr-notes" aria-expanded="false" aria-controls="pr-notes-view">Notes</button>
+      <label class="inject">Break the next run <select id="pr-inject">${injectionKeys().map((k) => `<option value="${k}">${esc(INJECTIONS[k].label)}</option>`).join('')}</select></label>
       <span class="muted">Arrow keys also work.</span>
     </div>
     <div id="pr-notes-view" class="presenter-notes" hidden></div>`;
@@ -67,6 +69,7 @@ export async function initPresenter({ announce = () => {} } = {}) {
     const a = stepActions(s);
     if (a.scenario) { const sel = document.getElementById('scenario'); sel.value = a.scenario; sel.dispatchEvent(new Event('change')); }
     if (a.speed) document.getElementById('speed').value = a.speed;
+    if (a.inject) document.dispatchEvent(new CustomEvent('factory:arm-failure', { detail: a.inject }));
     if (a.run) { const run = document.getElementById('run'); if (!run.disabled) run.click(); }
     announce(`Step ${index + 1} of ${steps.length}. ${s.title}.`);
   }
@@ -81,6 +84,8 @@ export async function initPresenter({ announce = () => {} } = {}) {
     document.body.classList.toggle('notes-open', open);
   });
   q('pr-print').addEventListener('click', () => print());
+  q('pr-inject').addEventListener('change', () => document.dispatchEvent(new CustomEvent('factory:arm-failure', { detail: q('pr-inject').value })));
+  document.addEventListener('factory:failure-set', (ev) => { q('pr-inject').value = ev.detail; }); // the page clears it once the run starts
   addEventListener('keydown', (ev) => {
     if (typing(ev.target) || ev.altKey || ev.ctrlKey || ev.metaKey) return;
     if (ev.key === 'ArrowRight') { ev.preventDefault(); go(1); }

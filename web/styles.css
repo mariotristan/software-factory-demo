@@ -400,3 +400,4 @@ main:focus { outline: none; }
   .scenario { display: flex; width: 100%; }
   .scenario select { flex: 1; width: 0; }
 }
+.presenter .inject { display: inline-flex; gap: 6px; align-items: center; }

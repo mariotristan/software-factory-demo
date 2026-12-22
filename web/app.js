@@ -2,6 +2,7 @@ import { loadRecording, replay, loadScenario, replayAll } from './player.js';
 import { requestText, STAGE_IDS, initialBatch, reduceBatch, batchSummary, splitRequirements, blockedLanes, corrections, unfinishedLanes } from './state.js';
 import { toTeam } from './panel.js';
 import { narrationFor } from './narrator.js';
+import { INJECTIONS, injectFailure } from './inject.js';
 import { diffHtml } from './diff.js';
 import { initSettings } from './settings-ui.js';
 import { DEFAULT_SETTINGS, describeAgents, describePullRequest, teamNote } from './settings.js';
@@ -93,6 +94,8 @@ let intro = null; // stage whose "Meet the team" card was clicked (only used whi
 let pinned = false; // the user clicked a chip: stop auto-following
 let abort = null;
 let recordedItems = null; // {title, text} for the scenario currently selected (reset when it changes)
+let armed = 'none'; // a failure the presenter armed for the next recorded run
+let injectedReject = null; // the item whose deploy approval will come back as "no"
 const recordedAnswered = new Set(); // recorded lanes whose recording already holds the answer (a saved live run): no need to ask again
 const clarifyDraft = new Map(); // `${lane}:${question}` -> what the person has typed so far
 const heldGates = new Map(); // lane -> resolve (recorded mode: replay is held at the approval gate)
@@ -610,6 +613,7 @@ function onRecordedEvent(e) {
   if (e.type === 'stage' && e.stage === 'planner' && e.status === 'done') announceRecordedWarnings();
   if (e.type === 'gate' && e.status === 'waiting') {
     const held = new Promise((resolve) => { heldGates.set(e.run, resolve); });
+    if (injectedReject === e.run) setTimeout(() => { if (heldGates.has(e.run)) decide(e.run, false); }, 2500 / speedFactor()); // long enough to see the gate
     announceRecordedConflicts();
     return held;
   }
@@ -738,6 +742,15 @@ async function runLive(signal) {
   }
 }
 
+// Failure injection: the presenter arms one for the next run. It applies once, and only to recorded runs.
+function setArmed(key) {
+  armed = INJECTIONS[key] ? key : 'none';
+  $('armed').hidden = armed === 'none';
+  $('armed-text').textContent = armed === 'none' ? '' : `Failure armed for the next run: ${INJECTIONS[armed].label.toLowerCase()}. It hits the first item when you press Run pipeline.`;
+  document.dispatchEvent(new CustomEvent('factory:failure-set', { detail: armed }));
+}
+document.addEventListener('factory:arm-failure', (ev) => setArmed(ev.detail));
+
 async function runRecorded(signal) {
   const speed = speedFactor();
   if (SINGLE_RECORDING) {
@@ -753,6 +766,17 @@ async function runRecorded(signal) {
   if (signal.aborted) return; // Reset happened while the recordings loaded: do not wipe the next run
   recordedConflicts = loaded.conflicts;
   recordedWarnings = loaded.warnings ?? [];
+  injectedReject = null;
+  if (armed !== 'none') {
+    const file = INJECTIONS[armed]?.recording;
+    const recordings = file ? { [file]: await loadRecording(`recordings/${file}`) } : {};
+    if (signal.aborted) return;
+    const out = injectFailure(loaded.lanes, armed, recordings);
+    loaded.lanes = out.lanes;
+    injectedReject = out.rejectLane;
+    if (file) { recordedConflicts = []; recordedWarnings = []; } // the swapped item no longer matches what they describe
+    setArmed('none');
+  }
   recordedAnswered.clear();
   loaded.lanes.forEach((l, i) => { if (l.events.some((e) => e.type === 'clarify' && e.status !== 'asking')) recordedAnswered.add(i); });
   buildLanes(loaded.lanes.map((l) => l.title));
@@ -764,6 +788,7 @@ async function runRecorded(signal) {
 function clearTransient() {
   startedAt.clear();
   heldGates.clear();
+  injectedReject = null;
   clarifyDraft.clear();
   dropped.clear();
   heldLanes.clear();
@@ -787,6 +812,7 @@ async function run() {
   const signal = abort.signal;
   render();
   try {
+    if (mode === 'live' && armed !== 'none') { const note = 'Armed failures only work on recorded runs for now, so this live run went ahead without one.'; showMessage(note); announce(note); setArmed('none'); }
     await (mode === 'live' ? runLive(signal) : runRecorded(signal));
   } catch (err) {
     if (err.name !== 'AbortError' && !signal.aborted) showMessage(err.message);
