@@ -80,6 +80,10 @@ Saving writes `factory.config.json` (git-ignored; see `factory.config.example.js
 
 How it is kept safe: the server only accepts a change from this machine (loopback address and a local `Host` header), only from this page (the `Origin` must be the server itself, which stops other websites and DNS rebinding), only as JSON, and refuses text that looks like an API key or a home-folder path. The API key never goes through the page: it stays in `ANTHROPIC_API_KEY` in your shell. `GET /api/settings` and `PUT /api/settings` are the API.
 
+## Local models
+
+Can the factory run on a local model such as Ollama? The review in `docs/local-models.md` measured four small models: they handle the light agents (reviewer, comparer, intake, planner) but not the coder or fixer yet, so the recommendation is a hybrid once providers can be chosen per agent. The measuring scripts are in `server/bench/` and are not part of the running server.
+
 ## Pull request output (optional)
 
 By default the deployer's last step is simulated. In Live mode you can switch on **Pull requests** in Settings (or `pullRequest` in `factory.config.json`) and, after a person approves an item, the deployer opens a real pull request on a sandbox repository instead:
