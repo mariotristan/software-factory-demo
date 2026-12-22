@@ -9,6 +9,7 @@ import { DEFAULT_SETTINGS, validateSettings } from '../web/settings.js';
 import { merge, fix, compare, intake } from './agents.js';
 import { createSandbox, assertSafePath } from './sandbox.js';
 import { findConflicts } from './conflicts.js';
+import { openPullRequest } from './github.js';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -72,10 +73,16 @@ const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 const HOST_OK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/;
 const clip = (text, n) => (text.length > n ? `${text.slice(0, n)}…` : text);
 
-export function createServer({ llmFactory, srcDir, webDir, policy: policyIn, agents: agentsIn, configFile }) {
+export function createServer({ llmFactory, srcDir, webDir, policy: policyIn, agents: agentsIn, pullRequest: pullRequestIn, githubToken, githubFetch, configFile }) {
   // Changed only by a saved settings request, which is refused while a run is in progress,
   // so a run always finishes under the settings it started with.
   let policy = { ...DEFAULT_POLICY, ...policyIn };
+  let pullRequest = validateSettings({ pullRequest: pullRequestIn }).settings.pullRequest;
+  const prNotReady = () => (pullRequest.enabled && !githubToken ? 'Pull requests are switched on in the settings, but FACTORY_GITHUB_TOKEN is not set.' : null);
+  // Set only when pull requests are on: the deployer then opens a pull request instead of the simulated deploy.
+  const deliverFor = () => (pullRequest.enabled
+    ? (d) => openPullRequest({ ...d, repo: pullRequest.repo, base: pullRequest.base, token: githubToken, fetchFn: githubFetch })
+    : undefined);
   let agents = agentsIn ? validateSettings({ agents: agentsIn }).settings.agents : validateSettings({}).settings.agents;
   let active = null; // { closed, controller, gates: Map<lane, (approved:boolean)=>void> }
 
@@ -142,6 +149,7 @@ export function createServer({ llmFactory, srcDir, webDir, policy: policyIn, age
         try { await runPipeline({
         policy,
         agents,
+        deliver: deliverFor(),
         baseline,
         llm: laneLlm,
         requirement,
@@ -182,6 +190,7 @@ export function createServer({ llmFactory, srcDir, webDir, policy: policyIn, age
     if (!isJson(req)) return sendJson(res, 415, { error: 'Content-Type must be application/json' });
     const llm = llmFactory();
     if (!llm) return sendJson(res, 503, { error: 'ANTHROPIC_API_KEY not set' });
+    if (prNotReady()) return sendJson(res, 503, { error: prNotReady() });
     if (active) return sendJson(res, 409, { error: 'A run is already in progress' });
     let body;
     try { body = await readJson(req); } catch (err) { return sendJson(res, 400, { error: err.message }); }
@@ -210,6 +219,7 @@ export function createServer({ llmFactory, srcDir, webDir, policy: policyIn, age
       return sendJson(res, refused ? 400 : 500, { error: err.message, errors: refused ? [{ path: '', message: err.message }] : [] });
     }
     policy = settings.policy;
+    pullRequest = settings.pullRequest;
     agents = settings.agents;
     sendJson(res, 200, { settings, defaults: DEFAULT_SETTINGS, canEdit: true });
   }
@@ -232,6 +242,7 @@ export function createServer({ llmFactory, srcDir, webDir, policy: policyIn, age
     if (!isJson(req)) return sendJson(res, 415, { error: 'Content-Type must be application/json' });
     const llm = llmFactory();
     if (!llm) return sendJson(res, 503, { error: 'ANTHROPIC_API_KEY not set' });
+    if (prNotReady()) return sendJson(res, 503, { error: prNotReady() });
     if (active) return sendJson(res, 409, { error: 'A run is already in progress' });
     let body;
     try { body = await readJson(req); } catch (err) { return sendJson(res, 400, { error: err.message }); }
@@ -404,9 +415,9 @@ export function createServer({ llmFactory, srcDir, webDir, policy: policyIn, age
   return http.createServer((req, res) => {
     const { pathname } = new URL(req.url, 'http://localhost');
     const route =
-      req.method === 'GET' && pathname === '/api/status' ? async () => sendJson(res, 200, { live: Boolean(llmFactory()), policy, agents: Object.fromEntries(Object.entries(agents).map(([n, a]) => [n, { ...a, instructions: clip(a.instructions, 200) }])) })
+      req.method === 'GET' && pathname === '/api/status' ? async () => sendJson(res, 200, { live: Boolean(llmFactory()), policy, pullRequest: { ...pullRequest, ready: Boolean(githubToken) }, agents: Object.fromEntries(Object.entries(agents).map(([n, a]) => [n, { ...a, instructions: clip(a.instructions, 200) }])) })
       : req.method === 'POST' && pathname === '/api/run' ? () => handleRun(req, res)
-      : req.method === 'GET' && pathname === '/api/settings' ? async () => sendJson(res, 200, { settings: { policy, agents }, defaults: DEFAULT_SETTINGS, canEdit: Boolean(configFile) })
+      : req.method === 'GET' && pathname === '/api/settings' ? async () => sendJson(res, 200, { settings: { policy, pullRequest, agents }, defaults: DEFAULT_SETTINGS, canEdit: Boolean(configFile) })
       : req.method === 'PUT' && pathname === '/api/settings' ? () => handleSettingsPut(req, res)
       : req.method === 'POST' && pathname === '/api/intake' ? () => handleIntake(req, res)
       : req.method === 'POST' && pathname === '/api/batch' ? () => handleBatch(req, res)
@@ -436,11 +447,14 @@ if (isMain) {
   createServer({
     policy: settings.policy,
     agents: settings.agents,
+    pullRequest: settings.pullRequest,
+    githubToken: process.env.FACTORY_GITHUB_TOKEN || undefined,
     configFile,
     llmFactory: () => (key ? createLlm(key) : null),
     srcDir: path.join(root, 'sample-app'),
     webDir: path.join(root, 'web'),
   }).listen(port, '127.0.0.1', () => {
+    if (settings.pullRequest.enabled) console.log(`Pull requests: on, for ${settings.pullRequest.repo} (${process.env.FACTORY_GITHUB_TOKEN ? 'token found' : 'FACTORY_GITHUB_TOKEN is NOT set, so runs will be refused'}). Nothing is merged automatically.`);
     console.log(`Software factory demo: http://127.0.0.1:${port}  (live mode ${key ? 'ready' : 'off: set ANTHROPIC_API_KEY'})`);
   });
 }

@@ -3,7 +3,7 @@ import { requestText, STAGE_IDS, initialBatch, reduceBatch, batchSummary, splitR
 import { toTeam } from './panel.js';
 import { diffHtml } from './diff.js';
 import { initSettings } from './settings-ui.js';
-import { DEFAULT_SETTINGS, describeAgents, teamNote } from './settings.js';
+import { DEFAULT_SETTINGS, describeAgents, describePullRequest, teamNote } from './settings.js';
 import { validateTheme, applyTheme } from './theme.js';
 import { shareUrl, decodeRun, runFromHash } from './share.js';
 import { PRESETS, compare } from './whatif.js';
@@ -360,8 +360,9 @@ function conflictCardsHtml() {
 
 let policy = DEFAULT_POLICY; // replaced by the server's when it answers /api/status
 let agents = DEFAULT_SETTINGS.agents; // the per-agent settings (the defaults until the server answers)
+let pullRequest = DEFAULT_SETTINGS.pullRequest;
 function renderPolicy() {
-  $('policy-list').innerHTML = [...describePolicy(policy), ...describeAgents(agents)].map((t) => `<li>${esc(t)}</li>`).join('');
+  $('policy-list').innerHTML = [...describePolicy(policy), describePullRequest(pullRequest), ...describeAgents(agents)].filter(Boolean).map((t) => `<li>${esc(t)}</li>`).join('');
 }
 
 function renderQueue() {
@@ -457,7 +458,7 @@ function renderShipped() {
   $('shipped-items').innerHTML = sum.items.map((it) => {
     const ok = it.outcome === 'deployed' || it.outcome === 'merged';
     const label = it.outcome ? OUTCOME_LABEL[it.outcome] ?? it.outcome : 'Not finished';
-    return `<li><span class="pill ${ok ? 'ok' : it.outcome ? 'stop' : 'wait'}">${label}</span> <strong>${esc(it.title)}</strong>${it.reason ? `<span class="why">${esc(it.reason)}</span>` : ''}</li>`;
+    return `<li><span class="pill ${ok ? 'ok' : it.outcome ? 'stop' : 'wait'}">${label}</span> <strong>${esc(it.title)}</strong>${it.reason ? `<span class="why">${esc(it.reason)}</span>` : ''}${it.link ? `<span class="why"><a href="${esc(it.link)}" target="_blank" rel="noopener noreferrer">Review the pull request on GitHub<span class="sr-only"> (opens in a new tab)</span></a></span>` : ''}</li>`;
   }).join('');
   $('files-empty').hidden = sum.files.length > 0;
   $('shipped-files').hidden = sum.files.length === 0;
@@ -1021,7 +1022,7 @@ renderPolicy();
 const settingsTab = initSettings({
   announce,
   saveFile,
-  onSettings: (s) => { policy = { ...DEFAULT_POLICY, ...s.policy }; agents = s.agents; renderPolicy(); render(); },
+  onSettings: (s) => { policy = { ...DEFAULT_POLICY, ...s.policy }; agents = s.agents; pullRequest = s.pullRequest ?? DEFAULT_SETTINGS.pullRequest; renderPolicy(); render(); },
 });
 settingsTab.load();
 openSharedRun();

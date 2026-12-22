@@ -12,6 +12,13 @@ export function changedFiles(diffText) {
 const lastOutput = (state, stage, kind) => [...(state.stages[stage]?.outputs ?? [])].reverse().find((o) => o.kind === kind);
 const firstFinding = (text) => (text ?? '').split('\n').map((l) => l.replace(/^[-*\s]+/, '').trim()).find(Boolean) ?? '';
 
+// The pull request an item opened, but only if it really is a GitHub pull request address.
+const PR_URL = /https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pull\/\d+(?![\w/])/;
+function pullRequestLink(text) {
+  const url = PR_URL.exec(String(text ?? ''))?.[0];
+  return url ?? null;
+}
+
 function reasonFor(state) {
   if (state.outcome === 'rejected') return 'Rejected at the approval step. Nothing was deployed.';
   if (state.outcome === 'stopped') return 'Stopped by you before it finished.';
@@ -33,6 +40,7 @@ export function shippedSummary(batch) {
     outcome: l.state.outcome ?? null,
     reason: reasonFor(l.state),
     files: changedFiles(lastOutput(l.state, 'coder', 'diff')?.content),
+    link: pullRequestLink(lastOutput(l.state, 'deployer', 'deploy')?.content),
   }));
   const byFile = new Map();
   for (const it of items) {

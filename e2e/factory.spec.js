@@ -414,6 +414,44 @@ test('Settings: a bad value shows an error next to the field, is announced, and 
   await expect(page.locator('#e-f-maxFixes')).toBeHidden();
 });
 
+test('Settings: pull requests need a valid repository, and the rules panel says where they go', async ({ page }) => {
+  const state = await mockSettings(page);
+  await page.goto('/');
+  await page.getByRole('tab', { name: 'Settings' }).click();
+  await expect(page.locator('#pr-token-note')).toContainText('FACTORY_GITHUB_TOKEN');
+  await page.check('#f-pullRequest-enabled');
+  await page.click('#settings-save');
+  await expect(page.locator('#e-f-pullRequest-repo')).toContainText('owner/name');
+  await expect(page.locator('#f-pullRequest-repo')).toBeFocused();
+  expect(state.puts).toEqual([]);
+  await page.fill('#f-pullRequest-repo', 'acme/sandbox');
+  await page.click('#settings-save');
+  await expect(page.locator('#settings-summary')).toContainText('Saved.');
+  expect(state.puts).toEqual([{ pullRequest: { enabled: true, repo: 'acme/sandbox' } }]);
+  await page.getByRole('tab', { name: 'Set up' }).click();
+  await page.locator('#policy summary').click();
+  await expect(page.locator('#policy-list')).toContainText('opens a pull request on acme/sandbox against main. It is never merged automatically.');
+});
+
+test('Results links to the pull request an item opened, and only to a GitHub one', async ({ page }) => {
+  await open(page);
+  const lane = (title, url) => ({ title, events: [
+    { at: 0, type: 'stage', stage: 'planner', status: 'running' },
+    { at: 50, type: 'output', stage: 'deployer', kind: 'deploy', content: `Opened pull request #7: ${url}. It is not merged.` },
+    { at: 60, type: 'end', outcome: 'deployed' }] });
+  const bundle = { format: 'software-factory-run', version: 1, savedAt: '2026-01-01T00:00:00.000Z', conflicts: [], warnings: [],
+    lanes: [lane('Good item', 'https://github.com/acme/sandbox/pull/7'), lane('Odd item', 'https://evil.example/acme/sandbox/pull/7')] };
+  await page.setInputFiles('#load-file', { name: 'run.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(bundle)) });
+  await page.click('#run');
+  await expect(page.locator('#m-shipped')).toHaveText('2/2');
+  await page.getByRole('tab', { name: 'Results' }).click();
+  const links = page.locator('#shipped-items a');
+  await expect(links).toHaveCount(1);
+  await expect(links).toHaveAttribute('href', 'https://github.com/acme/sandbox/pull/7');
+  await expect(links).toHaveAttribute('rel', 'noopener noreferrer');
+  await expect(links).toHaveAttribute('target', '_blank');
+});
+
 test('Settings: Discard changes and Reset to defaults', async ({ page }) => {
   await mockSettings(page, { initial: { maxFixes: 1 } });
   await page.goto('/');

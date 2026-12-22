@@ -73,6 +73,25 @@ Saving writes `factory.config.json` (git-ignored; see `factory.config.example.js
 
 How it is kept safe: the server only accepts a change from this machine (loopback address and a local `Host` header), only from this page (the `Origin` must be the server itself, which stops other websites and DNS rebinding), only as JSON, and refuses text that looks like an API key or a home-folder path. The API key never goes through the page: it stays in `ANTHROPIC_API_KEY` in your shell. `GET /api/settings` and `PUT /api/settings` are the API.
 
+## Pull request output (optional)
+
+By default the deployer's last step is simulated. In Live mode you can switch on **Pull requests** in Settings (or `pullRequest` in `factory.config.json`) and, after a person approves an item, the deployer opens a real pull request on a sandbox repository instead:
+
+1. It creates a branch (`factory/<short-name>-<id>`) from the base branch.
+2. It commits the files the item changed (only under `src/` and `test/`).
+3. It opens a pull request with the request, the plan, the files, the test result and the security findings, and adds a comment with the review results.
+
+It **never merges**: there is no merge code, no auto-merge and no delete. A person reviews the pull request on GitHub and merges or closes it. The item's card on Results links to it.
+
+Setup:
+
+- Make a **throwaway repository** that holds a copy of `sample-app/` (so `src/orders.js` and `test/` exist at its root). Everything the factory commits goes there, so do not point it at a repository you care about.
+- Create a fine-grained GitHub token limited to that one repository, with **Contents: read and write** and **Pull requests: read and write**.
+- Export it in the shell that starts the server: `export FACTORY_GITHUB_TOKEN=...`. It is read only from the environment. The page and the settings file never take a token, and saving a run or the audit trail is refused if it contains one.
+- In Settings, turn on Pull requests and enter `owner/name` and the base branch. With pull requests on and no token, runs are refused up front with a clear message.
+
+The Audit trail shows the deployer's result, and the rules panel says where pull requests go. Requests to GitHub send a generic user agent and nothing about you.
+
 ## Saving and loading runs
 
 When a run has finished, **Save this run** (under "What this means for you") downloads every item as one JSON file, and **Save this item's recording** in an item's result area downloads just that item (a plain recording that also works with `?rec=<url>`). In Recorded mode, **Load a saved run** opens such a file and adds it to the Scenario list, so you can replay it. Live runs are also kept in your browser (the newest five) and appear in the Scenario list as "Saved run". Nothing leaves your machine. Before anything is written, the page refuses to save text that looks like an API key, the key variable, or a home folder path. Limits: replaying a run you stopped or merged ends the same way it did, and a run bigger than about 500 KB is not kept in the browser list.

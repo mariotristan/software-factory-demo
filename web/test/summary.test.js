@@ -59,3 +59,12 @@ test('an item the tester gave up on says what the tester reported last', () => {
     { at: 4, type: 'end', outcome: 'failed' }])));
   assert.equal(s.items[0].reason, 'Stopped at tester: Still failing after 2 fix attempts. A person needs to look at this.');
 });
+
+test('a shipped item that opened a pull request links to it, and only to a GitHub pull request', () => {
+  const deploy = (content) => lane(0, [{ at: 1, type: 'output', stage: 'deployer', kind: 'deploy', content }, { at: 2, type: 'end', outcome: 'deployed' }]);
+  const good = shippedSummary(build(deploy('Opened pull request #7: https://github.com/acme/sandbox/pull/7. It is not merged: a person reviews and merges it on GitHub.')));
+  assert.equal(good.items[0].link, 'https://github.com/acme/sandbox/pull/7');
+  for (const bad of ['Opened pull request #7: https://evil.example/pull/7.', 'Opened pull request #7: javascript:alert(1)', 'Opened pull request #7: https://github.com.evil.example/a/b/pull/7', 'Deployed to staging (simulated).']) {
+    assert.equal(shippedSummary(build(deploy(bad))).items[0].link, null, bad);
+  }
+});

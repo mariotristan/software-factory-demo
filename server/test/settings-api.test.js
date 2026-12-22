@@ -12,12 +12,12 @@ const SRC = new URL('../../sample-app', import.meta.url).pathname;
 const WEB = new URL('../../web', import.meta.url).pathname;
 process.env.SANDBOX_TMP = mkdtempSync(path.join(tmpdir(), 'factory-settings-api-'));
 
-async function start({ llmFactory = () => null, file = true, initial } = {}) {
+async function start({ llmFactory = () => null, file = true, initial, githubToken, githubFetch } = {}) {
   const dir = mkdtempSync(path.join(tmpdir(), 'factory-settings-'));
   const configFile = path.join(dir, 'factory.config.json');
   if (initial) writeFileSync(configFile, JSON.stringify(initial));
   const settings = loadSettings(configFile);
-  const server = createServer({ llmFactory, srcDir: SRC, webDir: WEB, policy: settings.policy, agents: settings.agents, configFile: file ? configFile : undefined });
+  const server = createServer({ llmFactory, srcDir: SRC, webDir: WEB, policy: settings.policy, agents: settings.agents, pullRequest: settings.pullRequest, githubToken, githubFetch, configFile: file ? configFile : undefined });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
   return { base, dir, configFile, close: () => new Promise((r) => { server.closeAllConnections?.(); server.close(r); }) };
@@ -173,4 +173,93 @@ test('the comparer runs by default and is skipped when it is switched off', asyn
       assert.equal(compared > 0, expected);
     } finally { await s.close(); }
   }
+});
+
+
+// ---------- pull request output ----------
+
+const PR_ON = { pullRequest: { enabled: true, repo: 'acme/sandbox' } };
+
+test('pull request settings are saved, shown by GET, and the status says whether the token is there', async () => {
+  const s = await start({ githubToken: 'ghp_x' });
+  try {
+    assert.equal((await put(s, PR_ON)).status, 200);
+    const got = await (await fetch(`${s.base}/api/settings`)).json();
+    assert.deepEqual(got.settings.pullRequest, { enabled: true, repo: 'acme/sandbox', base: 'main' });
+    assert.deepEqual((await (await fetch(`${s.base}/api/status`)).json()).pullRequest, { enabled: true, repo: 'acme/sandbox', base: 'main', ready: true });
+    const bad = await put(s, { pullRequest: { enabled: true, repo: 'nope' } });
+    assert.equal(bad.status, 400);
+    assert.equal((await bad.json()).errors[0].path, 'pullRequest.repo');
+    const tok = await put(s, { pullRequest: { token: 'ghp_abc' } });
+    assert.equal(tok.status, 400);
+    assert.ok(!readFileSync(s.configFile, 'utf8').includes('ghp_'), 'a token never reaches the file');
+  } finally { await s.close(); }
+});
+
+test('with pull requests on and no token, a run is refused up front and the status says not ready', async () => {
+  const s = await start({ llmFactory: () => fastLlm(), initial: PR_ON });
+  try {
+    const res = await fetch(`${s.base}/api/run`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ requirement: 'Add x' }) });
+    assert.equal(res.status, 503);
+    assert.match((await res.json()).error, /FACTORY_GITHUB_TOKEN/);
+    assert.equal((await (await fetch(`${s.base}/api/status`)).json()).pullRequest.ready, false);
+    const batch = await fetch(`${s.base}/api/batch`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ requirements: ['a'] }) });
+    assert.equal(batch.status, 503);
+  } finally { await s.close(); }
+});
+
+test('an approved item opens a pull request on the configured repo, and nothing is ever merged', async () => {
+  const calls = [];
+  const githubFetch = async (url, init = {}) => {
+    const u = new URL(url);
+    calls.push(`${init.method ?? 'GET'} ${u.pathname}`);
+    const ok = (json, status = 200) => ({ ok: true, status, json: async () => json });
+    if (u.pathname.endsWith('/git/ref/heads/main')) return ok({ object: { sha: 's' } });
+    if (u.pathname.includes('/contents/') && (init.method ?? 'GET') === 'GET') return { ok: false, status: 404, json: async () => ({}) };
+    if (u.pathname.endsWith('/pulls')) return ok({ number: 3, html_url: 'https://github.com/acme/sandbox/pull/3' }, 201);
+    return ok({}, 201);
+  };
+  const s = await start({ llmFactory: () => fastLlm(), initial: PR_ON, githubToken: 'ghp_x', githubFetch });
+  try {
+    const res = await fetch(`${s.base}/api/run`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ requirement: 'Add x' }) });
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let text = '';
+    let approved = false;
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      text += dec.decode(value);
+      if (!approved && text.includes('"waiting"')) {
+        approved = true;
+        await fetch(`${s.base}/api/approve`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ approved: true }) });
+      }
+      if (text.includes('"type":"end"')) break;
+    }
+    assert.match(text, /Opened pull request #3: https:\/\/github\.com\/acme\/sandbox\/pull\/3/);
+    assert.ok(calls.includes('POST /repos/acme/sandbox/pulls'));
+    assert.ok(calls.every((c) => !/merge/i.test(c)));
+    assert.ok(calls.every((c) => c.includes('/repos/acme/sandbox/')), 'only the configured repo is touched');
+  } finally { await s.close(); }
+});
+
+test('with pull requests off, an approved item is the simulated deploy and GitHub is never called', async () => {
+  let called = 0;
+  const s = await start({ llmFactory: () => fastLlm(), githubToken: 'ghp_x', githubFetch: async () => { called++; return { ok: true, status: 200, json: async () => ({}) }; } });
+  try {
+    const res = await fetch(`${s.base}/api/run`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ requirement: 'Add x' }) });
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let text = '';
+    let approved = false;
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      text += dec.decode(value);
+      if (!approved && text.includes('"waiting"')) { approved = true; await fetch(`${s.base}/api/approve`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ approved: true }) }); }
+      if (text.includes('"type":"end"')) break;
+    }
+    assert.match(text, /simulated/);
+    assert.equal(called, 0);
+  } finally { await s.close(); }
 });

@@ -20,8 +20,14 @@ export const MAX_INSTRUCTIONS = 2000;
 export const TOKEN_RANGE = [256, 8192];
 
 const defaultAgent = (name) => ({ model: DEFAULT_MODEL, instructions: '', maxTokens: 4096, temperature: null, ...(OPTIONAL_AGENTS.includes(name) ? { enabled: true } : {}) });
+const defaultPullRequest = () => ({ enabled: false, repo: '', base: 'main' });
+export const REPO_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+export const BRANCH_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$/;
+const PR_KEYS = ['enabled', 'repo', 'base'];
+
 export const DEFAULT_SETTINGS = Object.freeze({
   policy: Object.freeze({ ...DEFAULT_POLICY }),
+  pullRequest: Object.freeze(defaultPullRequest()),
   agents: Object.freeze(Object.fromEntries(AGENT_NAMES.map((n) => [n, Object.freeze(defaultAgent(n))]))),
 });
 
@@ -37,18 +43,34 @@ export function validateSettings(input) {
   const bad = (path, message) => errors.push({ path, message });
   const policy = { ...DEFAULT_POLICY };
   const agents = Object.fromEntries(AGENT_NAMES.map((n) => [n, defaultAgent(n)]));
+  const pullRequest = defaultPullRequest();
   if (!isObject(input)) {
     bad('', 'The settings must be a JSON object.');
-    return { settings: { policy, agents }, errors };
+    return { settings: { policy, pullRequest, agents }, errors };
   }
   for (const key of Object.keys(input)) {
-    if (key !== 'agents' && !(key in DEFAULT_POLICY)) bad(key, `"${key}" is not a known setting. Known settings: ${[...Object.keys(DEFAULT_POLICY), 'agents'].join(', ')}.`);
+    if (key !== 'agents' && key !== 'pullRequest' && !(key in DEFAULT_POLICY)) bad(key, `"${key}" is not a known setting. Known settings: ${[...Object.keys(DEFAULT_POLICY), 'pullRequest', 'agents'].join(', ')}.`);
   }
   const take = (key, ok, message) => { if (key in input) { if (ok(input[key])) policy[key] = input[key]; else bad(key, message); } };
   take('maxFixes', (v) => intIn(v, 0, 5), 'maxFixes must be a whole number from 0 to 5.');
   take('securityBlocksOn', (v) => ['high', 'medium'].includes(v), 'securityBlocksOn must be "high" or "medium".');
   take('approvals', (v) => [1, 2, 'auto'].includes(v), 'approvals must be 1, 2 or "auto".');
   take('maxParallel', (v) => intIn(v, 1, 4), 'maxParallel must be a whole number from 1 to 4.');
+
+  if (input.pullRequest !== undefined) {
+    if (!isObject(input.pullRequest)) bad('pullRequest', '"pullRequest" must be an object with enabled, repo and base.');
+    else {
+      for (const [k, v] of Object.entries(input.pullRequest)) {
+        const at = `pullRequest.${k}`;
+        if (k === 'token') bad(at, `${at} is not accepted here. The GitHub token is read only from the FACTORY_GITHUB_TOKEN environment variable.`);
+        else if (!PR_KEYS.includes(k)) bad(at, `${at} is not a known setting. Known settings: ${PR_KEYS.join(', ')}.`);
+        else if (k === 'enabled') { if (typeof v === 'boolean') pullRequest.enabled = v; else bad(at, `${at} must be true or false.`); }
+        else if (k === 'repo') { if (v === '' || (typeof v === 'string' && REPO_PATTERN.test(v) && !v.split('/').some((x) => x === '.' || x === '..'))) pullRequest.repo = v; else bad(at, `${at} must look like owner/name, for example acme/sandbox.`); }
+        else if (k === 'base') { if (typeof v === 'string' && BRANCH_PATTERN.test(v) && !v.includes('..')) pullRequest.base = v; else bad(at, `${at} must be a branch name such as main.`); }
+      }
+      if (pullRequest.enabled && !pullRequest.repo && !errors.some((e) => e.path === 'pullRequest.repo')) bad('pullRequest.repo', 'pullRequest.repo must look like owner/name, for example acme/sandbox, when pull requests are on.');
+    }
+  }
 
   if (input.agents !== undefined) {
     if (!isObject(input.agents)) bad('agents', '"agents" must be an object with one entry per agent.');
@@ -77,13 +99,14 @@ export function validateSettings(input) {
       }
     }
   }
-  return { settings: { policy, agents }, errors };
+  return { settings: { policy, pullRequest, agents }, errors };
 }
 
 // Paths of every setting that differs from the defaults (rules by their key, agents as agents.<name>.<key>).
 export function changedFields(settings) {
   const out = [];
   for (const k of Object.keys(DEFAULT_POLICY)) if (settings.policy[k] !== DEFAULT_POLICY[k]) out.push(k);
+  for (const k of PR_KEYS) if (settings.pullRequest[k] !== DEFAULT_SETTINGS.pullRequest[k]) out.push(`pullRequest.${k}`);
   for (const n of AGENT_NAMES) {
     for (const k of Object.keys(DEFAULT_SETTINGS.agents[n])) {
       if (settings.agents[n][k] !== DEFAULT_SETTINGS.agents[n][k]) out.push(`agents.${n}.${k}`);
@@ -96,6 +119,8 @@ export function changedFields(settings) {
 export function toConfig(settings) {
   const cfg = {};
   for (const k of Object.keys(DEFAULT_POLICY)) if (settings.policy[k] !== DEFAULT_POLICY[k]) cfg[k] = settings.policy[k];
+  const pr = Object.fromEntries(PR_KEYS.filter((k) => settings.pullRequest[k] !== DEFAULT_SETTINGS.pullRequest[k]).map((k) => [k, settings.pullRequest[k]]));
+  if (Object.keys(pr).length) cfg.pullRequest = pr;
   const agents = {};
   for (const n of AGENT_NAMES) {
     const diff = Object.fromEntries(Object.keys(DEFAULT_SETTINGS.agents[n]).filter((k) => settings.agents[n][k] !== DEFAULT_SETTINGS.agents[n][k]).map((k) => [k, settings.agents[n][k]]));
@@ -132,4 +157,10 @@ export function teamNote(stage, agents) {
   const a = agents[name];
   if (a.enabled === false) return 'Switched off in the settings.';
   return `Model: ${modelLabel(a.model)}.${a.instructions.trim() ? ' Extra instructions set.' : ''}`;
+}
+
+// One sentence for the rules panel when pull requests are on; nothing when they are off.
+export function describePullRequest(pr) {
+  if (!pr?.enabled) return null;
+  return `After a person approves, the deployer opens a pull request on ${pr.repo} against ${pr.base}. It is never merged automatically.`;
 }

@@ -66,3 +66,8 @@ test('auditBundle carries the rules in force and the rows', () => {
   assert.ok(Array.isArray(b.rules) && b.rules.length > 0);
   assert.ok(b.entries.length > 5);
 });
+
+test('the deployer\'s result, such as an opened pull request, is in the trail', () => {
+  const b = build(lane(0, [{ at: 5, type: 'output', stage: 'deployer', kind: 'deploy', content: 'Opened pull request #7: https://github.com/acme/sandbox/pull/7. It is not merged.' }]));
+  assert.ok(auditEntries(b).some((r) => r.actor === 'Deployer agent' && /Opened pull request #7/.test(r.action)));
+});

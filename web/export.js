@@ -21,6 +21,7 @@ export function scenarioBundle(batch, now = new Date()) {
 const SECRET_PATTERNS = [
   [/sk-ant-[A-Za-z0-9_-]{6,}/, 'an API key'],
   [/ANTHROPIC_API_KEY\s*[=:]/, 'the API key variable'],
+  [/\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})/, 'a GitHub token'],
   [/\/Users\/[^\s"'\\]+/, 'a home folder path'],
   [/\/home\/[^\s"'\\]+/, 'a home folder path'],
   [/[A-Za-z]:\\+Users\\+/, 'a home folder path'],

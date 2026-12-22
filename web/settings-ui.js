@@ -11,8 +11,16 @@ const RULES = [
   { path: 'maxParallel', label: 'Items at once', kind: 'number', min: 1, max: 4, help: 'How many items work at the same time, 1 to 4.' },
 ];
 
-const get = (s, path) => (path.startsWith('agents.') ? path.split('.').slice(1).reduce((o, k) => o[k], s.agents) : s.policy[path]);
+const PULL_REQUEST = [
+  { path: 'pullRequest.enabled', label: 'Pull requests', kind: 'check', checkLabel: 'Open a pull request after approval', help: 'Off means the deploy is the simulated one. On, the deployer opens a pull request and never merges it.' },
+  { path: 'pullRequest.repo', label: 'Sandbox repository', kind: 'line', help: 'owner/name, for example acme/sandbox. Use a throwaway repository: a branch is created and files are committed to it.' },
+  { path: 'pullRequest.base', label: 'Base branch', kind: 'line', help: 'The branch the pull request is opened against, for example main.' },
+];
+
+const get = (s, path) => (path.startsWith('agents.') ? path.split('.').slice(1).reduce((o, k) => o[k], s.agents)
+  : path.startsWith('pullRequest.') ? s.pullRequest[path.split('.')[1]] : s.policy[path]);
 const set = (s, path, v) => {
+  if (path.startsWith('pullRequest.')) { s.pullRequest[path.split('.')[1]] = v; return; }
   if (!path.startsWith('agents.')) { s.policy[path] = v; return; }
   const [, name, key] = path.split('.');
   s.agents[name][key] = v;
@@ -24,6 +32,8 @@ function control(f, value, disabled) {
   if (f.kind === 'select') return `<select ${base} class="plain">${f.options.map(([v, l]) => `<option value="${esc(v)}"${String(value) === v ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
   if (f.kind === 'number') return `<input type="number" ${base} min="${f.min}" max="${f.max}" step="${f.step ?? 1}" value="${Number.isFinite(value) ? value : ''}">`;
   if (f.kind === 'text') return `<textarea ${base} rows="3">${esc(value)}</textarea>`;
+  if (f.kind === 'line') return `<input type="text" ${base} value="${esc(value)}" autocomplete="off" spellcheck="false">`;
+  if (f.kind === 'line') return `<input type="text" ${base} value="${esc(value)}" autocomplete="off" spellcheck="false">`;
   return `<label class="check"><input type="checkbox" ${base}${value ? ' checked' : ''}> ${esc(f.checkLabel)}</label>`;
 }
 
@@ -55,6 +65,7 @@ export function initSettings({ announce = () => {}, onSettings = () => {}, saveF
   let defaults = clone(DEFAULT_SETTINGS);
   let readOnly = true;
   let reason = 'Loading the settings…';
+  let tokenNote = 'The GitHub token is never entered here. Set FACTORY_GITHUB_TOKEN in the shell that starts the server, as a fine-grained token limited to the sandbox repository (contents and pull requests: write).';
   const q = (sel) => root.querySelector(sel);
   const note = document.getElementById('settings-note');
   const summary = document.getElementById('settings-summary');
@@ -64,6 +75,8 @@ export function initSettings({ announce = () => {}, onSettings = () => {}, saveF
     const fields = (list) => list.map((f) => fieldHtml(f, get(draft, f.path), readOnly)).join('');
     root.innerHTML = `
       <fieldset class="settings-group"><legend>Factory rules</legend><div class="field-grid">${fields(RULES)}</div></fieldset>
+      <fieldset class="settings-group"><legend>Pull requests</legend><div class="field-grid">${fields(PULL_REQUEST)}</div>
+        <p class="muted" id="pr-token-note">${esc(tokenNote)}</p></fieldset>
       <div class="agent-grid">${AGENT_NAMES.map((n) => `<fieldset class="settings-group agent"><legend>${esc(AGENT_LABELS[n])}</legend>${fields(agentFields(n))}</fieldset>`).join('')}</div>
       <p class="actions">
         <button type="submit" class="primary" id="settings-save"${readOnly ? ' disabled' : ''}>Save</button>
@@ -76,7 +89,7 @@ export function initSettings({ announce = () => {}, onSettings = () => {}, saveF
   }
 
   function fieldMeta() {
-    return [...RULES, ...AGENT_NAMES.flatMap(agentFields)];
+    return [...RULES, ...PULL_REQUEST, ...AGENT_NAMES.flatMap(agentFields)];
   }
 
   // Updates the "Changed" markers, counters and the summary line from the draft.
@@ -227,6 +240,8 @@ export function initSettings({ announce = () => {}, onSettings = () => {}, saveF
       draft = clone(body.settings);
       defaults = clone(body.defaults);
       readOnly = !body.canEdit;
+      const status = await fetchFn('/api/status').then((r) => (r.ok ? r.json() : null)).catch(() => null);
+      if (status?.pullRequest) tokenNote += status.pullRequest.ready ? ' The server found FACTORY_GITHUB_TOKEN.' : ' The server did not find FACTORY_GITHUB_TOKEN, so runs are refused while pull requests are on.';
       reason = readOnly ? 'The server has no config file to write, so these settings are read-only.' : 'Changes are written to factory.config.json and apply to the next run on this server.';
     } catch {
       saved = clone(DEFAULT_SETTINGS);

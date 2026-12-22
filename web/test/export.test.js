@@ -86,3 +86,10 @@ test('overlap warnings are saved with the run and read back, and bad ones are re
   assert.deepEqual(parseBundle({ ...bundle, warnings: undefined }).warnings, []);
   assert.throws(() => parseBundle({ ...bundle, warnings: [{ runs: [0, 9], reason: 'x' }] }), /warning/);
 });
+
+test('findSecrets also catches GitHub tokens', async () => {
+  const { findSecrets } = await import('../export.js');
+  assert.deepEqual(findSecrets('token ghp_abcdefghijklmnopqrstuvwxyz0123456789'), ['a GitHub token']);
+  assert.deepEqual(findSecrets('github_pat_11ABCDEFG0abcdefghijkl_mnopqrstuvwxyz'), ['a GitHub token']);
+  assert.deepEqual(findSecrets('a normal sentence about ghp and github'), []);
+});

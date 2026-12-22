@@ -24,7 +24,7 @@ export function diffFile(file, oldText) {
   ].join('\n');
 }
 
-export async function runPipeline({ llm: model, requirement, srcDir, emit, waitForApproval, onPlan, hold, isStopped, policy = DEFAULT_POLICY, baseline = {}, agents = DEFAULT_SETTINGS.agents, now = Date.now, signal }) {
+export async function runPipeline({ llm: model, requirement, srcDir, emit, waitForApproval, onPlan, hold, isStopped, policy = DEFAULT_POLICY, baseline = {}, agents = DEFAULT_SETTINGS.agents, deliver, now = Date.now, signal }) {
   const t0 = now();
   const send = (e) => emit({ at: now() - t0, ...e });
   const stage = (id, status) => send({ type: 'stage', stage: id, status });
@@ -150,8 +150,15 @@ export async function runPipeline({ llm: model, requirement, srcDir, emit, waitF
       return;
     }
     stage('deployer', 'running');
-    send({ type: 'log', stage: 'deployer', text: 'Deploying to staging...' });
-    send({ type: 'output', stage: 'deployer', kind: 'deploy', content: 'Deployed to staging (simulated).' });
+    if (deliver) {
+      // A person approved. Open a pull request for the change; a person merges it (or not) on GitHub.
+      send({ type: 'log', stage: 'deployer', text: 'Opening a pull request for review...' });
+      const pr = await deliver({ requirement, plan: planText, changes: Object.fromEntries(written), findings: lastFindings, tests: { passed: tests.passed, failed: tests.failed }, signal });
+      send({ type: 'output', stage: 'deployer', kind: 'deploy', content: `Opened pull request #${pr.number}: ${pr.url}. It is not merged: a person reviews and merges it on GitHub.` });
+    } else {
+      send({ type: 'log', stage: 'deployer', text: 'Deploying to staging...' });
+      send({ type: 'output', stage: 'deployer', kind: 'deploy', content: 'Deployed to staging (simulated).' });
+    }
     stage('deployer', 'done');
     send({
       type: 'metrics',

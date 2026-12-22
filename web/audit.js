@@ -17,6 +17,7 @@ function laneRows(title, events) {
         const files = changedFiles(e.content);
         add(e, agent(e.stage), files.length ? `changed ${files.join(', ')}` : 'changed code');
       } else if (e.kind === 'tests') add(e, agent(e.stage), String(e.content));
+      else if (e.kind === 'deploy') add(e, agent(e.stage), String(e.content));
       else if (e.kind === 'findings') {
         const list = String(e.content).split('\n').map((l) => l.replace(/^[-*\s]+/, '').trim()).filter((l) => /^(high|medium|low):/i.test(l));
         const high = list.filter((l) => /^high:/i.test(l)).length;

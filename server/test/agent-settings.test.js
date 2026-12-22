@@ -100,3 +100,45 @@ test('a switched-off security reviewer is skipped, with a plain log line, and th
   assert.ok(events.some((e) => e.type === 'gate' && e.status === 'waiting'));
   assert.equal(events.at(-1).outcome, 'deployed');
 });
+
+// ---------- the deployer opens a pull request when a deliver hook is given ----------
+
+test('with a deliver hook, approval opens a pull request instead of the simulated deploy, and never merges', async () => {
+  let given;
+  const events = [];
+  const deliver = async (d) => { given = d; return { number: 7, url: 'https://github.com/acme/sandbox/pull/7', branch: 'factory/x' }; };
+  await runPipeline({ llm: scripted([]), requirement: 'Add x', srcDir: SRC, emit: (e) => events.push(e), waitForApproval: async () => true, deliver });
+  assert.equal(given.requirement, 'Add x');
+  assert.equal(given.plan, '1. add tests');
+  assert.deepEqual(Object.keys(given.changes), ['test/x.test.js']);
+  assert.deepEqual(given.findings, []);
+  assert.equal(given.tests.failed, 0);
+  const out = events.find((e) => e.type === 'output' && e.kind === 'deploy');
+  assert.match(out.content, /Opened pull request #7: https:\/\/github\.com\/acme\/sandbox\/pull\/7/);
+  assert.match(out.content, /not merged/i);
+  assert.ok(!/simulated/i.test(out.content));
+  assert.ok(events.some((e) => e.type === 'log' && e.stage === 'deployer' && /pull request/i.test(e.text)));
+  assert.equal(events.at(-1).outcome, 'deployed');
+});
+
+test('a rejected item never reaches the deliver hook', async () => {
+  let called = 0;
+  const events = [];
+  await runPipeline({ llm: scripted([]), requirement: 'Add x', srcDir: SRC, emit: (e) => events.push(e), waitForApproval: async () => false, deliver: async () => { called++; } });
+  assert.equal(called, 0);
+  assert.equal(events.at(-1).outcome, 'rejected');
+});
+
+test('if the pull request cannot be opened the item fails with the reason', async () => {
+  const events = [];
+  await runPipeline({ llm: scripted([]), requirement: 'Add x', srcDir: SRC, emit: (e) => events.push(e), waitForApproval: async () => true, deliver: async () => { throw new Error('GitHub refused while creating the branch (HTTP 403).'); } });
+  assert.ok(events.some((e) => e.type === 'error' && /GitHub refused/.test(e.message)));
+  assert.ok(events.some((e) => e.type === 'stage' && e.stage === 'deployer' && e.status === 'failed'));
+  assert.equal(events.at(-1).outcome, 'failed');
+});
+
+test('without a deliver hook the deploy is the simulated one it always was', async () => {
+  const events = [];
+  await runPipeline({ llm: scripted([]), requirement: 'Add x', srcDir: SRC, emit: (e) => events.push(e), waitForApproval: async () => true });
+  assert.match(events.find((e) => e.kind === 'deploy').content, /simulated/);
+});

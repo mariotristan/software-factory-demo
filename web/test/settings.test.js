@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AGENT_NAMES, OPTIONAL_AGENTS, MODELS, DEFAULT_MODEL, DEFAULT_SETTINGS, validateSettings, changedFields, MAX_INSTRUCTIONS } from '../settings.js';
+import { AGENT_NAMES, OPTIONAL_AGENTS, MODELS, DEFAULT_MODEL, DEFAULT_SETTINGS, validateSettings, changedFields, toConfig, MAX_INSTRUCTIONS } from '../settings.js';
 import { DEFAULT_POLICY } from '../policy.js';
 
 const errs = (input) => validateSettings(input).errors;
@@ -93,4 +93,39 @@ test('teamNote shows the model and extra instructions on the agents that have a 
   assert.equal(teamNote('security', settings.agents), 'Switched off in the settings.');
   assert.equal(teamNote('tester', settings.agents), '', 'the tester and deployer are not model agents');
   assert.equal(teamNote('requirement', settings.agents), '');
+});
+
+test('pull request settings: off by default, repo and base validated, enabled needs a repo', () => {
+  assert.deepEqual(DEFAULT_SETTINGS.pullRequest, { enabled: false, repo: '', base: 'main' });
+  const ok = validateSettings({ pullRequest: { enabled: true, repo: 'acme/sandbox', base: 'develop' } });
+  assert.deepEqual(ok.errors, []);
+  assert.deepEqual(ok.settings.pullRequest, { enabled: true, repo: 'acme/sandbox', base: 'develop' });
+  assert.deepEqual(paths({ pullRequest: { enabled: true } }), ['pullRequest.repo']);
+  assert.match(errs({ pullRequest: { enabled: true } })[0].message, /pullRequest\.repo.*owner\/name/);
+  assert.deepEqual(paths({ pullRequest: { repo: 'not a repo' } }), ['pullRequest.repo']);
+  assert.deepEqual(paths({ pullRequest: { repo: '../../x' } }), ['pullRequest.repo']);
+  assert.deepEqual(paths({ pullRequest: { repo: 'https://github.com/a/b' } }), ['pullRequest.repo']);
+  assert.deepEqual(paths({ pullRequest: { base: 'main; rm -rf' } }), ['pullRequest.base']);
+  assert.deepEqual(paths({ pullRequest: { base: '' } }), ['pullRequest.base']);
+  assert.deepEqual(paths({ pullRequest: { enabled: 'yes' } }), ['pullRequest.enabled']);
+  assert.deepEqual(paths({ pullRequest: { token: 'ghp_x' } }), ['pullRequest.token']);
+  assert.match(errs({ pullRequest: { token: 'ghp_x' } })[0].message, /token.*FACTORY_GITHUB_TOKEN/i, 'a token is never accepted in settings');
+  assert.deepEqual(paths({ pullRequest: 5 }), ['pullRequest']);
+  assert.deepEqual(errs({ pullRequest: { enabled: false, repo: '' } }), []);
+});
+
+test('pull request settings take part in changedFields and toConfig', () => {
+  const { settings } = validateSettings({ pullRequest: { enabled: true, repo: 'acme/sandbox' } });
+  assert.deepEqual(changedFields(settings).sort(), ['pullRequest.enabled', 'pullRequest.repo']);
+  assert.deepEqual(toConfig(settings), { pullRequest: { enabled: true, repo: 'acme/sandbox' } });
+  assert.deepEqual(validateSettings(toConfig(settings)).settings, settings);
+});
+
+import { describePullRequest } from '../settings.js';
+
+test('describePullRequest says where the pull requests go and that nothing is merged', () => {
+  assert.equal(describePullRequest(DEFAULT_SETTINGS.pullRequest), null);
+  const line = describePullRequest({ enabled: true, repo: 'acme/sandbox', base: 'develop' });
+  assert.match(line, /opens a pull request on acme\/sandbox against develop/);
+  assert.match(line, /never merged automatically/);
 });
