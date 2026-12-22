@@ -848,3 +848,29 @@ test('clarifier: skipping the questions carries on and is recorded', async ({ pa
   await page.getByRole('tab', { name: 'Audit trail' }).click();
   await expect(page.locator('#audit-table tbody')).toContainText('skipped the questions');
 });
+
+test('narrator: off by default, then one plain sentence per moment, remembered, and cleared on Reset', async ({ page }) => {
+  await open(page);
+  await expect(page.locator('#narrator')).toBeHidden();
+  await page.check('#narrator-on');
+  await page.click('#run');
+  await expect(page.locator('#narrator')).toBeVisible();
+  await expect(page.locator('#narrator-text')).toContainText(/:/);
+  await expect(page.locator('#narrator-text')).toContainText(/tests|plan|coding|review|call|ships/i);
+  const seen = new Set();
+  for (let i = 0; i < 40 && seen.size < 3; i++) { seen.add(await page.locator('#narrator-text').innerText()); await page.waitForTimeout(250); }
+  expect(seen.size).toBeGreaterThanOrEqual(2); // it moves with the story
+  await page.click('#reset');
+  await expect(page.locator('#narrator')).toBeHidden();
+  await page.reload();
+  await expect(page.locator('#narrator-on')).toBeChecked();
+  await page.uncheck('#narrator-on');
+  await page.reload();
+  await expect(page.locator('#narrator-on')).not.toBeChecked();
+});
+
+test('narrator: the strip is not a live region, so screen readers are not told twice', async ({ page }) => {
+  await open(page);
+  await expect(page.locator('#narrator')).not.toHaveAttribute('aria-live', /.+/);
+  await expect(page.locator('#narrator')).not.toHaveAttribute('role', /status|alert|log/);
+});

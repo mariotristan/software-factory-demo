@@ -1,0 +1,20 @@
+{
+  "requirement:running": "A person described what they need in plain words. Everything starts from a human goal.",
+  "planner:running": "The planning agent reads the request and writes a short plan, so a wrong turn shows up before any code exists.",
+  "coder:running": "The coding agent makes the change and writes tests for it, and every line it changes stays visible.",
+  "coder:fixing": "The coding agent is fixing its own mistake. Catching and correcting errors is the point of the line.",
+  "tester:running": "The tests run for real. Nothing moves on until every check is green.",
+  "tester:failed": "A check failed. That is good news: the problem was caught before anyone could be affected.",
+  "security:running": "A second agent reviews the change, because fresh eyes catch what the author missed.",
+  "security:failed": "The reviewer found a problem. A serious one stops the work, and a smaller one goes back to the coder.",
+  "gate:waiting": "Everything has passed, and now it is your call. Nothing ships until you approve.",
+  "gate:approved": "You approved it, so it goes out. A person made the final decision.",
+  "gate:rejected": "You said no, so nothing ships. People always keep the last word.",
+  "clarify:asking": "The request is a little vague, so the clarifier asks before anyone has to guess.",
+  "conflict:found": "Two items changed the same code. You choose which to keep, or an agent combines them.",
+  "end:deployed": "Done and shipped, after every check passed and a person said yes.",
+  "end:failed": "Stopped before release. The safety net did its job and nothing unsafe went out.",
+  "end:rejected": "Stopped by a person before release, exactly as designed.",
+  "end:merged": "This change was folded into another item, so the two ship together.",
+  "end:stopped": "Stopped by a person partway through. The other items carry on."
+}

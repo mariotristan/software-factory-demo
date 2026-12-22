@@ -1,6 +1,7 @@
 import { loadRecording, replay, loadScenario, replayAll } from './player.js';
 import { requestText, STAGE_IDS, initialBatch, reduceBatch, batchSummary, splitRequirements, blockedLanes, corrections, unfinishedLanes } from './state.js';
 import { toTeam } from './panel.js';
+import { narrationFor } from './narrator.js';
 import { diffHtml } from './diff.js';
 import { initSettings } from './settings-ui.js';
 import { DEFAULT_SETTINGS, describeAgents, describePullRequest, teamNote } from './settings.js';
@@ -556,6 +557,29 @@ function alertFor(e, title) {
   }
 }
 
+// ---------- narrator: one plain sentence for each moment that matters (off by default) ----------
+let narratorLines = {};
+let narratorOn = false;
+let speakOn = false;
+fetch('narrator.json').then((r) => (r.ok ? r.json() : {})).then((j) => { narratorLines = j; }).catch(() => {});
+const canSpeak = typeof speechSynthesis !== 'undefined' && typeof SpeechSynthesisUtterance !== 'undefined';
+function narrate(text) {
+  if (!narratorOn || !text) return;
+  $('narrator').hidden = false;
+  $('narrator-text').textContent = text;
+  if (speakOn && canSpeak) {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.rate = Math.min(1.6, 0.95 + 0.2 * (speedFactor() - 1));
+    speechSynthesis.speak(u);
+  }
+}
+function clearNarrator() {
+  $('narrator').hidden = true;
+  $('narrator-text').textContent = '';
+  if (canSpeak) speechSynthesis.cancel();
+}
+
 function apply(e) {
   if (e.type === 'conflict') {
     batch = reduceBatch(batch, e);
@@ -564,10 +588,12 @@ function apply(e) {
     return;
   }
   const lane = e.run === undefined ? 0 : e.run;
+  const before = batch.lanes[lane]?.state;
   batch = reduceBatch(batch, e);
   const l = batch.lanes[lane];
   if (!l) return;
   alertFor(e, l.title);
+  narrate(narrationFor(e, { lines: narratorLines, state: before, title: l.title }));
   if (e.type === 'log') startedAt.set(`${lane}:${e.stage}:log:${l.state.stages[e.stage].logs.length - 1}`, performance.now());
   if (e.type === 'output') startedAt.set(`${lane}:${e.stage}:out:${l.state.stages[e.stage].outputs.length - 1}`, performance.now());
   if (e.type === 'stage' && e.status !== 'idle' && !pinned && lane === follow) selected = { lane, stage: e.stage };
@@ -776,6 +802,7 @@ async function run() {
 }
 
 function reset() {
+  clearNarrator();
   abort?.abort(); // live: drops the connection, so the server rejects every waiting gate (never an approve)
   for (const release of heldGates.values()) release(); // recorded: free lanes held at a gate so they can stop
   running = false;
@@ -1013,6 +1040,16 @@ $('motion').addEventListener('change', () => {
   render();
 });
 addEventListener('resize', () => render());
+
+const savedFlag = (key) => { try { return localStorage.getItem(key) === 'on'; } catch { return false; } };
+const saveFlag = (key, on) => { try { localStorage.setItem(key, on ? 'on' : 'off'); } catch { /* storage blocked */ } };
+narratorOn = savedFlag('sf-narrator');
+speakOn = canSpeak && savedFlag('sf-narrator-speak');
+$('narrator-on').checked = narratorOn;
+$('narrator-speak').checked = speakOn;
+$('speak-label').hidden = !canSpeak;
+$('narrator-on').addEventListener('change', () => { narratorOn = $('narrator-on').checked; saveFlag('sf-narrator', narratorOn); if (!narratorOn) clearNarrator(); });
+$('narrator-speak').addEventListener('change', () => { speakOn = $('narrator-speak').checked; saveFlag('sf-narrator-speak', speakOn); if (!speakOn && canSpeak) speechSynthesis.cancel(); });
 
 let savedSound = null;
 try { savedSound = localStorage.getItem('sf-sound'); } catch { /* storage blocked */ }

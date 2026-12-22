@@ -41,6 +41,8 @@
       <label class="motion"><input type="checkbox" id="motion"> Animations</label>
       <label class="sound" title="Press M to mute or unmute"><input type="checkbox" id="sound"> Sounds</label>
       <label class="volume">Volume <input type="range" id="volume" min="0" max="1" step="0.05" value="0.6"></label>
+      <label class="narrator-toggle"><input type="checkbox" id="narrator-on"> Narrator</label>
+      <label class="narrator-toggle" id="speak-label" hidden><input type="checkbox" id="narrator-speak"> Read aloud</label>
       <label class="notify" id="notify-label"><input type="checkbox" id="notify"> Notifications</label>
       <label class="speed">Speed
         <select id="speed"><option value="1">1x</option><option value="2">2x</option><option value="4">4x</option></select>
@@ -52,6 +54,7 @@
 
 <main id="main" tabindex="-1">
   <div id="message" role="status" class="message" hidden></div>
+  <p id="narrator" class="banner narrator" hidden><span class="banner-label">Narrator</span> <span id="narrator-text"></span></p>
   <p id="see-results-row" class="banner" hidden><span class="banner-text">Every item has finished.</span> <button type="button" class="primary" data-goto="results">See the results</button></p>
 
   <div class="tabs" role="tablist" aria-label="Views">

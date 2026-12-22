@@ -367,6 +367,11 @@ body:not(.no-motion) .present-target { animation: present-pulse 1.6s ease-in-out
 /* A short notice above the tabs, in the same style as the message box but in the brand colour. */
 .banner { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: 0; padding: 12px 16px; border: 1.5px solid var(--blue); border-radius: var(--radius); background: var(--tint); }
 .banner[hidden] { display: none; }
+.narrator { background: var(--surface); border-color: var(--border-strong); }
+.banner-label { font-size: .75rem; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: var(--accent-ink); }
+#narrator-text { font-size: 1.05rem; }
+.narrator-toggle { display: inline-flex; gap: 6px; align-items: center; }
+.narrator-toggle[hidden] { display: none; }
 .banner-text { font-weight: 700; color: var(--accent-ink); }
 
 .tabs [role=tab]:hover:not([aria-selected=true]) { background: var(--tint); color: var(--text); }
