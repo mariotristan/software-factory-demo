@@ -381,3 +381,13 @@ body:not(.no-motion) .present-target { animation: present-pulse 1.6s ease-in-out
 }
 @media print { :root { color-scheme: light; } body { background: #fff; } .card, .req, .panel, .lane { box-shadow: none; } }
 main:focus { outline: none; }
+
+/* Header children may shrink, so no font ever pushes the page wider than the screen */
+.top-inner > *, .brand > *, .controls > *, .control-group > * { min-width: 0; }
+.control-group { max-width: 100%; }
+.scenario select { max-width: 100%; min-width: 0; }
+@media (max-width: 480px) {
+  .control-group:has(.scenario) { width: 100%; }
+  .scenario { display: flex; width: 100%; }
+  .scenario select { flex: 1; width: 0; }
+}
