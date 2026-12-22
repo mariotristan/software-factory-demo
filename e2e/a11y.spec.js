@@ -135,3 +135,19 @@ test('none on the read-only Settings tab', async ({ page }) => {
   await expect(page.locator('#settings-note')).toContainText('recorded demo');
   await scan(page, 'on the read-only settings tab');
 });
+
+test.describe('dark mode', () => {
+  test.use({ colorScheme: 'dark' });
+  test('no violations on every tab, with the approval queue open', async ({ page }) => {
+    await start(page);
+    await scan(page, 'dark: set up');
+    await page.click('#run');
+    await expect(page.locator('#queue')).toBeVisible();
+    await page.waitForTimeout(500);
+    await scan(page, 'dark: run with approval queue');
+    for (const name of ['Intro', 'Audit trail', 'Settings']) {
+      await page.getByRole('tab', { name }).click();
+      await scan(page, `dark: ${name}`);
+    }
+  });
+});

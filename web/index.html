@@ -5,38 +5,52 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="Watch teams of AI agents turn several requests into tested, reviewed, shipped software at the same time.">
 <link rel="icon" type="image/svg+xml" href="assets/software-factory-logo.svg">
-<meta name="theme-color" content="#101d2c">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#002FAF">
 <title>Software factory demo</title>
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 <div id="announcer" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+<a class="skip-link" href="#main">Skip to content</a>
 <header class="top">
-  <div>
-    <h1><img class="logo" src="assets/software-factory-logo.svg" alt="" width="44" height="44"><span>Software factory</span></h1>
-    <p class="sub">Watch teams of AI agents turn several requests into tested, reviewed, shipped software at the same time—with you in control.</p>
+ <div class="top-inner">
+  <div class="brand">
+    <div>
+      <h1><img class="logo" src="assets/software-factory-logo.svg" alt="" width="44" height="44"><span>Software factory</span></h1>
+      <p class="sub">Watch teams of AI agents turn several requests into tested, reviewed, shipped software at the same time—with you in control.</p>
+    </div>
   </div>
   <div class="controls">
-    <fieldset class="mode" aria-label="Mode">
-      <label><input type="radio" name="mode" value="recorded" checked> Recorded</label>
-      <label id="live-label"><input type="radio" name="mode" value="live" id="live-radio" disabled> Live</label>
-    </fieldset>
-    <label class="scenario" id="scenario-label">Scenario
-      <select id="scenario"><option value="three">Three requests</option><option value="conflict">Two requests that conflict</option><option value="drill">One request the tester cannot fix</option></select>
-    </label>
-    <label class="motion"><input type="checkbox" id="motion"> Animations</label>
-    <label class="sound" title="Press M to mute or unmute"><input type="checkbox" id="sound"> Sounds</label>
-    <label class="volume">Volume <input type="range" id="volume" min="0" max="1" step="0.05" value="0.6"></label>
-    <label class="notify" id="notify-label"><input type="checkbox" id="notify"> Notifications</label>
-    <label class="speed">Speed
-      <select id="speed"><option value="1">1x</option><option value="2">2x</option><option value="4">4x</option></select>
-    </label>
-    <button id="run" class="primary">Run pipeline</button>
-    <button id="reset">Reset</button>
+    <div class="control-group">
+      <fieldset class="mode" aria-label="Mode">
+        <label><input type="radio" name="mode" value="recorded" checked> Recorded</label>
+        <label id="live-label"><input type="radio" name="mode" value="live" id="live-radio" disabled> Live</label>
+      </fieldset>
+      <label class="scenario" id="scenario-label">Scenario
+        <select id="scenario"><option value="three">Three requests</option><option value="conflict">Two requests that conflict</option><option value="drill">One request the tester cannot fix</option></select>
+      </label>
+    </div>
+    <div class="control-group">
+      <button id="run" class="primary">Run pipeline</button>
+      <button id="reset">Reset</button>
+    </div>
   </div>
+  <div class="controls prefs">
+    <div class="control-group">
+      <label class="motion"><input type="checkbox" id="motion"> Animations</label>
+      <label class="sound" title="Press M to mute or unmute"><input type="checkbox" id="sound"> Sounds</label>
+      <label class="volume">Volume <input type="range" id="volume" min="0" max="1" step="0.05" value="0.6"></label>
+      <label class="notify" id="notify-label"><input type="checkbox" id="notify"> Notifications</label>
+      <label class="speed">Speed
+        <select id="speed"><option value="1">1x</option><option value="2">2x</option><option value="4">4x</option></select>
+      </label>
+    </div>
+  </div>
+ </div>
 </header>
 
-<main>
+<main id="main" tabindex="-1">
   <div id="message" role="status" class="message" hidden></div>
   <p id="see-results-row" class="banner" hidden><span class="banner-text">Every item has finished.</span> <button type="button" class="primary" data-goto="results">See the results</button></p>
 
