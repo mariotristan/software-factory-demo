@@ -316,3 +316,8 @@ select.plain { color: #000; border: 2px solid var(--dark); background: #fff; }
 .team-card .tm { display: block; margin-top: 4px; font-size: .75rem; color: var(--dark); font-weight: 600; }
 .card textarea { max-width: 100%; }
 .pill[hidden] { display: none; }
+
+/* A short notice above the tabs, in the same style as the message box but in the brand colour. */
+.banner { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: 0; padding: 12px 16px; border: 2px solid var(--blue); border-radius: var(--radius); background: #EAF1FF; }
+.banner[hidden] { display: none; }
+.banner-text { font-weight: 700; color: var(--dark); }

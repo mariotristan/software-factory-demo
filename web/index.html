@@ -38,6 +38,7 @@
 
 <main>
   <div id="message" role="status" class="message" hidden></div>
+  <p id="see-results-row" class="banner" hidden><span class="banner-text">Every item has finished.</span> <button type="button" class="primary" data-goto="results">See the results</button></p>
 
   <div class="tabs" role="tablist" aria-label="Views">
     <button type="button" role="tab" id="tab-intro" data-tab="intro" aria-controls="view-intro" aria-selected="true">Intro</button>
@@ -123,7 +124,6 @@
 
   <section id="lanes" class="lanes" aria-label="Work items" tabindex="-1"></section>
 
-  <p id="see-results-row" hidden><button type="button" class="primary" data-goto="results">See the results</button> <span class="muted">Every item has finished.</span></p>
   </div>
 
   <div id="view-results" role="tabpanel" aria-labelledby="tab-results" tabindex="-1" hidden>

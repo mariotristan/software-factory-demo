@@ -744,9 +744,16 @@ test('the Results tab is last and holds the delivery numbers; a button offers it
   await page.click('#run');
   await expect(page.locator('#see-results-row')).toBeHidden();
   await expect.poll(async () => { await approveAll(page); return page.locator('#see-results-row').isVisible(); }).toBe(true);
+  const banner = await page.locator('#see-results-row').boundingBox();
+  const tabStrip = await page.locator('[role=tablist]').boundingBox();
+  expect(banner.y + banner.height).toBeLessThanOrEqual(tabStrip.y); // at the top of the page, above the tabs
   await page.getByRole('button', { name: 'See the results' }).click();
   await expect(page.getByRole('tab', { name: 'Results' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#see-results-row')).toBeHidden(); // already there
+  await page.getByRole('tab', { name: 'Run' }).click();
+  await expect(page.locator('#see-results-row')).toBeVisible(); // and it is back on the other tabs
   await expect(page.locator('#m-shipped')).toHaveText('3/4');
+  await page.getByRole('tab', { name: 'Results' }).click();
   await expect(page.locator('#save-row')).toBeVisible();
 });
 

@@ -392,7 +392,7 @@ function renderSummary() {
   const total = batch.lanes.length;
   const ended = batch.lanes.filter((l) => l.state.outcome);
   const sum = batchSummary(batch);
-  $('see-results-row').hidden = !(total && ended.length === total);
+  $('see-results-row').hidden = !(total && ended.length === total) || tabs.current() === 'results'; // no need to point at the page you are on
   $('m-shipped').textContent = total && ended.length ? `${sum.shipped}/${total}` : '—';
   $('m-stopped').textContent = total && ended.length ? String(sum.stopped) : '—';
   const t = batchSummary({ lanes: ended }); // times only from lanes that have finished
@@ -813,6 +813,7 @@ $('compare-b').value = 'fast';
 $('compare-a').addEventListener('change', renderCompare);
 $('compare-b').addEventListener('change', renderCompare);
 $('tab-audit').addEventListener('click', renderAudit);
+for (const t of document.querySelectorAll('[role=tab]')) t.addEventListener('click', renderSummary); // the banner hides on Results
 $('audit-json').addEventListener('click', () => saveFile('software-factory-audit.json', auditBundle(batch, policy)));
 $('audit-csv').addEventListener('click', () => {
   const csv = auditCsv(auditEntries(batch));
