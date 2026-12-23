@@ -63,7 +63,7 @@ The page opens on **Intro**: what a software factory is, with links to learn mor
 - **Clarifier (off by default).** Switch on the clarifier agent in Settings and a vague request pauses for one or two short questions before planning. In live mode the planner reads your answers; skipping carries on with the original request. Try the recorded example: scenario "One vague request that asks a question". In a recording the plan is already written, so the answer goes into the audit trail only.
 - **Break the next run (presenter mode).** In `?present=1`, the bar has a "Break the next run" list: a test the agent cannot fix, a serious security finding, or a deploy that gets rejected. It hits the first item of the next recorded run, once. A tour step can arm one with `"inject": "tests"`, `"security"` or `"reject"`. Live runs are not supported yet and say so.
 - **Rollback drill.** A shipped item shows "Something broke: roll back" (recorded runs). It adds a revert item built from the shipped change turned inside out, which runs through the same checks and waits for your approval. Results shows the time to restore, and the audit trail links the revert to the item it undoes. The deploy is simulated.
-- **Narrator.** Tick "Narrator" in the header for one plain sentence per moment that matters, written in `web/narrator.json` so you can edit or translate it. "Read aloud" uses your browser's speech. Both are off by default and remembered. The strip is not a live region, so screen readers are not told twice.
+- **Narrator.** Tick "Narrator" in the header for one plain sentence per moment that matters, written in `web/web/i18n/en.json (keys `narrator.*`)` so you can edit or translate it. "Read aloud" uses your browser's speech. Both are off by default and remembered. The strip is not a live region, so screen readers are not told twice.
 
 ## Settings: configure each agent
 
@@ -120,6 +120,15 @@ The **Scenario** menu includes *One request the tester cannot fix*: a loyalty-di
 The **Audit trail** tab (after Results) lists every action item by item: which agent did what, when a person approved or rejected, conflicts and early warnings, and the rules in force. Download it as JSON (with the rules) or CSV. Like saved runs, a download is refused if it contains a key or a home-folder path.
 
 **Compare two sets of rules** (on Results) replays the run under two presets, Strict, Balanced and Fast, and shows, per item, whether it would still ship and how many approvals and fixes it would need. It reuses the events the run recorded, so it is an estimate: the agents are not run again, and the number of items run at once is not compared.
+
+## Languages (English and Spanish)
+
+The header has a **Language** selector. The whole interface switches live, with no reload: static text, tabs, tables, the narrator, captions, the guided tour, presenter steps, settings, status badges, notifications, screen-reader announcements and aria-labels. The choice is remembered in `localStorage` (`sf-lang`) and `<html lang>` follows it. **The default is English** whatever the browser's language is, until the person picks another. Read-aloud speaks in the chosen language when the browser has a voice for it.
+
+- Messages live in `web/i18n/en.json` and `web/i18n/es.json` (flat `"key": "text"`, `{name}` marks a value). `web/i18n.js` has `t(key, params)`; static HTML uses `data-i18n`, `data-i18n-html` and `data-i18n-attr="attr=key"`.
+- To add a language: copy `en.json`, translate it, import it in `web/i18n.js` and add it to `LANGUAGES`. `npm test` checks that every language has the same keys, no empty values and the same `{placeholders}`, and that every key used in `index.html` and `web/*.js` exists.
+- Presenter steps: English text stays in `web/presenter/steps.json` (a test keeps it equal to `en.json`); other languages come from `presenter.step.*` keys.
+- Not translated on purpose: agent prompts and model output, recorded run content (item titles, logs, diffs, test output), the sample requests prefilled in live mode, server messages, settings/recording validation messages, and `factory.config.json` keys.
 
 ## Keyboard and screen readers
 

@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 // A small tab strip: "Set up" and "Run". The key and badge logic is pure and tested.
 
 // The tab to move to for an arrow, Home or End key, or null when the key does nothing here.
@@ -11,7 +12,7 @@ export function nextTab(ids, current, key) {
   return null;
 }
 
-export const badgeText = (waiting) => (Number.isInteger(waiting) && waiting > 0 ? `${waiting} waiting` : '');
+export const badgeText = (waiting) => (Number.isInteger(waiting) && waiting > 0 ? t('tabs.badge', { count: waiting }) : '');
 
 // Wires up the tab buttons and panels already in the page. Returns { show, current }.
 export function initTabs(root = document) {

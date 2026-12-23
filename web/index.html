@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Watch teams of AI agents turn several requests into tested, reviewed, shipped software at the same time.">
+<meta name="description" content="Watch teams of AI agents turn several requests into tested, reviewed, shipped software at the same time." data-i18n-attr="content=meta.description">
 <link rel="icon" type="image/svg+xml" href="assets/software-factory-logo.svg">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#002FAF">
@@ -12,7 +12,7 @@
 </head>
 <body>
 <div id="announcer" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
-<a class="skip-link" href="#main">Skip to content</a>
+<a class="skip-link" href="#main" data-i18n="skip">Skip to content</a>
 <header class="top">
  <div class="top-inner">
   <div class="brand">
@@ -23,30 +23,33 @@
   </div>
   <div class="controls">
     <div class="control-group">
-      <fieldset class="mode" aria-label="Mode">
-        <label><input type="radio" name="mode" value="recorded" checked> Recorded</label>
-        <label id="live-label"><input type="radio" name="mode" value="live" id="live-radio" disabled> Live</label>
+      <fieldset class="mode" aria-label="Mode" data-i18n-attr="aria-label=h.mode">
+        <label><input type="radio" name="mode" value="recorded" checked> <span data-i18n="h.recorded">Recorded</span></label>
+        <label id="live-label"><input type="radio" name="mode" value="live" id="live-radio" disabled> <span data-i18n="h.live">Live</span></label>
       </fieldset>
-      <label class="scenario" id="scenario-label">Scenario
-        <select id="scenario"><option value="three">Three requests</option><option value="conflict">Two requests that conflict</option><option value="drill">One request the tester cannot fix</option><option value="clarify">One vague request that asks a question</option></select>
+      <label class="scenario" id="scenario-label"><span data-i18n="h.scenario">Scenario</span>
+        <select id="scenario"><option value="three" data-i18n="sc.three">Three requests</option><option value="conflict" data-i18n="sc.conflict">Two requests that conflict</option><option value="drill" data-i18n="sc.drill">One request the tester cannot fix</option><option value="clarify" data-i18n="sc.clarify">One vague request that asks a question</option></select>
       </label>
     </div>
     <div class="control-group">
-      <button id="run" class="primary">Run pipeline</button>
-      <button id="reset">Reset</button>
+      <button id="run" class="primary" data-i18n="h.run">Run pipeline</button>
+      <button id="reset" data-i18n="h.reset">Reset</button>
     </div>
   </div>
   <div class="controls prefs">
     <div class="control-group">
-      <label class="motion"><input type="checkbox" id="motion"> Animations</label>
-      <label class="sound" title="Press M to mute or unmute"><input type="checkbox" id="sound"> Sounds</label>
-      <label class="volume">Volume <input type="range" id="volume" min="0" max="1" step="0.05" value="0.6"></label>
-      <label class="narrator-toggle"><input type="checkbox" id="narrator-on"> Narrator</label>
-      <label class="narrator-toggle" id="speak-label" hidden><input type="checkbox" id="narrator-speak"> Read aloud</label>
-      <label class="notify" id="notify-label"><input type="checkbox" id="notify"> Notifications</label>
-      <button type="button" id="shortcuts-open" class="linkish" aria-keyshortcuts="?">Shortcuts</button>
-      <label class="speed">Speed
+      <label class="motion"><input type="checkbox" id="motion"> <span data-i18n="h.animations">Animations</span></label>
+      <label class="sound" title="Press M to mute or unmute" data-i18n-attr="title=h.soundHint"><input type="checkbox" id="sound"> <span data-i18n="h.sounds">Sounds</span></label>
+      <label class="volume"><span data-i18n="h.volume">Volume</span> <input type="range" id="volume" min="0" max="1" step="0.05" value="0.6"></label>
+      <label class="narrator-toggle"><input type="checkbox" id="narrator-on"> <span data-i18n="h.narrator">Narrator</span></label>
+      <label class="narrator-toggle" id="speak-label" hidden><input type="checkbox" id="narrator-speak"> <span data-i18n="h.readAloud">Read aloud</span></label>
+      <label class="notify" id="notify-label"><input type="checkbox" id="notify"> <span data-i18n="h.notifications">Notifications</span></label>
+      <button type="button" id="shortcuts-open" class="linkish" aria-keyshortcuts="?" data-i18n="h.shortcuts">Shortcuts</button>
+      <label class="speed"><span data-i18n="h.speed">Speed</span>
         <select id="speed"><option value="1">1x</option><option value="2">2x</option><option value="4">4x</option></select>
+      </label>
+      <label class="lang"><span data-i18n="h.language">Language</span>
+        <select id="lang" aria-label="Language" data-i18n-attr="aria-label=h.language"></select>
       </label>
     </div>
   </div>
@@ -55,61 +58,61 @@
 
 <main id="main" tabindex="-1">
   <div id="message" role="status" class="message" hidden></div>
-  <p id="project-note" class="banner" hidden><span class="banner-label">Your project</span> <span id="project-note-text"></span></p>
-  <p id="armed" class="banner" hidden><span class="banner-label">Armed</span> <span id="armed-text"></span></p>
-  <p id="narrator" class="banner narrator" hidden><span class="banner-label">Narrator</span> <span id="narrator-text"></span></p>
-  <p id="see-results-row" class="banner" hidden><span class="banner-text">Every item has finished.</span> <button type="button" class="primary" data-goto="results">See the results</button></p>
+  <p id="project-note" class="banner" hidden><span class="banner-label" data-i18n="b.project">Your project</span> <span id="project-note-text"></span></p>
+  <p id="armed" class="banner" hidden><span class="banner-label" data-i18n="b.armed">Armed</span> <span id="armed-text"></span></p>
+  <p id="narrator" class="banner narrator" hidden><span class="banner-label" data-i18n="h.narrator">Narrator</span> <span id="narrator-text"></span></p>
+  <p id="see-results-row" class="banner" hidden><span class="banner-text" data-i18n="b.allDone">Every item has finished.</span> <button type="button" class="primary" data-goto="results" data-i18n="b.seeResults">See the results</button></p>
 
-  <div class="tabs" role="tablist" aria-label="Views">
-    <button type="button" role="tab" id="tab-intro" data-tab="intro" aria-controls="view-intro" aria-selected="true">Intro</button>
-    <button type="button" role="tab" id="tab-setup" data-tab="setup" aria-controls="view-setup" aria-selected="false" tabindex="-1">Set up</button>
-    <button type="button" role="tab" id="tab-run" data-tab="run" aria-controls="view-run" aria-selected="false" tabindex="-1">Run <span id="tab-badge" class="tab-badge"></span></button>
-    <button type="button" role="tab" id="tab-results" data-tab="results" aria-controls="view-results" aria-selected="false" tabindex="-1">Results</button>
-    <button type="button" role="tab" id="tab-audit" data-tab="audit" aria-controls="view-audit" aria-selected="false" tabindex="-1">Audit trail</button>
-    <button type="button" role="tab" id="tab-settings" data-tab="settings" aria-controls="view-settings" aria-selected="false" tabindex="-1">Settings</button>
+  <div class="tabs" role="tablist" aria-label="Views" data-i18n-attr="aria-label=tabs.views">
+    <button type="button" role="tab" id="tab-intro" data-tab="intro" aria-controls="view-intro" aria-selected="true" data-i18n="tab.intro">Intro</button>
+    <button type="button" role="tab" id="tab-setup" data-tab="setup" aria-controls="view-setup" aria-selected="false" tabindex="-1" data-i18n="tab.setup">Set up</button>
+    <button type="button" role="tab" id="tab-run" data-tab="run" aria-controls="view-run" aria-selected="false" tabindex="-1"><span data-i18n="tab.run">Run</span> <span id="tab-badge" class="tab-badge"></span></button>
+    <button type="button" role="tab" id="tab-results" data-tab="results" aria-controls="view-results" aria-selected="false" tabindex="-1" data-i18n="tab.results">Results</button>
+    <button type="button" role="tab" id="tab-audit" data-tab="audit" aria-controls="view-audit" aria-selected="false" tabindex="-1" data-i18n="tab.audit">Audit trail</button>
+    <button type="button" role="tab" id="tab-settings" data-tab="settings" aria-controls="view-settings" aria-selected="false" tabindex="-1" data-i18n="tab.settings">Settings</button>
   </div>
 
   <div id="view-intro" role="tabpanel" aria-labelledby="tab-intro" tabindex="-1">
   <section class="explainer" aria-labelledby="what-title">
-    <h2 id="what-title">What is a software factory?</h2>
-    <p>A software factory is a way of building software like a well-run production line. Every change follows the same steps—requirements, plan, code, tests, security review, release—so quality is built in and work moves quickly and predictably. Many changes can move down the line at once.</p>
-    <p>Here, a team of AI agents does the work at each step, and <strong>you</strong> make the final call before anything ships.</p>
-    <p class="learn">Learn more:
-      <a href="https://en.wikipedia.org/wiki/Software_factory" target="_blank" rel="noopener">Software factory overview</a> ·
-      <a href="https://martinfowler.com/bliki/DeploymentPipeline.html" target="_blank" rel="noopener">The deployment pipeline</a> ·
-      <a href="https://continuousdelivery.com" target="_blank" rel="noopener">Continuous delivery</a> ·
-      <a href="https://dora.dev" target="_blank" rel="noopener">DORA delivery research</a> ·
-      <a href="https://www.anthropic.com/engineering/building-effective-agents" target="_blank" rel="noopener">Building effective AI agents</a>
+    <h2 id="what-title" data-i18n="intro.what">What is a software factory?</h2>
+    <p data-i18n="intro.p1">A software factory is a way of building software like a well-run production line. Every change follows the same steps—requirements, plan, code, tests, security review, release—so quality is built in and work moves quickly and predictably. Many changes can move down the line at once.</p>
+    <p data-i18n-html="intro.p2">Here, a team of AI agents does the work at each step, and <strong>you</strong> make the final call before anything ships.</p>
+    <p class="learn"><span data-i18n="intro.learn">Learn more:</span>
+      <a href="https://en.wikipedia.org/wiki/Software_factory" target="_blank" rel="noopener" data-i18n="intro.l1">Software factory overview</a> ·
+      <a href="https://martinfowler.com/bliki/DeploymentPipeline.html" target="_blank" rel="noopener" data-i18n="intro.l2">The deployment pipeline</a> ·
+      <a href="https://continuousdelivery.com" target="_blank" rel="noopener" data-i18n="intro.l3">Continuous delivery</a> ·
+      <a href="https://dora.dev" target="_blank" rel="noopener" data-i18n="intro.l4">DORA delivery research</a> ·
+      <a href="https://www.anthropic.com/engineering/building-effective-agents" target="_blank" rel="noopener" data-i18n="intro.l5">Building effective AI agents</a>
     </p>
   </section>
 
   <section class="concepts" aria-labelledby="concepts-title">
-    <h2 id="concepts-title">Six ideas to look for</h2>
+    <h2 id="concepts-title" data-i18n="intro.six">Six ideas to look for</h2>
     <ol class="concept-list">
-      <li><h3>One agent, one job</h3><p>Six agents share the work: request, planner, coder, tester, security reviewer and deployer. Each does one thing and hands over to the next.</p></li>
-      <li><h3>Lanes run in parallel</h3><p>Every request gets its own lane, and the lanes work at the same time. A slow or stopped item never holds the others up.</p></li>
-      <li><h3>Agents fix their own mistakes</h3><p>When a test fails, or the security review finds a problem, the work goes back to the coding agent. It fixes the problem, and the checks run again.</p></li>
-      <li><h3>A person decides what ships</h3><p>Items that pass every check wait in a queue. Nothing is deployed until you approve it, and you can reject or stop any item.</p></li>
-      <li><h3>Conflicts are caught early</h3><p>If two requests change the same code, the factory warns you after planning and again at the gate. You choose which one to keep, or an agent merges them and runs the tests on the result.</p></li>
-      <li><h3>You set the rules</h3><p>How many fixes an agent may try, how strict the security review is, how many approvals are needed, and how many items run at once. The page lists the active rules.</p></li>
+      <li><h3 data-i18n="idea.0.h">One agent, one job</h3><p data-i18n="idea.0.p">Six agents share the work: request, planner, coder, tester, security reviewer and deployer. Each does one thing and hands over to the next.</p></li>
+      <li><h3 data-i18n="idea.1.h">Lanes run in parallel</h3><p data-i18n="idea.1.p">Every request gets its own lane, and the lanes work at the same time. A slow or stopped item never holds the others up.</p></li>
+      <li><h3 data-i18n="idea.2.h">Agents fix their own mistakes</h3><p data-i18n="idea.2.p">When a test fails, or the security review finds a problem, the work goes back to the coding agent. It fixes the problem, and the checks run again.</p></li>
+      <li><h3 data-i18n="idea.3.h">A person decides what ships</h3><p data-i18n="idea.3.p">Items that pass every check wait in a queue. Nothing is deployed until you approve it, and you can reject or stop any item.</p></li>
+      <li><h3 data-i18n="idea.4.h">Conflicts are caught early</h3><p data-i18n="idea.4.p">If two requests change the same code, the factory warns you after planning and again at the gate. You choose which one to keep, or an agent merges them and runs the tests on the result.</p></li>
+      <li><h3 data-i18n="idea.5.h">You set the rules</h3><p data-i18n="idea.5.p">How many fixes an agent may try, how strict the security review is, how many approvals are needed, and how many items run at once. The page lists the active rules.</p></li>
     </ol>
-    <p><button type="button" class="primary" data-goto="setup">Go to Set up</button> <span class="muted">Meet the team, pick the requests, then press Run pipeline.</span></p>
+    <p><button type="button" class="primary" data-goto="setup" data-i18n="intro.goSetup">Go to Set up</button> <span class="muted" data-i18n="intro.goHint">Meet the team, pick the requests, then press Run pipeline.</span></p>
   </section>
   </div>
 
   <div id="view-setup" role="tabpanel" aria-labelledby="tab-setup" tabindex="-1" hidden>
 
   <details id="policy" class="policy">
-    <summary>The rules this factory follows</summary>
+    <summary data-i18n="setup.rules">The rules this factory follows</summary>
     <ul id="policy-list"></ul>
-    <p class="muted">Set in <code>factory.config.json</code> when you run the server. Recorded runs show the default rules.</p>
+    <p class="muted" data-i18n-html="setup.rulesNote">Set in <code>factory.config.json</code> when you run the server. Recorded runs show the default rules.</p>
   </details>
 
   <section class="panel" aria-labelledby="panel-title">
     <div class="panel-head">
       <span id="panel-avatar" class="avatar lg" hidden aria-hidden="true"></span>
       <div class="panel-head-text">
-        <button id="to-team" class="back" hidden>← Meet the team</button>
+        <button id="to-team" class="back" hidden data-i18n="panel.toTeam">← Meet the team</button>
         <h2 id="panel-title" tabindex="-1">Meet the team</h2>
         <div id="caption" class="caption bubble" hidden></div>
       </div>
@@ -118,125 +121,125 @@
   </section>
 
   <section class="req" aria-labelledby="req-title">
-    <h2 id="req-title">The requests</h2>
+    <h2 id="req-title" data-i18n="req.title">The requests</h2>
     <p id="recorded-note" class="muted"></p>
     <ol id="request-list" class="request-list"></ol>
-    <p id="file-row" class="muted file-row"><label class="file">Load a saved run: <input type="file" id="load-file" accept=".json,application/json"></label></p>
-    <label for="requirement" id="req-label" hidden>One request per line</label>
+    <p id="file-row" class="muted file-row"><label class="file"><span data-i18n="req.load">Load a saved run:</span> <input type="file" id="load-file" accept=".json,application/json"></label></p>
+    <label for="requirement" id="req-label" hidden data-i18n="req.perLine">One request per line</label>
     <textarea id="requirement" rows="4" hidden aria-describedby="req-help"></textarea>
-    <p id="req-help" class="muted" hidden>One request per line. Up to 4 run at the same time.</p>
+    <p id="req-help" class="muted" hidden data-i18n="req.help">One request per line. Up to 4 run at the same time.</p>
     <details id="intake" class="intake" hidden>
-      <summary>Start from a ticket</summary>
-      <p class="muted">Paste an issue, an email or a chat message. The intake agent rewrites it as a request with acceptance criteria and adds it to the list above, where you can edit it before running. Paste the text itself: the factory does not open web addresses.</p>
-      <label for="ticket">Ticket text</label>
+      <summary data-i18n="req.ticket">Start from a ticket</summary>
+      <p class="muted" data-i18n="req.ticketNote">Paste an issue, an email or a chat message. The intake agent rewrites it as a request with acceptance criteria and adds it to the list above, where you can edit it before running. Paste the text itself: the factory does not open web addresses.</p>
+      <label for="ticket" data-i18n="req.ticketText">Ticket text</label>
       <textarea id="ticket" rows="5" maxlength="6000"></textarea>
-      <p class="actions"><button type="button" id="intake-run">Draft a request</button> <span id="intake-status" class="muted" role="status" aria-live="polite"></span></p>
+      <p class="actions"><button type="button" id="intake-run" data-i18n="req.draft">Draft a request</button> <span id="intake-status" class="muted" role="status" aria-live="polite"></span></p>
     </details>
   </section>
   </div>
 
   <div id="view-run" role="tabpanel" aria-labelledby="tab-run" tabindex="-1" hidden>
   <section id="queue" class="queue" hidden aria-labelledby="queue-title">
-    <h2 id="queue-title" tabindex="-1">Waiting for you</h2>
-    <p id="queue-note" class="muted">The checks passed. Nothing ships until you decide.</p>
+    <h2 id="queue-title" tabindex="-1" data-i18n="queue.title">Waiting for you</h2>
+    <p id="queue-note" class="muted" data-i18n="queue.note.ok">The checks passed. Nothing ships until you decide.</p>
     <ul id="queue-list" class="queue-list"></ul>
   </section>
 
-  <section id="lanes" class="lanes" aria-label="Work items" tabindex="-1"></section>
+  <section id="lanes" class="lanes" aria-label="Work items" tabindex="-1" data-i18n-attr="aria-label=lanes.aria"></section>
 
   </div>
 
   <div id="view-results" role="tabpanel" aria-labelledby="tab-results" tabindex="-1" hidden>
   <section class="card" id="shipped" aria-labelledby="shipped-title">
-    <h2 id="shipped-title">What shipped</h2>
-    <p class="no-print print-row"><button type="button" data-print>Print this page</button></p>
+    <h2 id="shipped-title" data-i18n="res.shipped">What shipped</h2>
+    <p class="no-print print-row"><button type="button" data-print data-i18n="print">Print this page</button></p>
     <p id="shipped-headline" class="lead">Nothing has run yet.</p>
     <ul id="shipped-items" class="shipped-items"></ul>
-    <h3 id="files-title">Files changed by shipped items</h3>
-    <p id="files-empty" class="muted">No shipped item has changed a file yet.</p>
+    <h3 id="files-title" data-i18n="res.files">Files changed by shipped items</h3>
+    <p id="files-empty" class="muted" data-i18n="res.noFiles">No shipped item has changed a file yet.</p>
     <table id="shipped-files" class="data-table" aria-labelledby="files-title" hidden>
-      <thead><tr><th scope="col">File</th><th scope="col">Changed by</th></tr></thead>
+      <thead><tr><th scope="col" data-i18n="th.file">File</th><th scope="col" data-i18n="th.changedBy">Changed by</th></tr></thead>
       <tbody></tbody>
     </table>
     <div id="rollbacks" hidden>
-      <h3 id="rollbacks-title">Rollbacks</h3>
-      <p class="muted">Something broke after these shipped, so each was undone by a revert that went through the same checks and approval. The time is the agents' work, not the wait for a person.</p>
+      <h3 id="rollbacks-title" data-i18n="res.rollbacks">Rollbacks</h3>
+      <p class="muted" data-i18n="res.rollbackNote">Something broke after these shipped, so each was undone by a revert that went through the same checks and approval. The time is the agents' work, not the wait for a person.</p>
       <div class="table-wrap"><table class="data-table" aria-labelledby="rollbacks-title">
-        <thead><tr><th scope="col">Item</th><th scope="col">Rolled back by</th><th scope="col">Time to restore</th></tr></thead>
+        <thead><tr><th scope="col" data-i18n="th.item">Item</th><th scope="col" data-i18n="th.rolledBackBy">Rolled back by</th><th scope="col" data-i18n="th.timeToRestore">Time to restore</th></tr></thead>
         <tbody id="rollbacks-body"></tbody>
       </table></div>
     </div>
   </section>
   <section class="card impact" id="impact" aria-labelledby="impact-title">
-    <h2 id="impact-title">What this means for you</h2>
-    <p id="save-row" class="actions" hidden><button id="save-run">Save this run</button> <button id="copy-link">Copy replay link</button> <span class="muted">Save downloads every item as a file you can load later. The link opens the same run for anyone, with no server or key.</span></p>
+    <h2 id="impact-title" data-i18n="res.impact">What this means for you</h2>
+    <p id="save-row" class="actions" hidden><button id="save-run" data-i18n="res.save">Save this run</button> <button id="copy-link" data-i18n="res.copyLink">Copy replay link</button> <span class="muted" data-i18n="res.saveNote">Save downloads every item as a file you can load later. The link opens the same run for anyone, with no server or key.</span></p>
     <dl>
-      <div><dt id="m-shipped">—</dt><dd>items shipped</dd></div>
-      <div><dt id="m-stopped">—</dt><dd>stopped before deploy</dd></div>
+      <div><dt id="m-shipped">—</dt><dd data-i18n="m.shipped">items shipped</dd></div>
+      <div><dt id="m-stopped">—</dt><dd data-i18n="m.stopped">stopped before deploy</dd></div>
       <div><dt id="m-time">—</dt><dd id="m-time-note">time until the items finish</dd></div>
-      <div><dt id="m-fixes">—</dt><dd>self-corrections by the agents</dd></div>
-      <div><dt>1</dt><dd>human approval per item before anything ships</dd></div>
-      <div><dt id="m-lead">—</dt><dd>average time from request to shipped</dd></div>
-      <div><dt id="m-fail">—</dt><dd>of finished items stopped before deploy</dd></div>
-      <div><dt id="m-wait">—</dt><dd>average wait for your approval</dd></div>
+      <div><dt id="m-fixes">—</dt><dd data-i18n="m.fixes">self-corrections by the agents</dd></div>
+      <div><dt>1</dt><dd data-i18n="m.approval">human approval per item before anything ships</dd></div>
+      <div><dt id="m-lead">—</dt><dd data-i18n="m.lead">average time from request to shipped</dd></div>
+      <div><dt id="m-fail">—</dt><dd data-i18n="m.fail">of finished items stopped before deploy</dd></div>
+      <div><dt id="m-wait">—</dt><dd data-i18n="m.wait">average wait for your approval</dd></div>
       <div><dt id="m-cost">—</dt><dd id="m-cost-note">estimated model cost</dd></div>
     </dl>
     <p id="metrics-note" class="muted" hidden></p>
   </section>
   <section class="card" id="compare" aria-labelledby="compare-title">
-    <h2 id="compare-title">Compare two sets of rules</h2>
-    <p class="lead">Would a stricter or a faster factory have done the same? This replays what this run recorded under each set of rules. It is an estimate: the agents are not run again, and how many items run at once is not compared.</p>
+    <h2 id="compare-title" data-i18n="cmp.title">Compare two sets of rules</h2>
+    <p class="lead" data-i18n="cmp.lead">Would a stricter or a faster factory have done the same? This replays what this run recorded under each set of rules. It is an estimate: the agents are not run again, and how many items run at once is not compared.</p>
     <p class="pickers">
-      <label for="compare-a">Rules A</label> <select id="compare-a" class="plain"></select>
-      <label for="compare-b">Rules B</label> <select id="compare-b" class="plain"></select>
+      <label for="compare-a" data-i18n="cmp.rulesA">Rules A</label> <select id="compare-a" class="plain"></select>
+      <label for="compare-b" data-i18n="cmp.rulesB">Rules B</label> <select id="compare-b" class="plain"></select>
     </p>
-    <p id="compare-empty" class="muted">Run the pipeline to compare.</p>
+    <p id="compare-empty" class="muted" data-i18n="cmp.empty">Run the pipeline to compare.</p>
     <div class="table-wrap"><table id="compare-table" class="data-table" aria-labelledby="compare-title" hidden>
-      <thead><tr><th scope="col">Item</th><th scope="col" id="compare-head-a">A</th><th scope="col" id="compare-head-b">B</th></tr></thead>
+      <thead><tr><th scope="col" data-i18n="th.item">Item</th><th scope="col" id="compare-head-a">A</th><th scope="col" id="compare-head-b">B</th></tr></thead>
       <tbody></tbody><tfoot></tfoot>
     </table></div>
     <ul id="compare-rules" class="compare-rules"></ul>
   </section>
   <section class="card" id="costs" aria-labelledby="cost-title">
-    <h2 id="cost-title">Cost and time per item</h2>
+    <h2 id="cost-title" data-i18n="cost.title">Cost and time per item</h2>
     <table id="item-costs" class="item-costs" aria-labelledby="cost-title">
-      <thead><tr><th scope="col">Item</th><th scope="col">Outcome</th><th scope="col">Time</th><th scope="col">Tokens</th><th scope="col">Est. cost</th></tr></thead>
+      <thead><tr><th scope="col" data-i18n="th.item">Item</th><th scope="col" data-i18n="th.outcome">Outcome</th><th scope="col" data-i18n="th.time">Time</th><th scope="col" data-i18n="th.tokens">Tokens</th><th scope="col" data-i18n="th.estCost">Est. cost</th></tr></thead>
       <tbody></tbody>
     </table>
     <p class="manual">
-      <label for="manual-minutes">Doing one item by hand takes about</label>
-      <input id="manual-minutes" type="number" min="0" step="15" value="180"> minutes.
+      <label for="manual-minutes" data-i18n="cost.byHand">Doing one item by hand takes about</label>
+      <input id="manual-minutes" type="number" min="0" step="15" value="180"> <span data-i18n="cost.minutes">minutes.</span>
     </p>
     <p id="manual-note" aria-live="polite"></p>
   </section>
   </div>
   <div id="view-audit" role="tabpanel" aria-labelledby="tab-audit" tabindex="-1" hidden>
   <section class="card" aria-labelledby="audit-title">
-    <h2 id="audit-title">Audit trail</h2>
-    <p class="no-print print-row"><button type="button" data-print>Print this page</button></p>
-    <p class="lead">Who or what did what, item by item, under which rules. Times are seconds since each item started.</p>
-    <h3 id="audit-rules-title">Rules in force</h3>
+    <h2 id="audit-title" data-i18n="tab.audit">Audit trail</h2>
+    <p class="no-print print-row"><button type="button" data-print data-i18n="print">Print this page</button></p>
+    <p class="lead" data-i18n="audit.lead">Who or what did what, item by item, under which rules. Times are seconds since each item started.</p>
+    <h3 id="audit-rules-title" data-i18n="audit.rules">Rules in force</h3>
     <ul id="audit-rules" aria-labelledby="audit-rules-title"></ul>
-    <p class="actions"><button type="button" id="audit-json">Download as JSON</button> <button type="button" id="audit-csv">Download as CSV</button></p>
-    <p id="audit-empty" class="muted">Nothing has run yet. Run the pipeline and every step is recorded here.</p>
+    <p class="actions"><button type="button" id="audit-json" data-i18n="audit.json">Download as JSON</button> <button type="button" id="audit-csv" data-i18n="audit.csv">Download as CSV</button></p>
+    <p id="audit-empty" class="muted" data-i18n="audit.empty">Nothing has run yet. Run the pipeline and every step is recorded here.</p>
     <div class="table-wrap"><table id="audit-table" class="data-table" aria-labelledby="audit-title" hidden>
-      <thead><tr><th scope="col">Item</th><th scope="col">Time</th><th scope="col">Who</th><th scope="col">What</th></tr></thead>
+      <thead><tr><th scope="col" data-i18n="th.item">Item</th><th scope="col" data-i18n="th.time">Time</th><th scope="col" data-i18n="th.who">Who</th><th scope="col" data-i18n="th.what">What</th></tr></thead>
       <tbody></tbody>
     </table></div>
   </section>
   </div>
   <div id="view-settings" role="tabpanel" aria-labelledby="tab-settings" tabindex="-1" hidden>
   <section class="card" aria-labelledby="settings-title">
-    <h2 id="settings-title">Settings</h2>
-    <p id="settings-note" class="lead">Loading the settings…</p>
-    <p class="muted">Pick a model per agent from a short list. Prices shown in the cost table on Results are illustrative, so use your own rates.</p>
+    <h2 id="settings-title" data-i18n="tab.settings">Settings</h2>
+    <p id="settings-note" class="lead" data-i18n="set.loading">Loading the settings…</p>
+    <p class="muted" data-i18n="settings.intro">Pick a model per agent from a short list. Prices shown in the cost table on Results are illustrative, so use your own rates.</p>
     <p id="settings-summary" class="settings-summary" role="status" aria-live="polite"></p>
     <div id="settings-customised" class="settings-customised" hidden></div>
     <div class="settings-search">
-      <label for="settings-search" class="field-label">Find a setting</label>
+      <label for="settings-search" class="field-label" data-i18n="sv.searchLabel">Find a setting</label>
       <input type="search" id="settings-search" autocomplete="off" spellcheck="false" aria-describedby="settings-search-hint settings-filter-count">
-      <button type="button" id="settings-search-clear" hidden>Clear search</button>
-      <p class="muted" id="settings-search-hint">Searches names, help text and section titles. Escape clears it.</p>
+      <button type="button" id="settings-search-clear" hidden data-i18n="sv.clearSearch">Clear search</button>
+      <p class="muted" id="settings-search-hint" data-i18n="settings.searchHint">Searches names, help text and section titles. Escape clears it.</p>
       <p class="muted" id="settings-filter-count" role="status" aria-live="polite"></p>
     </div>
     <p id="settings-problems" class="field-error" role="alert" hidden></p>
@@ -245,10 +248,10 @@
   </div>
 </main>
 <dialog id="shortcuts" aria-labelledby="shortcuts-title">
-  <h2 id="shortcuts-title">Keyboard shortcuts</h2>
-  <p class="muted">Single keys. They do nothing while you are typing in a field.</p>
-  <table class="data-table"><thead><tr><th scope="col">Key</th><th scope="col">What it does</th></tr></thead><tbody id="shortcuts-body"></tbody></table>
-  <p class="actions"><button type="button" id="shortcuts-close" class="primary">Close</button></p>
+  <h2 id="shortcuts-title" data-i18n="dlg.title">Keyboard shortcuts</h2>
+  <p class="muted" data-i18n="dlg.note">Single keys. They do nothing while you are typing in a field.</p>
+  <table class="data-table"><thead><tr><th scope="col" data-i18n="th.key">Key</th><th scope="col" data-i18n="th.whatItDoes">What it does</th></tr></thead><tbody id="shortcuts-body"></tbody></table>
+  <p class="actions"><button type="button" id="shortcuts-close" class="primary" data-i18n="dlg.close">Close</button></p>
 </dialog>
 <script>
 // "Go to ..." buttons press the matching tab. This lives in the page itself, so it keeps working

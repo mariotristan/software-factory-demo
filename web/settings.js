@@ -1,13 +1,13 @@
 // The factory's settings: the rules (see policy.js) plus one block per agent. The server and the Settings tab
 // both validate with this module, so they cannot disagree.
 import { DEFAULT_POLICY } from './policy.js';
+import { t } from './i18n.js';
 
 export const AGENT_NAMES = ['planner', 'coder', 'fixer', 'securityFixer', 'merger', 'comparer', 'reviewer', 'intake', 'clarifier'];
 export const OPTIONAL_AGENTS = ['comparer', 'reviewer', 'clarifier']; // the rest are required for a run to work
-export const AGENT_LABELS = {
-  planner: 'Planner', coder: 'Coder', fixer: 'Fixer (after failing tests)', securityFixer: 'Security fixer', merger: 'Merger',
-  comparer: 'Comparer (early overlap warning)', reviewer: 'Security reviewer', intake: 'Intake (ticket to request)', clarifier: 'Clarifier (asks about vague requests)',
-};
+// Labels read from the messages on each use, so they follow the language.
+export const AGENT_LABELS = {};
+for (const n of AGENT_NAMES) Object.defineProperty(AGENT_LABELS, n, { enumerable: true, get: () => t(`agentlabel.${n}`) });
 // Illustrative prices in US dollars per million tokens. Replace them with the rates on your own contract.
 export const MODELS = [
   { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5', prices: { input: 3, output: 15 } },
@@ -137,21 +137,20 @@ export function describeAgents(agents) {
   const lines = [];
   for (const n of AGENT_NAMES) {
     const a = agents[n];
-    const label = AGENT_LABELS[n].replace(/ \(.*\)$/, '');
-    const the = `The ${label.toLowerCase()}`;
+    const the = t(`agentthe.${n}`);
     if (n === 'clarifier') {
-      if (a.enabled) lines.push('The clarifier is on: it may ask you one or two questions about a vague request before planning.');
-      if (a.enabled && a.model !== DEFAULT_MODEL) lines.push(`The clarifier uses ${modelLabel(a.model)}.`);
+      if (a.enabled) lines.push(t('settings.clarifierOn'));
+      if (a.enabled && a.model !== DEFAULT_MODEL) lines.push(t('settings.clarifierModel', { model: modelLabel(a.model) }));
       continue;
     }
     if (a.enabled === false) {
-      lines.push(n === 'comparer' ? `${the} is switched off, so there is no early overlap warning.` : `${the} is switched off, so that step is skipped.`);
+      lines.push(t(n === 'comparer' ? 'settings.offComparer' : 'settings.off', { the }));
       continue;
     }
-    if (a.model !== DEFAULT_MODEL) lines.push(`${the} uses ${modelLabel(a.model)}.`);
-    if (a.instructions.trim()) lines.push(`${the} follows extra instructions (${a.instructions.trim().length} characters).`);
+    if (a.model !== DEFAULT_MODEL) lines.push(t('settings.usesModel', { the, model: modelLabel(a.model) }));
+    if (a.instructions.trim()) lines.push(t('settings.extraInstr', { the, count: a.instructions.trim().length }));
   }
-  return lines.length ? lines : [`Every agent uses ${modelLabel(DEFAULT_MODEL)} with no extra instructions.`];
+  return lines.length ? lines : [t('settings.allDefault', { model: modelLabel(DEFAULT_MODEL) })];
 }
 
 // The stage cards in "Meet the team": the three stages run by a model show which one.
@@ -160,12 +159,12 @@ export function teamNote(stage, agents) {
   const name = STAGE_AGENT[stage];
   if (!name || !agents?.[name]) return '';
   const a = agents[name];
-  if (a.enabled === false) return 'Switched off in the settings.';
-  return `Model: ${modelLabel(a.model)}.${a.instructions.trim() ? ' Extra instructions set.' : ''}`;
+  if (a.enabled === false) return t('settings.teamOff');
+  return `${t('settings.teamModel', { model: modelLabel(a.model) })}${a.instructions.trim() ? t('settings.teamExtra') : ''}`;
 }
 
 // One sentence for the rules panel when pull requests are on; nothing when they are off.
 export function describePullRequest(pr) {
   if (!pr?.enabled) return null;
-  return `After a person approves, the deployer opens a pull request on ${pr.repo} against ${pr.base}. It is never merged automatically.`;
+  return t('settings.prLine', { repo: pr.repo, base: pr.base });
 }

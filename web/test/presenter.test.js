@@ -47,7 +47,7 @@ test('notesHtml prints every step, escaped', () => {
 test('the shipped steps.json is valid and only points at elements that exist in index.html', () => {
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   const ids = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
-  const scenarios = new Set([...html.matchAll(/<option value="([^"]+)">/g)].map((m) => m[1]));
+  const scenarios = new Set([...html.matchAll(/<option value="([^"]+)"[^>]*>/g)].map((m) => m[1]));
   const data = JSON.parse(readFileSync(new URL('../presenter/steps.json', import.meta.url), 'utf8'));
   assert.deepEqual(validateSteps(data, { ids, scenarios }), []);
 });

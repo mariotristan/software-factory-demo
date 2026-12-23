@@ -1,4 +1,5 @@
 import { STAGE_IDS, laneActiveMs } from './state.js';
+import { t } from './i18n.js';
 
 const SHIPPED = new Set(['deployed', 'merged']);
 
@@ -20,13 +21,13 @@ function pullRequestLink(text) {
 }
 
 function reasonFor(state) {
-  if (state.outcome === 'rejected') return 'Rejected at the approval step. Nothing was deployed.';
-  if (state.outcome === 'stopped') return 'Stopped by you before it finished.';
+  if (state.outcome === 'rejected') return t('summary.rejected');
+  if (state.outcome === 'stopped') return t('summary.stopped');
   if (state.outcome === 'failed') {
     const stage = STAGE_IDS.find((id) => state.stages[id].status === 'failed');
     const detail = stage === 'security' ? firstFinding(lastOutput(state, 'security', 'findings')?.content)
       : stage === 'tester' ? (state.stages.tester.logs.at(-1) ?? '') : '';
-    const where = stage ? `Stopped at ${stage}` : 'Stopped';
+    const where = stage ? t('summary.stoppedAt', { stage: t(`status.stageName.${stage}`) }) : t('summary.stoppedPlain');
     return `${where}${detail ? `: ${detail}` : '.'}`.replace(/\.?$/, '.');
   }
   return '';
@@ -62,8 +63,8 @@ export function shippedSummary(batch) {
   const finished = items.filter((i) => i.outcome).length;
   const shipped = items.filter((i) => SHIPPED.has(i.outcome)).length;
   let headline;
-  if (!total) headline = 'Nothing has run yet.';
-  else if (finished < total) headline = `${finished} of ${total} items finished; the rest are still running or not finished.`;
-  else headline = `${shipped} of ${total} items shipped${total - shipped ? `, ${total - shipped} stopped before deploy` : ''}.`;
+  if (!total) headline = t('summary.empty');
+  else if (finished < total) headline = t('summary.progress', { finished, total });
+  else headline = total - shipped ? t('summary.resultStopped', { shipped, total, stopped: total - shipped }) : t('summary.result', { shipped, total });
   return { total, finished, shipped, headline, items, files };
 }

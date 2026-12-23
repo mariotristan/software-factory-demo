@@ -3,28 +3,30 @@
 // so what you see is what the replay showed then. The pure functions are tested; mountScrubber does the DOM.
 import { initialState, reduce } from './state.js';
 import { STAGE_NAMES } from './avatars.js';
+import { t } from './i18n.js';
 
-// All visible text lives here (one place to translate).
+// All visible text lives in i18n/*.json (scrub.*); TEXT reads it when asked, so it follows the language.
+const lazy = (prefix, ids) => { const o = {}; for (const id of ids) Object.defineProperty(o, id, { enumerable: true, get: () => t(`${prefix}.${id}`) }); return o; };
 export const TEXT = {
-  label: (title) => `Timeline: ${title}`,
-  start: 'Start, before any event',
-  at: (n, total, what) => `Event ${n} of ${total}: ${what}`,
+  label: (title) => t('scrub.label', { title }),
+  get start() { return t('scrub.start'); },
+  at: (n, total, what) => t('scrub.at', { n, total, what }),
   readout: (n, total, what) => (n === 0 ? TEXT.start : TEXT.at(n, total, what)),
-  hint: 'Drag, or use the arrow keys, Home and End, to see this item at any point.',
-  back: 'Back to the end',
-  viewing: 'Showing an earlier moment. The rest of the page shows the finished run.',
-  atEnd: 'Showing the finished item.',
-  stageWord: { running: 'started', done: 'finished', failed: 'failed', waiting: 'is waiting', idle: 'reset' },
-  gate: { waiting: 'Approval needed', approved: 'Approved', rejected: 'Rejected', none: 'Approval gate cleared' },
-  log: (stage) => `${stage} wrote a log line`,
-  output: (stage, kind) => `${stage} produced ${kind || 'an output'}`,
-  metrics: 'Delivery numbers recorded',
-  usage: 'Model usage recorded',
-  clarify: { asking: 'Question for you', answered: 'Question answered', skipped: 'Question skipped' },
-  error: 'An error was reported',
-  end: { deployed: 'Shipped', merged: 'Merged into the other item', rejected: 'Stopped by you', stopped: 'Stopped by you', failed: 'Stopped before deploy' },
-  endOther: 'Run ended',
-  other: (type) => `Event: ${type}`,
+  get hint() { return t('scrub.hint'); },
+  get back() { return t('scrub.back'); },
+  get viewing() { return t('scrub.viewing'); },
+  get atEnd() { return t('scrub.atEnd'); },
+  stageWord: lazy('scrub.stage', ['running', 'done', 'failed', 'waiting', 'idle']),
+  gate: lazy('scrub.gate', ['waiting', 'approved', 'rejected', 'none']),
+  log: (stage) => t('scrub.log', { stage }),
+  output: (stage, kind) => t('scrub.output', { stage, kind: kind || t('scrub.outputDefault') }),
+  get metrics() { return t('scrub.metrics'); },
+  get usage() { return t('scrub.usage'); },
+  clarify: lazy('scrub.clarify', ['asking', 'answered', 'skipped']),
+  get error() { return t('scrub.error'); },
+  end: lazy('scrub.end', ['deployed', 'merged', 'rejected', 'stopped', 'failed']),
+  get endOther() { return t('scrub.endOther'); },
+  other: (type) => t('scrub.other', { type }),
 };
 
 // The state after the first n events (0 = before anything happened). Never mutates the events.
@@ -35,7 +37,7 @@ export function stateAt(events, n) {
   return state;
 }
 
-const name = (stage) => STAGE_NAMES[stage] ?? String(stage ?? 'A stage');
+const name = (stage) => STAGE_NAMES[stage] ?? String(stage ?? t('scrub.aStage'));
 
 // One short phrase naming an event.
 export function eventLabel(e) {

@@ -1,14 +1,17 @@
+import { t } from './i18n.js';
+
 // Keyboard shortcuts for presenters. Pure functions (tested); app.js does the acting.
 // Single keys, so they never fire while typing, with a modifier held, or when held down (key repeat).
 
+const shortcut = (keys, what) => ({ get keys() { return keys.startsWith('shortcut.') ? t(keys) : keys; }, get what() { return t(what); } });
 export const SHORTCUTS = [
-  { keys: 'A', what: 'Approve the first item waiting for you' },
-  { keys: 'X', what: 'Reject the first item waiting for you' },
-  { keys: 'S', what: 'Start the run' },
-  { keys: '1 to 6', what: 'Go to Intro, Set up, Run, Results, Audit trail or Settings' },
-  { keys: 'M', what: 'Mute or unmute sounds' },
-  { keys: '← →', what: 'Previous or next step of the presenter script (when it is open)' },
-  { keys: '?', what: 'Show this list' },
+  shortcut('A', 'shortcut.approve'),
+  shortcut('X', 'shortcut.reject'),
+  shortcut('S', 'shortcut.start'),
+  shortcut('shortcut.tabs.keys', 'shortcut.tabs'),
+  shortcut('M', 'shortcut.mute'),
+  shortcut('← →', 'shortcut.presenter'),
+  shortcut('?', 'shortcut.help'),
 ];
 
 export const TAB_ORDER = ['intro', 'setup', 'run', 'results', 'audit', 'settings'];

@@ -1,5 +1,13 @@
 // The narrator: one plain sentence for each moment that matters, saying what is happening and why it matters.
-// The sentences live in narrator.json so they can be edited or translated. These functions are pure (tested).
+// The sentences live in i18n/*.json (keys narrator.<moment>) so they can be edited or translated.
+// These functions are pure (tested).
+import { MESSAGES, getLang } from './i18n.js';
+
+// Every narrator sentence in the current language, by moment (for example "coder:running").
+export function narratorLines(lang = getLang()) {
+  return Object.fromEntries(Object.keys(MESSAGES.en).filter((k) => k.startsWith('narrator.'))
+    .map((k) => [k.slice('narrator.'.length), MESSAGES[lang]?.[k] ?? MESSAGES.en[k]]));
+}
 
 export function narratorKey(e) {
   if (!e || typeof e !== 'object') return null;
@@ -14,7 +22,7 @@ export function narratorKey(e) {
 }
 
 // `state` is the lane's state before this event (to tell a first coding pass from a fix). Returns a sentence or null.
-export function narrationFor(e, { lines, state, title }) {
+export function narrationFor(e, { lines = narratorLines(), state, title }) {
   let key = narratorKey(e);
   if (!key) return null;
   if (key === 'coder:running' && state?.stages?.tester?.status === 'failed') key = 'coder:fixing';

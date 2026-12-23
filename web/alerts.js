@@ -1,3 +1,5 @@
+import { t } from './i18n.js';
+
 // Sounds and notifications. The mapping functions are pure (tested); the player and notifier touch the browser.
 
 const STAGE_CUES = { running: 'start', done: 'done', failed: 'fail' };
@@ -18,16 +20,16 @@ export function cueFor(e) {
 export function notificationFor(e, title) {
   if (!e || typeof e !== 'object') return null;
   if (e.type === 'gate' && e.status === 'waiting') {
-    return { title: 'Your approval is needed', body: `${title} passed its checks and is waiting for you.` };
+    return { title: t('alerts.approval.title'), body: t('alerts.approval.body', { title }) };
   }
-  if (e.type === 'clarify' && e.status === 'asking') return { title: 'A question for you', body: `${title} needs a short answer before planning can start.` };
+  if (e.type === 'clarify' && e.status === 'asking') return { title: t('alerts.question.title'), body: t('alerts.question.body', { title }) };
   if (e.type === 'conflict' && e.status === 'found') {
-    return { title: 'Two changes conflict', body: 'Two work items changed the same code. Choose which one to keep.' };
+    return { title: t('alerts.conflict.title'), body: t('alerts.conflict.body') };
   }
   if (e.type === 'end') {
-    if (e.outcome === 'deployed') return { title: 'Shipped', body: `${title} was approved and deployed.` };
-    if (e.outcome === 'rejected') return { title: 'Deploy rejected', body: `${title} was stopped before deploy.` };
-    if (e.outcome === 'failed') return { title: 'Stopped before deploy', body: `${title} did not pass its checks.` };
+    if (e.outcome === 'deployed') return { title: t('alerts.shipped.title'), body: t('alerts.shipped.body', { title }) };
+    if (e.outcome === 'rejected') return { title: t('alerts.rejected.title'), body: t('alerts.rejected.body', { title }) };
+    if (e.outcome === 'failed') return { title: t('alerts.failed.title'), body: t('alerts.failed.body', { title }) };
   }
   return null;
 }
@@ -35,24 +37,22 @@ export function notificationFor(e, title) {
 // Short sentences for the page's live region (screen readers). Only the moments that need attention.
 export function announcementFor(e, title) {
   if (!e || typeof e !== 'object') return null;
-  if (e.type === 'gate' && e.status === 'waiting') return `${title} needs your approval.`;
-  if (e.type === 'clarify' && e.status === 'asking') return `${title} has a question for you.`;
+  if (e.type === 'gate' && e.status === 'waiting') return t('say.needsApproval', { title });
+  if (e.type === 'clarify' && e.status === 'asking') return t('say.hasQuestion', { title });
   if (e.type === 'end') {
-    return {
-      deployed: `${title} shipped.`,
-      merged: `${title} was merged into the other item.`,
-      failed: `${title} stopped before deploy.`,
-      rejected: `${title} was stopped by you.`,
-    }[e.outcome] ?? null;
+    const key = {
+      deployed: 'say.shipped', merged: 'say.merged', failed: 'say.stoppedBeforeDeploy', rejected: 'say.stoppedByYou',
+    }[e.outcome];
+    return key ? t(key, { title }) : null;
   }
   if (e.type === 'stage' && e.status === 'failed') {
-    if (e.stage === 'tester') return `${title}: the tests failed. The coding agent will fix it.`;
-    if (e.stage === 'security') return `${title}: security found a problem.`;
+    if (e.stage === 'tester') return t('say.testsFailed', { title });
+    if (e.stage === 'security') return t('say.securityProblem', { title });
   }
   if (e.type === 'conflict') {
-    if (e.status === 'warning') return 'Heads up: two items may change the same code.';
-    if (e.status === 'found') return 'Two items conflict. Choose which to keep, or ask an agent to merge them.';
-    if (e.status === 'resolved') return e.keep === 'merged' ? 'The conflict was resolved by merging both items.' : 'The conflict was resolved.';
+    if (e.status === 'warning') return t('say.conflictWarning');
+    if (e.status === 'found') return t('say.conflictFound');
+    if (e.status === 'resolved') return t(e.keep === 'merged' ? 'say.conflictMerged' : 'say.conflictResolved');
   }
   return null;
 }
@@ -69,7 +69,7 @@ export function isMuteKey(ev) {
   return !(t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(String(t.tagName).toUpperCase()));
 }
 
-const names = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
+const names = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} ${t('alerts.and')} ${xs.at(-1)}`);
 
 // A burst of notifications becomes one per kind: "3 items need your approval".
 export function groupNotifications(list) {
@@ -79,8 +79,8 @@ export function groupNotifications(list) {
     if (same.length === 1 || !['approval', 'end'].includes(kind)) { out.push(...same); continue; }
     const items = same.map((n) => n.item);
     out.push(kind === 'approval'
-      ? { title: `${same.length} items need your approval`, body: `${names(items)} are waiting for you.`, kind }
-      : { title: `${same.length} items finished`, body: `${names(items)} finished.`, kind });
+      ? { title: t('alerts.group.approval.title', { count: same.length }), body: t('alerts.group.approval.body', { names: names(items) }), kind }
+      : { title: t('alerts.group.end.title', { count: same.length }), body: t('alerts.group.end.body', { names: names(items) }), kind });
   }
   return out;
 }
@@ -108,7 +108,7 @@ export function createNotifier({ send, windowMs = 5000, now = Date.now, setTimer
 }
 
 export function titleFor(base, waiting) {
-  return waiting > 0 ? `(${waiting}) Waiting for you · ${base}` : base;
+  return waiting > 0 ? t('alerts.waitingTitle', { count: waiting, base }) : base;
 }
 
 // Short synthesized tones: [frequency Hz, start s, length s, wave type, volume]
