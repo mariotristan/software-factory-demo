@@ -44,6 +44,7 @@
       <label class="narrator-toggle"><input type="checkbox" id="narrator-on"> Narrator</label>
       <label class="narrator-toggle" id="speak-label" hidden><input type="checkbox" id="narrator-speak"> Read aloud</label>
       <label class="notify" id="notify-label"><input type="checkbox" id="notify"> Notifications</label>
+      <button type="button" id="shortcuts-open" class="linkish" aria-keyshortcuts="?">Shortcuts</button>
       <label class="speed">Speed
         <select id="speed"><option value="1">1x</option><option value="2">2x</option><option value="4">4x</option></select>
       </label>
@@ -147,6 +148,7 @@
   <div id="view-results" role="tabpanel" aria-labelledby="tab-results" tabindex="-1" hidden>
   <section class="card" id="shipped" aria-labelledby="shipped-title">
     <h2 id="shipped-title">What shipped</h2>
+    <p class="no-print print-row"><button type="button" data-print>Print this page</button></p>
     <p id="shipped-headline" class="lead">Nothing has run yet.</p>
     <ul id="shipped-items" class="shipped-items"></ul>
     <h3 id="files-title">Files changed by shipped items</h3>
@@ -210,6 +212,7 @@
   <div id="view-audit" role="tabpanel" aria-labelledby="tab-audit" tabindex="-1" hidden>
   <section class="card" aria-labelledby="audit-title">
     <h2 id="audit-title">Audit trail</h2>
+    <p class="no-print print-row"><button type="button" data-print>Print this page</button></p>
     <p class="lead">Who or what did what, item by item, under which rules. Times are seconds since each item started.</p>
     <h3 id="audit-rules-title">Rules in force</h3>
     <ul id="audit-rules" aria-labelledby="audit-rules-title"></ul>
@@ -232,6 +235,12 @@
   </section>
   </div>
 </main>
+<dialog id="shortcuts" aria-labelledby="shortcuts-title">
+  <h2 id="shortcuts-title">Keyboard shortcuts</h2>
+  <p class="muted">Single keys. They do nothing while you are typing in a field.</p>
+  <table class="data-table"><thead><tr><th scope="col">Key</th><th scope="col">What it does</th></tr></thead><tbody id="shortcuts-body"></tbody></table>
+  <p class="actions"><button type="button" id="shortcuts-close" class="primary">Close</button></p>
+</dialog>
 <script>
 // "Go to ..." buttons press the matching tab. This lives in the page itself, so it keeps working
 // even if a browser still has an older copy of app.js cached.

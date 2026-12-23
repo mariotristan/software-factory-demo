@@ -125,6 +125,12 @@ The **Audit trail** tab (after Results) lists every action item by item: which a
 
 Everything is reachable with the keyboard. When you approve, reject or settle a conflict, focus stays in the "Waiting for you" list (on the same button if it is still there, otherwise the next one) and moves to the work items when the list is empty, so you never lose your place. A hidden live region announces what needs attention in short sentences ("Discount code needs your approval", "Two items conflict", "Discount code shipped"), and choosing an agent or a stage reads out what it does. Stage buttons read as "Coder done", work items are labelled groups, and decorative characters are hidden from assistive technology. The audit and what it fixed are in `docs/accessibility.md`, and axe runs in the browser tests on every push.
 
+**Shortcuts for presenters.** Press `?` for the list. Single keys, which do nothing while you type in a field or hold Ctrl, Cmd or Alt: `A` approves and `X` rejects the first item waiting for you, `S` starts the run, `1` to `6` switch tab, `M` mutes. There is no pause key because a recorded run cannot be paused.
+
+**Printing.** The Results and Audit trail tabs have a "Print this page" button. Printing hides the header, tabs and buttons and always uses light colours, even when your screen is in dark mode.
+
+**Read aloud.** The narrator can speak its sentences with the browser's own voices. The option appears only when the browser has a voice: Edge reports none at load and about 180 a moment later, so the page waits for that. Checked for real in Edge only (speech starts and ends, voices arrive late). Chrome, Safari and Firefox are not tried yet; the code allows for known differences (it keeps a reference to the utterance, resumes a paused engine, stops on page close) but treat them as untested.
+
 The page follows your system setting for light or dark mode, and respects reduced motion, more contrast and forced colours. All colours come from a few tokens at the top of `web/styles.css`; a theme only changes `--blue`, `--dark` and `--coral-dark`, and the rest is derived, so branding works in both modes. A "Skip to content" link appears on the first Tab.
 
 ## Reading the code changes
