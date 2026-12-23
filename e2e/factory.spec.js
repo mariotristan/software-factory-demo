@@ -1098,3 +1098,24 @@ test('live mode on the sample app: no project note, and the sample requests are 
   await expect(page.locator('#project-note')).toBeHidden();
   await expect(page.locator('#requirement')).not.toHaveValue('');
 });
+
+test('status badges: a question or an approval makes the item stand out until the person acts', async ({ page }) => {
+  await open(page);
+  await page.selectOption('#scenario', 'clarify');
+  await page.getByRole('button', { name: 'Run pipeline' }).click();
+  const lane = page.locator('.lane').first();
+  const badge = lane.locator('.lane-status');
+  await expect(badge).toHaveText('has a question for you');
+  await expect(badge).toHaveAttribute('data-tone', 'attention');
+  await expect(lane).toHaveClass(/needs-you/);
+  const border = await lane.evaluate((el) => getComputedStyle(el).borderTopWidth);
+  expect(border).toBe('2px');
+  await page.locator('#queue-list').getByRole('button', { name: /^Skip/ }).click();
+  await expect(lane).not.toHaveClass(/needs-you/);
+  await expect(badge).toHaveText('needs you'); // next it waits for approval: still attention
+  await expect(badge).toHaveAttribute('data-tone', 'attention');
+  await approveAll(page);
+  await expect(badge).toHaveText('shipped', { timeout: 30000 });
+  await expect(badge).toHaveAttribute('data-tone', 'good');
+  await expect(lane).not.toHaveClass(/needs-you/);
+});

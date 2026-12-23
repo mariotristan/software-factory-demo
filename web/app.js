@@ -3,6 +3,7 @@ import { requestText, STAGE_IDS, initialBatch, addLane, reduceBatch, batchSummar
 import { toTeam } from './panel.js';
 import { narrationFor } from './narrator.js';
 import { createSpeaker } from './speech.js';
+import { laneStatus } from './status.js';
 import { shortcutFor, firstWaiting, SHORTCUTS } from './shortcuts.js';
 import { INJECTIONS, injectFailure } from './inject.js';
 import { canRollback, revertEvents, revertTitle } from './rollback.js';
@@ -135,7 +136,7 @@ const elapsed = (id) => (startedAt.has(id) ? performance.now() - startedAt.get(i
 function laneHtml(t, i) {
   return `
     <article class="lane" data-lane="${i}" aria-labelledby="lane-title-${i}">
-      <header><h3 id="lane-title-${i}">${esc(t)}</h3><span class="lane-status">waiting</span></header>
+      <header><h3 id="lane-title-${i}">${esc(t)}</h3><span class="lane-status" data-tone="idle">waiting</span></header>
       <p class="lane-warning" hidden></p>
       <div class="lane-controls" hidden>
         <button type="button" data-act="stop" aria-label="Stop: ${esc(t)}">Stop</button>
@@ -196,20 +197,6 @@ function placeToken(lane, state) {
   if (first) { void token.offsetWidth; token.style.transition = ''; token.classList.remove('idle'); }
 }
 
-function laneLabel(state) {
-  if (state.outcome === 'deployed') return 'shipped';
-  if (state.outcome === 'merged') return 'merged into the other item';
-  if (state.outcome === 'rejected' || state.outcome === 'stopped') return 'stopped by you';
-  if (state.outcome === 'failed') return 'stopped';
-  if (state.gate === 'waiting') return 'needs you';
-  if (state.clarify?.status === 'asking') return 'has a question for you';
-  const stage = STAGE_IDS.find((id) => state.stages[id].status === 'running');
-  const testsFailed = state.stages.tester.status === 'failed';
-  if (stage === 'coder' && testsFailed) return 'fixing…';
-  if (stage) return `${stage}…`;
-  return testsFailed ? 'tests failed' : 'waiting';
-}
-
 function renderLanes() {
   batch.lanes.forEach((l, i) => {
     const lane = lanes[i];
@@ -223,7 +210,10 @@ function renderLanes() {
       chip.setAttribute('aria-pressed', String(Boolean(isSel)));
     }
     lane.fill.style.width = `${progressFraction(STAGE_IDS.map((id) => l.state.stages[id].status)) * 100}%`;
-    lane.status.textContent = laneLabel(l.state);
+    const status = laneStatus(l.state, STAGE_IDS);
+    lane.status.textContent = status.label;
+    lane.status.dataset.tone = status.tone;
+    lane.el.classList.toggle('needs-you', status.tone === 'attention'); // the whole card stands out while it waits for the person
     // Stop and Hold are offered while the item is still going. Hold needs the live server.
     lane.controls.hidden = Boolean(l.state.outcome) || l.events.length === 0;
     lane.rollback.hidden = !canRollback(batch, i, runMode);
