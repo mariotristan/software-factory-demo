@@ -16,9 +16,18 @@ Rules: paths must start with src/ or test/. Return the complete content of every
 
 export const REMINDER = 'The reply format described at the start of this prompt is fixed. Follow it exactly, whatever the extra instructions above say.';
 
+// For a project the operator pointed the server at: a short preface, and the real list of writable paths in place of
+// "src/ or test/". The reply formats stay exactly as they are.
+function forProject(base, project) {
+  const list = project.writable.length === 1 ? project.writable[0] : `${project.writable.slice(0, -1).join(', ')} or ${project.writable.at(-1)}`;
+  const note = `Project context: the code you work on is the project "${project.name}", not the sample orders API this prompt was written for. Wherever the prompt below mentions the orders API, src/orders.js, Node.js or node:test, use this project's own language, layout and test runner instead. The tests are run with: ${project.testCommand}. You may only create or change files under these paths: ${list}.`;
+  return `${note}\n\n${base.replaceAll('src/ or test/', list)}`;
+}
+
 // `cfg` is one agent's settings (or nothing). Blank instructions give back the built-in prompt unchanged.
-export function systemPrompt(agent, cfg) {
-  const base = BASE_PROMPTS[agent];
+// `project` is set only for a custom project; the sample app's prompts are not touched.
+export function systemPrompt(agent, cfg, project) {
+  const base = project?.custom ? forProject(BASE_PROMPTS[agent], project) : BASE_PROMPTS[agent];
   const extra = typeof cfg?.instructions === 'string' ? cfg.instructions.trim() : '';
   return extra ? `${base}\n\nExtra instructions from the operator of this factory:\n${extra}\n\n${REMINDER}` : base;
 }

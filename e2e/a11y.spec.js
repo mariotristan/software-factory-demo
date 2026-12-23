@@ -190,3 +190,11 @@ test('none with the keyboard shortcuts list open', async ({ page }) => {
   await expect(page.locator('#shortcuts')).toBeVisible();
   await scan(page, 'with the shortcuts list open');
 });
+
+test('none in live mode on your own project', async ({ page }) => {
+  await page.route('**/api/status', (r) => r.fulfill({ json: { live: true, project: { name: 'billing-service', custom: true, testCommand: 'pytest -q', writable: ['app/', 'tests/'], files: 42 } } }));
+  await start(page);
+  await page.check('#live-radio');
+  await expect(page.locator('#project-note')).toBeVisible();
+  await scan(page, 'in live mode on your own project');
+});

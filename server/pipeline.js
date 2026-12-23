@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createSandbox, assertSafePath } from './sandbox.js';
+import { sampleProject } from './project.js';
 import { plan, code, fix, fixSecurity, review, clarify } from './agents.js';
 import { DEFAULT_POLICY } from '../web/policy.js';
 import { DEFAULT_SETTINGS, DEFAULT_MODEL } from '../web/settings.js';
@@ -24,8 +25,9 @@ export function diffFile(file, oldText) {
   ].join('\n');
 }
 
-export async function runPipeline({ llm: model, requirement, srcDir, emit, waitForApproval, onPlan, hold, isStopped, askQuestions, policy = DEFAULT_POLICY, baseline = {}, agents = DEFAULT_SETTINGS.agents, deliver, now = Date.now, signal }) {
+export async function runPipeline({ llm: model, requirement, srcDir, project: projectIn, emit, waitForApproval, onPlan, hold, isStopped, askQuestions, policy = DEFAULT_POLICY, baseline = {}, agents = DEFAULT_SETTINGS.agents, deliver, now = Date.now, signal }) {
   const t0 = now();
+  const project = projectIn ?? sampleProject(srcDir); // the sample orders API unless the operator chose a project
   const send = (e) => emit({ at: now() - t0, ...e });
   const stage = (id, status) => send({ type: 'stage', stage: id, status });
   let current = 'requirement';
@@ -42,7 +44,7 @@ export async function runPipeline({ llm: model, requirement, srcDir, emit, waitF
     // Optional: a vague request pauses for one or two questions. The answers are added to what the planner reads.
     let planRequirement = requirement;
     if (agents.clarifier?.enabled === true && askQuestions) {
-      const { questions } = await clarify(llm, requirement, agents.clarifier);
+      const { questions } = await clarify(llm, requirement, agents.clarifier, project);
       if (questions.length) {
         send({ type: 'clarify', status: 'asking', questions });
         const answers = await askQuestions(questions);
@@ -60,24 +62,25 @@ export async function runPipeline({ llm: model, requirement, srcDir, emit, waitF
 
     await begin('planner');
     // `baseline` is what earlier items already shipped: this item starts from it, not from the original source.
-    const sourceText = baseline['src/orders.js'] ?? await readFile(path.join(srcDir, 'src/orders.js'), 'utf8');
-    const planText = await plan(llm, planRequirement, sourceText, agents.planner);
+    const sourceText = await project.context(baseline);
+    const planText = await plan(llm, planRequirement, sourceText, agents.planner, project);
     send({ type: 'output', stage: 'planner', kind: 'plan', content: planText });
     stage('planner', 'done');
     await onPlan?.(planText);
 
     await begin('coder');
-    const first = await code(llm, planText, sourceText, agents.coder);
-    sandbox = await createSandbox(srcDir);
+    const first = await code(llm, planText, sourceText, agents.coder, project);
+    sandbox = await createSandbox(srcDir, project);
     const originals = new Map(Object.entries(baseline)); // path -> text this item started from (null if new)
     const shippedFiles = Object.entries(baseline).map(([p, content]) => ({ path: p, content }));
-    for (const f of shippedFiles) assertSafePath(f.path);
+    for (const f of shippedFiles) assertSafePath(f.path, project.writable);
     if (shippedFiles.length) await sandbox.applyFiles(shippedFiles);
     const written = new Map(); // path -> latest content written by the agent
     const apply = async (files) => {
-      for (const f of files) assertSafePath(f.path); // validate before reading anything from disk
+      for (const f of files) assertSafePath(f.path, project.writable); // validate before reading anything from disk
       for (const f of files) {
-        if (!originals.has(f.path)) originals.set(f.path, await readFile(path.join(srcDir, f.path), 'utf8').catch(() => null));
+        // Read from the sandbox copy (which has no symlinks), before this path is first written.
+        if (!originals.has(f.path)) originals.set(f.path, await readFile(path.join(sandbox.dir, f.path), 'utf8').catch(() => null));
       }
       const before = files.map((f) => written.get(f.path) ?? originals.get(f.path));
       await sandbox.applyFiles(files);
@@ -109,7 +112,7 @@ export async function runPipeline({ llm: model, requirement, srcDir, emit, waitF
         fixes++;
         await begin('coder');
         send({ type: 'log', stage: 'coder', text: `Tests failed. Reading the failure and fixing it (attempt ${fixes} of ${policy.maxFixes}).` });
-        const fixed = await fix(llm, planText, [...written].map(([p, content]) => ({ path: p, content })), tests.output, agents.fixer);
+        const fixed = await fix(llm, planText, [...written].map(([p, content]) => ({ path: p, content })), tests.output, agents.fixer, project);
         const fixDiff = await apply(fixed.files);
         send({ type: 'output', stage: 'coder', kind: 'diff', content: fixDiff });
         stage('coder', 'done');
@@ -124,7 +127,7 @@ export async function runPipeline({ llm: model, requirement, srcDir, emit, waitF
         stage('security', 'done');
         break;
       }
-      const { findings } = await review(llm, diffText, agents.reviewer);
+      const { findings } = await review(llm, diffText, agents.reviewer, project);
       const text = findings.length ? findings.map((f) => `- ${f.severity}: ${f.note}`).join('\n') : 'No findings.';
       send({ type: 'output', stage: 'security', kind: 'findings', content: text });
       lastFindings = findings;
@@ -139,7 +142,7 @@ export async function runPipeline({ llm: model, requirement, srcDir, emit, waitF
         securityFixes++;
         await begin('coder');
         send({ type: 'log', stage: 'coder', text: `Security found a problem. Fixing it (attempt ${securityFixes} of ${MAX_SECURITY_FIXES}).` });
-        const fixed = await fixSecurity(llm, planText, [...written].map(([p, content]) => ({ path: p, content })), medium.map((f) => `- ${f.note}`).join('\n'), agents.securityFixer);
+        const fixed = await fixSecurity(llm, planText, [...written].map(([p, content]) => ({ path: p, content })), medium.map((f) => `- ${f.note}`).join('\n'), agents.securityFixer, project);
         send({ type: 'output', stage: 'coder', kind: 'diff', content: await apply(fixed.files) });
         stage('coder', 'done');
         continue; // tests, then the review, run again on the fixed code

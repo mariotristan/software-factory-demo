@@ -1075,3 +1075,26 @@ test('print: the Print button on Results and Audit trail calls the browser print
   await page.locator('#view-audit [data-print]').click();
   expect(await page.evaluate(() => window.__printed)).toBe(2);
 });
+
+test('live mode on your own project: the page says so, and does not prefill the sample requests', async ({ page }) => {
+  await page.route('**/api/status', (r) => r.fulfill({ json: { live: true, project: { name: 'billing-service', custom: true, testCommand: 'pytest -q', writable: ['app/', 'tests/'], files: 42 } } }));
+  await page.goto('/');
+  await page.getByRole('tab', { name: 'Set up' }).click();
+  await expect(page.locator('#project-note')).toBeHidden(); // recorded mode shows the sample app
+  await page.check('#live-radio');
+  await expect(page.locator('#project-note')).toBeVisible();
+  await expect(page.locator('#project-note-text')).toContainText('"billing-service" (42 files), not the sample app. Tests run with: pytest -q. Agents may change: app/, tests/.');
+  await expect(page.locator('#requirement')).toHaveValue('');
+  await expect(page.locator('#requirement')).toHaveAttribute('placeholder', /billing-service/);
+  await page.check('input[name=mode][value=recorded]');
+  await expect(page.locator('#project-note')).toBeHidden();
+});
+
+test('live mode on the sample app: no project note, and the sample requests are prefilled', async ({ page }) => {
+  await page.route('**/api/status', (r) => r.fulfill({ json: { live: true, project: { name: 'sample-app', custom: false, testCommand: 'node --test', writable: ['src/', 'test/'] } } }));
+  await page.goto('/');
+  await page.getByRole('tab', { name: 'Set up' }).click();
+  await page.check('#live-radio');
+  await expect(page.locator('#project-note')).toBeHidden();
+  await expect(page.locator('#requirement')).not.toHaveValue('');
+});

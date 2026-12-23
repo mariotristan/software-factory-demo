@@ -37,13 +37,13 @@ export function pullRequestBody({ requirement, plan, changes, findings, tests })
   return clip(body, MAX_BODY);
 }
 
-export async function openPullRequest({ repo, base, token, requirement, plan, changes, findings = [], tests = { passed: 0, failed: 0 }, fetchFn = fetch, now = Date.now, signal }) {
+export async function openPullRequest({ repo, base, token, requirement, plan, changes, findings = [], tests = { passed: 0, failed: 0 }, allow, fetchFn = fetch, now = Date.now, signal }) {
   if (!token) throw new Error('FACTORY_GITHUB_TOKEN is not set, so no pull request can be opened.');
   if (typeof repo !== 'string' || !REPO.test(repo) || repo.split('/').some((p) => p === '.' || p === '..')) throw new Error('The sandbox repo must look like owner/name.');
   if (typeof base !== 'string' || !BRANCH.test(base) || base.includes('..')) throw new Error('The base branch name is not valid.');
   const entries = Object.entries(changes ?? {});
   if (!entries.length) throw new Error('There are no files to put in a pull request.');
-  const paths = entries.map(([p]) => assertSafePath(p)); // src/ and test/ only, so nothing like a workflow file can be sent
+  const paths = entries.map(([p]) => assertSafePath(p, allow)); // the project's writable paths (src/ and test/ by default), so nothing like a workflow file can be sent
 
   const headers = {
     authorization: `Bearer ${token}`,
