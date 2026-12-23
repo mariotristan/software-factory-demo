@@ -24,7 +24,7 @@ jobs:
           node-version: 22
       - run: npm test
 
-  # Browser tests in Chromium, Firefox and WebKit. They do not gate the deploy yet; make them required once stable.
+  # Browser tests in Chromium, Firefox and WebKit. The deploy waits for them (about 13 minutes).
   e2e:
     runs-on: ubuntu-latest
     steps:
@@ -45,7 +45,7 @@ jobs:
           retention-days: 14
 
   deploy:
-    needs: test
+    needs: [test, e2e]
     runs-on: ubuntu-latest
     environment:
       name: github-pages
