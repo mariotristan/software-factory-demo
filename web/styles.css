@@ -482,6 +482,8 @@ html:not([lang=en]) .lane .timeline button { padding: 8px 2px; }
 @media (max-width: 420px) { html:not([lang=en]) .lane .timeline .name { font-size: .8rem; } }
 html:not([lang=en]) .file-button { flex-wrap: wrap; max-width: 100%; }
 html:not([lang=en]) .file-button input[type=file] { max-width: 100%; }
+html:not([lang=en]) .file-row label.file { display: flex; flex-wrap: wrap; gap: 4px 8px; max-width: 100%; }
+html:not([lang=en]) .file-row input[type=file] { max-width: 100%; min-width: 0; }
 html:not([lang=en]) .pickers select { max-width: 100%; }
 html:not([lang=en]) .lane header { flex-wrap: wrap; }
 html:not([lang=en]) .lane .lane-status { white-space: normal; }
