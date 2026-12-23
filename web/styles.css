@@ -451,3 +451,14 @@ dialog#tour::backdrop { background: rgba(0,0,0,.25); }
 dialog#tour h2 { margin: 0 0 6px; }
 dialog#tour .tour-count { margin: 0 0 4px; }
 dialog#tour .actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-bottom: 0; }
+
+/* Timeline scrubber (web/scrubber.js) */
+.scrubber { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--light); }
+.scrubber[hidden] { display: none; }
+.scrub-label { font-weight: 700; font-size: .9rem; }
+.scrub-row { display: flex; gap: 12px; align-items: center; margin-top: 6px; }
+.scrub-row input[type=range] { flex: 1; min-width: 0; accent-color: var(--blue); }
+.scrub-marks { position: relative; height: 8px; margin: 2px 9px 0; }
+.scrub-marks span { position: absolute; top: 0; width: 2px; height: 8px; background: var(--gray); transform: translateX(-1px); }
+.scrub-hint, .scrub-now { margin: 4px 0 0; font-size: .85rem; }
+.scrubber.scrubbing .scrub-now { font-weight: 700; color: var(--accent-ink); }

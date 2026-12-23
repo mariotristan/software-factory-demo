@@ -1119,3 +1119,35 @@ test('status badges: a question or an approval makes the item stand out until th
   await expect(badge).toHaveAttribute('data-tone', 'good');
   await expect(lane).not.toHaveClass(/needs-you/);
 });
+
+test('a finished item can be stepped through with the keyboard and shows the state a replay had then', async ({ page }) => {
+  const errors = await open(page);
+  await page.click('#run');
+  await expect.poll(async () => { await approveAll(page); return page.locator('#m-shipped').textContent(); }).toBe('3/4');
+  const lane = page.locator('.lane').first();
+  const slider = lane.getByRole('slider', { name: /^Timeline:/ });
+  await expect(slider).toBeVisible();
+  await expect(lane.locator('.lane-status')).toHaveText('shipped');
+  await expect(lane.locator('.scrub-now')).toContainText('finished item');
+  const total = Number(await slider.getAttribute('max'));
+  await slider.focus();
+  await page.keyboard.press('Home');
+  await expect(slider).toHaveAttribute('aria-valuetext', /Start, before any event/);
+  await expect(lane.locator('.lane-status')).toHaveText('waiting');
+  await expect(lane.locator('.timeline li.done')).toHaveCount(0);
+  await page.keyboard.press('ArrowRight');
+  await expect(slider).toHaveAttribute('aria-valuetext', `Event 1 of ${total}: Request started`);
+  await expect(lane.locator('li[data-id=requirement]')).toHaveClass(/running/);
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowLeft');
+  await expect(slider).toHaveValue('1');
+  await page.keyboard.press('End');
+  await expect(lane.locator('.lane-status')).toHaveText('shipped');
+  await expect(slider).toHaveAttribute('aria-valuetext', new RegExp(`Event ${total} of ${total}`));
+  // Going back and using the button returns to the finished item
+  await page.keyboard.press('Home');
+  await lane.getByRole('button', { name: 'Back to the end' }).click();
+  await expect(lane.locator('.lane-status')).toHaveText('shipped');
+  await expect(slider).toBeFocused();
+  expect(errors).toEqual([]);
+});

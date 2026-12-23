@@ -198,3 +198,19 @@ test('none in live mode on your own project', async ({ page }) => {
   await expect(page.locator('#project-note')).toBeVisible();
   await scan(page, 'in live mode on your own project');
 });
+
+test('none with the timeline scrubber on a finished item, at the start and at the end', async ({ page }) => {
+  await start(page);
+  await page.click('#run');
+  await expect.poll(async () => {
+    await page.evaluate(() => document.querySelectorAll('#queue-list button[data-act=approve]:not([disabled])').forEach((b) => b.click()));
+    return page.locator('#m-shipped').textContent();
+  }).toBe('3/4');
+  const slider = page.getByRole('slider', { name: /^Timeline:/ }).first();
+  await expect(slider).toBeVisible();
+  await scan(page, 'with the timeline scrubber at the end');
+  await slider.focus();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowRight');
+  await scan(page, 'with the timeline scrubber at an earlier event');
+});

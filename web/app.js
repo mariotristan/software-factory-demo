@@ -22,6 +22,7 @@ import { typedSlice, parseTestSummary, progressFraction } from './motion.js';
 import { captionFor, STAGE_INFO } from './captions.js';
 import { DEFAULT_POLICY, describePolicy } from './policy.js';
 import { initTabs, badgeText } from './tabs.js';
+import { mountScrubber, stateAt } from './scrubber.js';
 import { initPresenter } from './presenter-ui.js';
 import { initTour } from './tour-ui.js';
 import { avatarHtml, avatarPosition, STAGE_NAMES, TEAM } from './avatars.js';
@@ -150,6 +151,7 @@ function laneHtml(t, i) {
         <ol class="timeline" aria-label="Pipeline stages for ${esc(t)}">${STAGE_IDS.map((id) =>
           `<li data-id="${id}"><button data-stage="${id}">${avatarHtml(id, 'sm')}<span class="name">${STAGE_NAMES[id]}</span> <span class="st"></span></button></li>`).join('')}</ol>
       </div>
+      <div class="scrubber" hidden></div>
       <section class="lane-detail" role="region" hidden></section>
     </article>`;
 }
@@ -163,6 +165,7 @@ const laneHandles = (el) => ({
   controls: el.querySelector('.lane-controls'),
   rollback: el.querySelector('.lane-rollback'),
   detail: el.querySelector('.lane-detail'),
+  scrub: mountScrubber(el.querySelector('.scrubber'), () => render()),
 });
 
 function buildLanes(titles) {
@@ -198,10 +201,15 @@ function placeToken(lane, state) {
   if (first) { void token.offsetWidth; token.style.transition = ''; token.classList.remove('idle'); }
 }
 
+// What a lane shows: its real state, or the state at the point the timeline scrubber is on.
+const viewOf = (real, lane) => (lane.scrub.index() === null ? real : { ...real, state: stateAt(real.events, lane.scrub.index()) });
+
 function renderLanes() {
-  batch.lanes.forEach((l, i) => {
+  batch.lanes.forEach((real, i) => {
     const lane = lanes[i];
     if (!lane) return;
+    lane.scrub.update(real.events, real.title, Boolean(real.state.outcome)); // a finished item can be stepped through
+    const l = viewOf(real, lane); // the state at the scrubbed point, or the real one
     for (const id of STAGE_IDS) {
       const st = l.state.stages[id].status;
       const isSel = selected && selected.lane === i && selected.stage === id;
@@ -216,7 +224,7 @@ function renderLanes() {
     lane.status.dataset.tone = status.tone;
     lane.el.classList.toggle('needs-you', status.tone === 'attention'); // the whole card stands out while it waits for the person
     // Stop and Hold are offered while the item is still going. Hold needs the live server.
-    lane.controls.hidden = Boolean(l.state.outcome) || l.events.length === 0;
+    lane.controls.hidden = Boolean(real.state.outcome) || l.events.length === 0;
     lane.rollback.hidden = !canRollback(batch, i, runMode);
     lane.controls.querySelector('[data-act=hold]').hidden = runMode !== 'live';
     const holdBtn = lane.controls.querySelector('[data-act=hold]');
@@ -300,7 +308,7 @@ const lastDetail = [];
 // Shows the clicked stage's result inside its own item, under the timeline.
 function renderLaneDetail(i) {
   const lane = lanes[i];
-  const l = batch.lanes[i];
+  const l = lane && batch.lanes[i] && viewOf(batch.lanes[i], lane);
   if (!lane || !l) return false;
   if (!selected || selected.lane !== i) {
     if (!lane.detail.hidden) { lane.detail.hidden = true; lane.detail.innerHTML = ''; lastDetail[i] = ''; }
