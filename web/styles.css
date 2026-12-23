@@ -10,6 +10,7 @@
   --ok: #0B6B2E; --ok-bg: #E6F4EA; --bad: #B3001B; --bad-bg: #FDECEE; --warn-bg: #FFF6E5; --warn-text: #5C3A00;
   --diff-add: #E8F6EC; --code-bg: #F3F5F9;
   --tk-kw: #7A1FA2; --tk-str: #0B6B2E; --tk-num: #B34700; --tk-com: #5F6368;
+  --attention: #B26A00; --attention-glow: rgba(178, 106, 0, .22);
   --radius: 14px; --radius-sm: 10px;
   --shadow: 0 1px 2px rgba(11, 18, 32, .06), 0 4px 14px rgba(11, 18, 32, .05);
   --focus: var(--blue);
@@ -25,6 +26,7 @@
     --ok: #6FD59A; --ok-bg: #12301F; --bad: #FF8A96; --bad-bg: #3A1820; --warn-bg: #3A2A0B; --warn-text: #FFD79A;
     --diff-add: #12301F; --code-bg: #1B2335;
     --tk-kw: #D7A3F0; --tk-str: #8EE0AA; --tk-num: #FFB27A; --tk-com: #98A2B3;
+    --attention: #F2B544; --attention-glow: rgba(242, 181, 68, .3);
     --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 4px 14px rgba(0, 0, 0, .3);
     --focus: color-mix(in srgb, var(--blue) 50%, #fff);
   }
@@ -145,7 +147,22 @@ pre { margin: 0; padding: 12px; background: var(--surface-2); border-radius: 10p
 .lane.stopped { border-color: var(--coral); }
 .lane header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .lane h3 { margin: 0; font-size: 1rem; }
-.lane .lane-status { font-size: .8rem; font-weight: 700; color: var(--gray); white-space: nowrap; }
+.lane .lane-status { font-size: .8rem; font-weight: 700; color: var(--gray); white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; padding: 3px 12px; border-radius: 999px; border: 1px solid transparent; align-self: center; }
+.lane .lane-status::before { content: ''; width: .55em; height: .55em; border-radius: 50%; background: currentColor; }
+.lane .lane-status[data-tone=idle] { background: var(--surface-2); border-color: var(--light); }
+.lane .lane-status[data-tone=active] { background: var(--tint); color: var(--accent-ink); border-color: color-mix(in srgb, var(--accent-ink) 35%, transparent); }
+.lane .lane-status[data-tone=good] { background: var(--ok-bg); color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, transparent); }
+.lane .lane-status[data-tone=good]::before { content: '\2713'; width: auto; height: auto; background: none; font-size: .9em; }
+.lane .lane-status[data-tone=bad] { background: var(--bad-bg); color: var(--bad); border-color: color-mix(in srgb, var(--bad) 40%, transparent); }
+.lane .lane-status[data-tone=bad]::before { content: '\2715'; width: auto; height: auto; background: none; font-size: .9em; }
+/* Waiting for the person: the biggest, warmest thing on the card, and the card itself is outlined */
+.lane .lane-status[data-tone=attention] { font-size: .95rem; padding: 6px 16px; background: var(--warn-bg); color: var(--warn-text); border: 2px solid var(--attention); }
+.lane .lane-status[data-tone=attention]::before { content: '!'; width: 1.3em; height: 1.3em; display: inline-grid; place-items: center; background: var(--attention); color: var(--bg); border-radius: 50%; font-size: .85em; line-height: 1; }
+.lane.needs-you { border: 2px solid var(--attention); padding: 13px 15px 15px; box-shadow: 0 0 0 4px var(--attention-glow), var(--shadow); }
+@media (prefers-reduced-motion: no-preference) {
+  body:not(.no-motion) .lane .lane-status[data-tone=attention] { animation: attention-pulse 2s ease-in-out infinite; }
+  @keyframes attention-pulse { 50% { box-shadow: 0 0 0 5px var(--attention-glow); } }
+}
 .lane .flow { padding-top: 40px; }
 .lane .track { top: 30px; }
 .lane .timeline button { padding: 8px 4px; font-size: .9rem; }
