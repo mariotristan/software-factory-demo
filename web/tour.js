@@ -1,23 +1,22 @@
 // First-run guided tour: the text, the step logic and the "seen once" rule. Pure functions (tested);
 // tour-ui.js does the DOM. All visible wording lives in TOUR so it can be edited or translated in one place.
 
+import { t } from './i18n.js';
+
 export const TOUR_KEY = 'sf-tour';
 
+// The wording lives in i18n/*.json (tour.*); TOUR reads it when asked, so it follows the language.
+const STEP_TARGETS = ['scenario-label', 'run', 'tab-run', 'tab-results'];
 export const TOUR = {
-  title: 'A quick tour',
-  button: 'Tour',
-  buttonHint: 'Replay the guided tour',
-  skip: 'Skip tour',
-  back: 'Back',
-  next: 'Next',
-  done: 'Done',
-  stepOf: (n, total) => `Step ${n} of ${total}`,
-  steps: [
-    { title: 'Start with a request', target: 'scenario-label', text: 'Pick a scenario here: a few requests, two that conflict, or one that needs a question answered. Each request is a piece of work for the factory.' },
-    { title: 'Watch the pipeline', target: 'run', text: 'Run pipeline sends every request through the same agents in parallel lanes: plan, code, test, review and ship. You can see what each agent is doing.' },
-    { title: 'You approve at the gate', target: 'tab-run', text: 'Nothing ships without you. When an item needs a decision it appears on the Run tab under "Waiting for you". Approve or reject it, or press A or X.' },
-    { title: 'See the results', target: 'tab-results', text: 'When the run finishes, the Results tab shows what shipped, what it cost and how long it took. The Audit trail tab keeps the record of every decision.' },
-  ],
+  get title() { return t('tour.title'); },
+  get button() { return t('tour.button'); },
+  get buttonHint() { return t('tour.buttonHint'); },
+  get skip() { return t('tour.skip'); },
+  get back() { return t('tour.back'); },
+  get next() { return t('tour.next'); },
+  get done() { return t('tour.done'); },
+  stepOf: (n, total) => t('tour.stepOf', { n, total }),
+  get steps() { return STEP_TARGETS.map((target, i) => ({ title: t(`tour.step.${i}.title`), target, text: t(`tour.step.${i}.text`) })); },
 };
 
 // Problems with a step list: empty means fine. `ids` (optional) is the set of element ids on the page.

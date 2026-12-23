@@ -216,6 +216,8 @@ pre { margin: 0; padding: 12px; background: var(--surface-2); border-radius: 10p
 .explainer p { max-width: 70ch; }
 .explainer .learn { margin-bottom: 0; line-height: 1.9; }
 .explainer .learn a { color: var(--accent-ink); font-weight: 700; white-space: nowrap; }
+/* Longer words in another language must be able to wrap on a narrow screen. English keeps its look. */
+html:not([lang=en]) .explainer .learn a { white-space: normal; }
 .explainer .learn a:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
 
 /* Logo */
@@ -471,3 +473,18 @@ dialog#tour .actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content
 .scrub-marks span { position: absolute; top: 0; width: 2px; height: 8px; background: var(--gray); transform: translateX(-1px); }
 .scrub-hint, .scrub-now { margin: 4px 0 0; font-size: .85rem; }
 .scrubber.scrubbing .scrub-now { font-weight: 700; color: var(--accent-ink); }
+
+/* Longer words in another language: let the stage chips and badges shrink and wrap instead of pushing the page wider.
+   Scoped to non-English so the English layout (and its screenshots) stay exactly as they were. */
+html:not([lang=en]) .timeline li { min-width: 0; }
+html:not([lang=en]) .timeline button { overflow-wrap: anywhere; }
+html:not([lang=en]) .lane .timeline button { padding: 8px 2px; }
+@media (max-width: 420px) { html:not([lang=en]) .lane .timeline .name { font-size: .8rem; } }
+html:not([lang=en]) .file-button { flex-wrap: wrap; max-width: 100%; }
+html:not([lang=en]) .file-button input[type=file] { max-width: 100%; }
+html:not([lang=en]) .pickers select { max-width: 100%; }
+html:not([lang=en]) .lane header { flex-wrap: wrap; }
+html:not([lang=en]) .lane .lane-status { white-space: normal; }
+
+/* Language selector in the header */
+.lang select { max-width: 9em; }

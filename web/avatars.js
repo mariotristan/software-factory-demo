@@ -1,5 +1,6 @@
 import { STAGE_IDS } from './state.js';
 import { STAGE_INFO } from './captions.js';
+import { t } from './i18n.js';
 
 // The sprite sheet is 3 columns x 2 rows of square tiles; this is each stage's (column, row).
 const CELLS = {
@@ -11,16 +12,11 @@ const CELLS = {
   deployer: [2, 1],
 };
 
-export const STAGE_NAMES = {
-  requirement: 'Request',
-  planner: 'Planner',
-  coder: 'Coder',
-  tester: 'Tester',
-  security: 'Security',
-  deployer: 'Deployer',
-};
+// Names read from the messages on each use, so they follow the language.
+export const STAGE_NAMES = {};
+for (const id of STAGE_IDS) Object.defineProperty(STAGE_NAMES, id, { enumerable: true, get: () => t(`agent.${id}`) });
 
-export const TEAM = STAGE_IDS.map((stage) => ({ stage, name: STAGE_NAMES[stage], role: STAGE_INFO[stage].what }));
+export const TEAM = STAGE_IDS.map((stage) => ({ stage, get name() { return STAGE_NAMES[stage]; }, get role() { return STAGE_INFO[stage].what; } }));
 
 // With `background-size: 300% 200%` a tile is exactly the element's size, so a tile at
 // column c of 3 sits at c/2 (0%, 50%, 100%) and a tile at row r of 2 sits at r (0%, 100%).

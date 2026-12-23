@@ -1,10 +1,11 @@
+import { t } from './i18n.js';
 import { DEFAULT_POLICY } from './policy.js';
 
 // Named rule sets to compare. They use the same fields as factory.config.json.
 export const PRESETS = {
-  strict: { label: 'Strict', policy: { maxFixes: 0, securityBlocksOn: 'medium', approvals: 2, maxParallel: 4 } },
-  balanced: { label: 'Balanced (the default)', policy: { ...DEFAULT_POLICY } },
-  fast: { label: 'Fast', policy: { maxFixes: 3, securityBlocksOn: 'high', approvals: 'auto', maxParallel: 4 } },
+  strict: { get label() { return t('preset.strict'); }, policy: { maxFixes: 0, securityBlocksOn: 'medium', approvals: 2, maxParallel: 4 } },
+  balanced: { get label() { return t('preset.balanced'); }, policy: { ...DEFAULT_POLICY } },
+  fast: { get label() { return t('preset.fast'); }, policy: { maxFixes: 3, securityBlocksOn: 'high', approvals: 'auto', maxParallel: 4 } },
 };
 
 const stagesOf = (lane, id) => lane.state.stages[id];
@@ -17,19 +18,19 @@ const severities = (text) => String(text).split('\n').map((l) => /^[-*\s]*(high|
 function simulateLane(lane, policy) {
   const out = lane.state.outcome;
   const base = { title: lane.title, fixes: 0, humanApprovals: 0 };
-  if (!out) return { ...base, result: 'unfinished', why: 'Not finished yet.' };
-  if (out === 'rejected' || out === 'stopped') return { ...base, result: 'stopped', why: 'A person stopped it.' };
+  if (!out) return { ...base, result: 'unfinished', why: t('whatif.unfinished') };
+  if (out === 'rejected' || out === 'stopped') return { ...base, result: 'stopped', why: t('whatif.personStopped') };
   const failures = failedTests(lane);
   const wentGreen = out !== 'failed' || stagesOf(lane, 'tester').status !== 'failed';
-  if (!wentGreen) return { ...base, result: 'stopped', why: 'The tests never passed, so no rule would ship it.' };
+  if (!wentGreen) return { ...base, result: 'stopped', why: t('whatif.neverGreen') };
   if (failures > policy.maxFixes) {
-    return { ...base, result: 'stopped', why: `Needed ${failures} test fix${failures === 1 ? '' : 'es'}; these rules allow ${policy.maxFixes}.` };
+    return { ...base, result: 'stopped', why: t(failures === 1 ? 'whatif.needsFixes.one' : 'whatif.needsFixes.other', { failures, max: policy.maxFixes }) };
   }
   const sev = severities(firstFindings(lane));
-  if (sev.includes('high')) return { ...base, fixes: failures, result: 'stopped', why: 'The security review found a serious problem.' };
+  if (sev.includes('high')) return { ...base, fixes: failures, result: 'stopped', why: t('whatif.high') };
   let fixes = failures;
   if (sev.includes('medium')) {
-    if (policy.securityBlocksOn === 'medium') return { ...base, fixes, result: 'stopped', why: 'The security review found a medium problem, which these rules do not allow.' };
+    if (policy.securityBlocksOn === 'medium') return { ...base, fixes, result: 'stopped', why: t('whatif.medium') };
     fixes += 1; // sent back to the coder once, then ships
   }
   const clean = sev.length === 0;

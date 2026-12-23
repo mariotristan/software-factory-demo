@@ -1,3 +1,4 @@
+import { t, onLangChange } from './i18n.js';
 import { AGENT_NAMES, MAX_INSTRUCTIONS, DEFAULT_SETTINGS, validateSettings, toConfig } from './settings.js';
 import { STRINGS, sections, allFields, getValue as get, setValue as set, differs, customisedSummary, summaryText, matchingPaths, visibleSections, filterMessage } from './settings-view.js';
 
@@ -23,7 +24,7 @@ function fieldHtml(f, value, disabled) {
       <button type="button" class="linkish reset-one" data-reset="${f.path}" aria-label="${esc(STRINGS.resetOneLabel(f.label, f.section))}" hidden${disabled ? ' disabled' : ''}>${esc(STRINGS.resetOne)}</button></div>
     ${control(f, value, disabled)}
     <p class="muted field-help" id="h-${id}">${esc(f.help ?? '')}${f.kind === 'text' ? ` <span class="counter" data-counter="${f.path}"></span>` : ''}</p>
-    ${f.kind === 'text' ? '<p class="muted format-note">The built-in reply format is fixed. It always applies after your instructions, so they cannot break how the agent answers.</p>' : ''}
+    ${f.kind === 'text' ? `<p class="muted format-note">${esc(t('set.formatNote'))}</p>` : ''}
     <p class="field-error" id="e-${id}" hidden></p>
   </div>`;
 }
@@ -36,15 +37,16 @@ export function initSettings({ announce = () => {}, onSettings = () => {}, saveF
   let draft = clone(DEFAULT_SETTINGS);
   let defaults = clone(DEFAULT_SETTINGS);
   let readOnly = true;
-  let reason = 'Loading the settings…';
-  let tokenNote = 'The GitHub token is never entered here. Set FACTORY_GITHUB_TOKEN in the shell that starts the server, as a fine-grained token limited to the sandbox repository (contents and pull requests: write).';
+  let reason = 'set.loading'; // a message key, so the note follows the language
+  let tokenState = ''; // '' (not known), 'found' or 'missing'
+  const tokenNote = () => t('set.tokenNote') + (tokenState === 'found' ? t('set.tokenFound') : tokenState === 'missing' ? t('set.tokenMissing') : '');
   const q = (sel) => root.querySelector(sel);
   const note = document.getElementById('settings-note');
   const summary = document.getElementById('settings-summary');
   const problems = document.getElementById('settings-problems');
 
-  const secs = sections();
-  const FIELDS = allFields();
+  let secs = sections();
+  let FIELDS = allFields();
   const search = document.getElementById('settings-search');
   const filterCount = document.getElementById('settings-filter-count');
   const customList = document.getElementById('settings-customised');
@@ -56,14 +58,14 @@ export function initSettings({ announce = () => {}, onSettings = () => {}, saveF
     root.innerHTML = `
       <fieldset class="settings-group" data-section="${rules.id}"><legend>${esc(rules.title)}</legend><div class="field-grid">${fields(rules.fields, rules.title)}</div></fieldset>
       <fieldset class="settings-group" data-section="${pr.id}"><legend>${esc(pr.title)}</legend><div class="field-grid">${fields(pr.fields, pr.title)}</div>
-        <p class="muted" id="pr-token-note">${esc(tokenNote)}</p></fieldset>
+        <p class="muted" id="pr-token-note">${esc(tokenNote())}</p></fieldset>
       <div class="agent-grid">${agentSecs.map((s) => `<fieldset class="settings-group agent" data-section="${s.id}"><legend>${esc(s.title)}</legend>${fields(s.fields, s.title)}</fieldset>`).join('')}</div>
       <p class="actions">
-        <button type="submit" class="primary" id="settings-save"${readOnly ? ' disabled' : ''}>Save</button>
-        <button type="button" id="settings-discard"${readOnly ? ' disabled' : ''}>Discard changes</button>
-        <button type="button" id="settings-reset"${readOnly ? ' disabled' : ''}>Reset to defaults</button>
-        <button type="button" id="settings-export">Download as factory.config.json</button>
-        <label class="file-button${readOnly ? ' disabled' : ''}">Load from a file <input type="file" id="settings-import" accept=".json,application/json"${readOnly ? ' disabled' : ''}></label>
+        <button type="submit" class="primary" id="settings-save"${readOnly ? ' disabled' : ''}>${esc(t('set.save'))}</button>
+        <button type="button" id="settings-discard"${readOnly ? ' disabled' : ''}>${esc(t('set.discard'))}</button>
+        <button type="button" id="settings-reset"${readOnly ? ' disabled' : ''}>${esc(t('set.reset'))}</button>
+        <button type="button" id="settings-export">${esc(t('set.export'))}</button>
+        <label class="file-button${readOnly ? ' disabled' : ''}">${esc(t('set.import'))} <input type="file" id="settings-import" accept=".json,application/json"${readOnly ? ' disabled' : ''}></label>
       </p>`;
     refresh();
   }
@@ -142,7 +144,7 @@ export function initSettings({ announce = () => {}, onSettings = () => {}, saveF
       first ??= el;
     }
     const count = errors.length;
-    problems.textContent = `${count} problem${count === 1 ? '' : 's'} found, so nothing was saved.${loose.length ? ` ${loose.join(' ')}` : ''}${first ? ' Fix the marked fields and save again.' : ''}`;
+    problems.textContent = `${t(count === 1 ? 'set.problems.one' : 'set.problems.other', { count })}${loose.length ? ` ${loose.join(' ')}` : ''}${first ? t('set.fixMarked') : ''}`;
     problems.hidden = false;
     announce(problems.textContent);
     first?.focus();
@@ -184,17 +186,17 @@ export function initSettings({ announce = () => {}, onSettings = () => {}, saveF
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
         if (Array.isArray(body.errors) && body.errors.length) showErrors(body.errors);
-        else { problems.textContent = body.error ?? `The server said HTTP ${res.status}.`; problems.hidden = false; announce(problems.textContent); }
+        else { problems.textContent = body.error ?? t('set.httpStatus', { status: res.status }); problems.hidden = false; announce(problems.textContent); }
         return;
       }
       saved = clone(body.settings);
       draft = clone(body.settings);
       fill();
       onSettings(saved);
-      announce('Settings saved. They apply to the next run.');
-      summary.textContent = `Saved. ${summary.textContent}`;
+      announce(t('set.saved'));
+      summary.textContent = t('set.savedPrefix', { summary: summary.textContent });
     } catch (err) {
-      problems.textContent = `Could not reach the server: ${err.message}`;
+      problems.textContent = t('set.noServer', { message: err.message });
       problems.hidden = false;
       announce(problems.textContent);
     }
@@ -211,8 +213,8 @@ export function initSettings({ announce = () => {}, onSettings = () => {}, saveF
       return;
     }
     const id = ev.target.id;
-    if (id === 'settings-discard') { draft = clone(saved); fill(); announce('Changes discarded.'); }
-    if (id === 'settings-reset') { draft = clone(defaults); fill(); announce('Every setting is back at its default. Press Save to keep that.'); }
+    if (id === 'settings-discard') { draft = clone(saved); fill(); announce(t('set.discarded')); }
+    if (id === 'settings-reset') { draft = clone(defaults); fill(); announce(t('set.allDefault')); }
     if (id === 'settings-export') {
       const { errors } = validate();
       if (errors.length) { showErrors(errors); return; }
@@ -226,19 +228,19 @@ export function initSettings({ announce = () => {}, onSettings = () => {}, saveF
     if (!file || readOnly) return;
     let data;
     try {
-      if (file.size > 200_000) throw new Error('The file is too large to be a settings file.');
+      if (file.size > 200_000) throw new Error(t('set.tooLarge'));
       data = JSON.parse(await file.text());
     } catch (err) {
-      problems.textContent = err instanceof SyntaxError ? 'That file is not valid JSON.' : err.message;
+      problems.textContent = err instanceof SyntaxError ? t('set.notJson') : err.message;
       problems.hidden = false;
       announce(problems.textContent);
       return;
     }
     const { settings, errors } = validateSettings(data);
-    if (errors.length) { problems.textContent = `That file was not loaded: ${errors[0].message}`; problems.hidden = false; announce(problems.textContent); return; }
+    if (errors.length) { problems.textContent = t('set.notLoaded', { message: errors[0].message }); problems.hidden = false; announce(problems.textContent); return; }
     draft = clone(settings);
     fill();
-    announce('Loaded from the file. Press Save to keep these settings.');
+    announce(t('set.loaded'));
   });
 
   search?.addEventListener('input', applyFilter);
@@ -263,19 +265,29 @@ export function initSettings({ announce = () => {}, onSettings = () => {}, saveF
       defaults = clone(body.defaults);
       readOnly = !body.canEdit;
       const status = await fetchFn('/api/status').then((r) => (r.ok ? r.json() : null)).catch(() => null);
-      if (status?.pullRequest) tokenNote += status.pullRequest.ready ? ' The server found FACTORY_GITHUB_TOKEN.' : ' The server did not find FACTORY_GITHUB_TOKEN, so runs are refused while pull requests are on.';
-      reason = readOnly ? 'The server has no config file to write, so these settings are read-only.' : 'Changes are written to factory.config.json and apply to the next run on this server.';
+      if (status?.pullRequest) tokenState = status.pullRequest.ready ? 'found' : 'missing';
+      reason = readOnly ? 'set.reasonReadOnlyServer' : 'set.reasonEditable';
     } catch {
       saved = clone(DEFAULT_SETTINGS);
       draft = clone(DEFAULT_SETTINGS);
       readOnly = true;
-      reason = 'This is the recorded demo, with no server behind it, so the settings are read-only and show the defaults. Run the page locally with npm start to change them.';
+      reason = 'set.reasonDemo';
     }
-    note.textContent = reason;
+    note.textContent = t(reason);
     build();
-    if (!readOnly || reason.startsWith('The server has no config')) onSettings(saved); // with no server, the page keeps what /api/status or the defaults gave it
+    if (!readOnly || reason === 'set.reasonReadOnlyServer') onSettings(saved); // with no server, the page keeps what /api/status or the defaults gave it
   }
 
+  // Redraws every piece of text in the new language (the draft and what is typed stay).
+  function relocalize() {
+    secs = sections();
+    FIELDS = allFields();
+    note.textContent = t(reason);
+    clearErrors();
+    build();
+  }
+  onLangChange(relocalize);
+
   build();
-  return { load };
+  return { load, relocalize };
 }

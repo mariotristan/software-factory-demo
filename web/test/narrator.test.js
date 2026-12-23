@@ -1,10 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { narrationFor, narratorKey } from '../narrator.js';
+import { narrationFor, narratorKey, narratorLines } from '../narrator.js';
 import { initialState, reduce } from '../state.js';
 
-const lines = JSON.parse(readFileSync(new URL('../narrator.json', import.meta.url), 'utf8'));
+const lines = narratorLines('en');
 const say = (e, state = initialState(), title = 'Discount') => narrationFor(e, { lines, state, title });
 
 test('every line is one plain sentence, short, and free of jargon the audience may not know', () => {

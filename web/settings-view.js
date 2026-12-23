@@ -1,53 +1,68 @@
 // The Settings tab's logic with no DOM in it: which fields exist and where they sit, what differs from the
 // defaults, and what a search matches. settings-ui.js draws it; the tests in web/test/settings-view.test.js cover it.
+import { t } from './i18n.js';
 import { AGENT_NAMES, AGENT_LABELS, OPTIONAL_AGENTS, MODELS, MAX_INSTRUCTIONS, TOKEN_RANGE, modelLabel } from './settings.js';
 
-// Every visible string of the Settings tab that the logic below produces, in one place for a later translation.
+// Every visible string of the Settings tab that the logic below produces. The wording lives in i18n/*.json (sv.*);
+// STRINGS reads it when asked, so it follows the language.
 export const STRINGS = {
-  noneCustomised: 'No settings differ from the defaults.',
-  customised: (n) => `${n} setting${n === 1 ? '' : 's'} differ${n === 1 ? 's' : ''} from the defaults.`,
-  customisedHeading: 'What you have customised',
-  changedPill: 'Changed from default',
-  resetOne: 'Reset',
-  resetOneLabel: (label, section) => `Reset ${label} (${section}) to its default`,
-  resetOneDone: (label) => `${label} is back at its default. Press Save to keep that.`,
-  jumpTo: 'Show',
-  jumpToLabel: (label, section) => `Show ${label} in ${section}`,
-  defaultWas: (v) => `default ${v}`,
-  searchLabel: 'Find a setting',
-  searchHint: 'Searches names, help text and section titles.',
-  clearSearch: 'Clear search',
-  filterAll: (total) => `Showing all ${total} settings.`,
-  filterResult: (shown, total) => (shown === 0 ? 'No settings match your search.' : `${shown} of ${total} setting${total === 1 ? '' : 's'} match${shown === 1 ? 'es' : ''} your search.`),
-  on: 'On', off: 'Off', empty: 'empty', unset: 'unset',
-  instructionsSet: (n) => `${n} characters`,
+  get noneCustomised() { return t('sv.noneCustomised'); },
+  customised: (n) => (n === 1 ? t('sv.customised.one') : t('sv.customised.other', { n })),
+  get customisedHeading() { return t('sv.customisedHeading'); },
+  get changedPill() { return t('sv.changedPill'); },
+  get resetOne() { return t('sv.resetOne'); },
+  resetOneLabel: (label, section) => t('sv.resetOneLabel', { label, section }),
+  resetOneDone: (label) => t('sv.resetOneDone', { label }),
+  get jumpTo() { return t('sv.jumpTo'); },
+  jumpToLabel: (label, section) => t('sv.jumpToLabel', { label, section }),
+  defaultWas: (value) => t('sv.defaultWas', { value }),
+  get searchLabel() { return t('sv.searchLabel'); },
+  get searchHint() { return t('sv.searchHint'); },
+  get clearSearch() { return t('sv.clearSearch'); },
+  filterAll: (total) => t('sv.filterAll', { total }),
+  filterResult: (shown, total) => (shown === 0 ? t('sv.filterNone') : shown === 1 ? t('sv.filterResult.single', { total }) : t('sv.filterResult', { shown, total })),
+  get on() { return t('sv.on'); },
+  get off() { return t('sv.off'); },
+  get empty() { return t('sv.empty'); },
+  get unset() { return t('sv.unset'); },
+  instructionsSet: (n) => t('sv.instructionsSet', { n }),
+};
+
+// A field whose label, help and option names are read from the messages each time (sv.<scope>.<name>.*).
+const field = (base, scope, { options = null, checkLabel = false } = {}) => {
+  const f = { ...base };
+  Object.defineProperty(f, 'label', { enumerable: true, get: () => t(`${scope}.label`) });
+  Object.defineProperty(f, 'help', { enumerable: true, get: () => t(`${scope}.help`) });
+  if (checkLabel) Object.defineProperty(f, 'checkLabel', { enumerable: true, get: () => t(`${scope}.check`) });
+  if (options) Object.defineProperty(f, 'options', { enumerable: true, get: () => options.map((v) => [v, t(`${scope}.${v}`)]) });
+  return f;
 };
 
 export const RULES = [
-  { path: 'maxFixes', label: 'Fix attempts', kind: 'number', min: 0, max: 5, help: 'How many times the coding agent may fix its own work after the tests fail, 0 to 5. At 0 an item stops at the first failure.' },
-  { path: 'securityBlocksOn', label: 'Security strictness', kind: 'select', options: [['high', 'Stop for serious (high) findings'], ['medium', 'Stop for medium and serious findings']], help: 'With serious only, a medium finding goes back to the coder once.' },
-  { path: 'approvals', label: 'Approvals', kind: 'select', options: [['1', 'One person approves'], ['2', 'Two approvals'], ['auto', 'Automatic when nothing was found']], help: 'Automatic ships a clean item by itself. Anything with a finding still waits for a person.' },
-  { path: 'maxParallel', label: 'Items at once', kind: 'number', min: 1, max: 4, help: 'How many items work at the same time, 1 to 4.' },
+  field({ path: 'maxFixes', kind: 'number', min: 0, max: 5 }, 'sv.rule.maxFixes'),
+  field({ path: 'securityBlocksOn', kind: 'select' }, 'sv.rule.securityBlocksOn', { options: ['high', 'medium'] }),
+  field({ path: 'approvals', kind: 'select' }, 'sv.rule.approvals', { options: ['1', '2', 'auto'] }),
+  field({ path: 'maxParallel', kind: 'number', min: 1, max: 4 }, 'sv.rule.maxParallel'),
 ];
 
 export const PULL_REQUEST = [
-  { path: 'pullRequest.enabled', label: 'Pull requests', kind: 'check', checkLabel: 'Open a pull request after approval', help: 'Off means the deploy is the simulated one. On, the deployer opens a pull request and never merges it.' },
-  { path: 'pullRequest.repo', label: 'Sandbox repository', kind: 'line', help: 'owner/name, for example acme/sandbox. Use a throwaway repository: a branch is created and files are committed to it.' },
-  { path: 'pullRequest.base', label: 'Base branch', kind: 'line', help: 'The branch the pull request is opened against, for example main.' },
+  field({ path: 'pullRequest.enabled', kind: 'check' }, 'sv.pr.enabled', { checkLabel: true }),
+  field({ path: 'pullRequest.repo', kind: 'line' }, 'sv.pr.repo'),
+  field({ path: 'pullRequest.base', kind: 'line' }, 'sv.pr.base'),
 ];
 
 export const agentFields = (name) => [
-  { path: `agents.${name}.model`, label: 'Model', kind: 'select', options: MODELS.map((m) => [m.id, m.label]), help: '' },
-  { path: `agents.${name}.instructions`, label: 'Extra instructions', kind: 'text', help: `Added after the built-in prompt. Up to ${MAX_INSTRUCTIONS} characters.` },
-  { path: `agents.${name}.maxTokens`, label: 'Longest reply (tokens)', kind: 'number', min: TOKEN_RANGE[0], max: TOKEN_RANGE[1], step: 128, help: `${TOKEN_RANGE[0]} to ${TOKEN_RANGE[1]}.` },
-  ...(OPTIONAL_AGENTS.includes(name) ? [{ path: `agents.${name}.enabled`, label: 'Switch', kind: 'check', checkLabel: 'Run this agent', help: name === 'comparer' ? 'Off means no early overlap warning.' : name === 'clarifier' ? 'On means a vague request pauses for one or two questions before planning. Off by default.' : 'Off means the security review step is skipped.' }] : []),
+  { path: `agents.${name}.model`, label: t('sv.agent.model.label'), kind: 'select', options: MODELS.map((m) => [m.id, m.label]), help: '' },
+  { path: `agents.${name}.instructions`, label: t('sv.agent.instructions.label'), kind: 'text', help: t('sv.agent.instructions.help', { max: MAX_INSTRUCTIONS }) },
+  { path: `agents.${name}.maxTokens`, label: t('sv.agent.maxTokens.label'), kind: 'number', min: TOKEN_RANGE[0], max: TOKEN_RANGE[1], step: 128, help: t('sv.agent.maxTokens.help', { min: TOKEN_RANGE[0], max: TOKEN_RANGE[1] }) },
+  ...(OPTIONAL_AGENTS.includes(name) ? [{ path: `agents.${name}.enabled`, label: t('sv.agent.enabled.label'), kind: 'check', checkLabel: t('sv.agent.enabled.check'), help: t(`sv.agent.enabled.${name === 'comparer' || name === 'clarifier' ? name : 'reviewer'}`) }] : []),
 ];
 
 // The sections in page order. Each has an id, a title (the fieldset legend) and its fields.
 export function sections() {
   return [
-    { id: 'rules', title: 'Factory rules', fields: RULES },
-    { id: 'pullRequest', title: 'Pull requests', fields: PULL_REQUEST },
+    { id: 'rules', title: t('sv.section.rules'), fields: RULES },
+    { id: 'pullRequest', title: t('sv.section.pullRequest'), fields: PULL_REQUEST },
     ...AGENT_NAMES.map((n) => ({ id: `agents.${n}`, title: AGENT_LABELS[n], agent: true, fields: agentFields(n) })),
   ];
 }

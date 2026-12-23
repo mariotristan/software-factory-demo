@@ -1,3 +1,4 @@
+import { onLangChange } from './i18n.js';
 import { TOUR, validateTour, move, shouldAutoShow, isSeen, markSeen, canStore } from './tour.js';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -5,9 +6,9 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 // Adds a "Tour" button to the header and a dialog that walks through the main areas.
 // It opens by itself on the first visit only. Self-contained: needs nothing from app.js.
 export function initTour({ announce = () => {} } = {}) {
-  const steps = TOUR.steps;
+  const steps = () => TOUR.steps; // read each time, so the wording follows the language
   const ids = new Set([...document.querySelectorAll('[id]')].map((e) => e.id));
-  if (validateTour(steps, { ids }).length) return;
+  if (validateTour(steps(), { ids }).length) return;
   let store = null;
   try { store = localStorage; } catch { /* storage blocked */ }
 
@@ -28,8 +29,8 @@ export function initTour({ announce = () => {} } = {}) {
     <h2 id="tour-title"></h2>
     <div id="tour-live" role="status" aria-live="polite"><p id="tour-text"></p></div>
     <p class="actions">
-      <button type="button" id="tour-skip">${esc(TOUR.skip)}</button>
-      <button type="button" id="tour-back">${esc(TOUR.back)}</button>
+      <button type="button" id="tour-skip"></button>
+      <button type="button" id="tour-back"></button>
       <button type="button" id="tour-next" class="primary"></button>
     </p>`;
   document.body.append(dlg);
@@ -39,12 +40,17 @@ export function initTour({ announce = () => {} } = {}) {
   let marked = null;
   const unmark = () => { marked?.classList.remove('present-target'); marked = null; };
   function show() {
-    const s = steps[index];
-    q('tour-count').textContent = TOUR.stepOf(index + 1, steps.length);
+    const list = steps();
+    const s = list[index];
+    q('tour-skip').textContent = TOUR.skip;
+    q('tour-back').textContent = TOUR.back;
+    btn.textContent = TOUR.button;
+    btn.title = TOUR.buttonHint;
+    q('tour-count').textContent = TOUR.stepOf(index + 1, list.length);
     q('tour-title').textContent = s.title;
     q('tour-text').textContent = s.text;
     q('tour-back').disabled = index === 0;
-    q('tour-next').textContent = index === steps.length - 1 ? TOUR.done : TOUR.next;
+    q('tour-next').textContent = index === list.length - 1 ? TOUR.done : TOUR.next;
     unmark();
     const el = document.getElementById(s.target);
     if (el && !el.hidden) { marked = el; el.classList.add('present-target'); el.scrollIntoView({ block: 'nearest' }); }
@@ -59,13 +65,14 @@ export function initTour({ announce = () => {} } = {}) {
   // Closing by any route (Skip, Done, Escape) counts as seen; the browser returns focus to what had it.
   dlg.addEventListener('close', () => { unmark(); markSeen(store); });
   q('tour-skip').addEventListener('click', () => dlg.close());
-  q('tour-back').addEventListener('click', () => { index = move(steps, index, -1); show(); });
+  q('tour-back').addEventListener('click', () => { index = move(steps(), index, -1); show(); });
   q('tour-next').addEventListener('click', () => {
-    if (index === steps.length - 1) { dlg.close(); return; }
-    index = move(steps, index, 1);
+    if (index === steps().length - 1) { dlg.close(); return; }
+    index = move(steps(), index, 1);
     show();
   });
   btn.addEventListener('click', open);
+  onLangChange(() => { if (dlg.open) show(); else { btn.textContent = TOUR.button; btn.title = TOUR.buttonHint; } });
 
   if (shouldAutoShow({ seen: isSeen(store), search: location.search, storageOk: canStore(store) })) open();
 }

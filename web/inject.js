@@ -1,11 +1,13 @@
+import { t } from './i18n.js';
+
 // Failures a presenter can arm for the next run. Each one swaps in a recording that fails in a known way
 // (the title changes with it) or, for a rejected deploy, makes the first item's approval come back as "no"). Pure and tested.
 
 export const INJECTIONS = {
-  none: { label: 'No failure' },
-  tests: { label: 'A test the agent cannot fix', recording: 'tester-gives-up.json', title: 'Loyalty discount for repeat customers' },
-  security: { label: 'A serious security finding', recording: 'security-stop.json', title: 'Reject empty orders' },
-  reject: { label: 'A deploy that gets rejected', reject: true },
+  none: { get label() { return t('inject.none'); } },
+  tests: { get label() { return t('inject.tests'); }, recording: 'tester-gives-up.json', title: 'Loyalty discount for repeat customers' },
+  security: { get label() { return t('inject.security'); }, recording: 'security-stop.json', title: 'Reject empty orders' },
+  reject: { get label() { return t('inject.reject'); }, reject: true },
 };
 export const injectionKeys = () => Object.keys(INJECTIONS);
 

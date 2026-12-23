@@ -24,6 +24,9 @@ export function createSpeaker(synth, Utterance, { lang = 'en' } = {}) {
   const supported = Boolean(synth && Utterance);
   return {
     supported,
+    // The language to speak in (a BCP 47 tag such as es-ES); takes effect from the next sentence.
+    setLang(next) { if (next) lang = next; },
+    get lang() { return lang; },
     // True once the browser has at least one voice to read with.
     ready: () => supported && synth.getVoices().length > 0,
     speak(text, { rate = 1 } = {}) {

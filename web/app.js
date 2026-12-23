@@ -1,7 +1,8 @@
 import { loadRecording, replay, loadScenario, replayAll } from './player.js';
 import { requestText, STAGE_IDS, initialBatch, addLane, reduceBatch, batchSummary, splitRequirements, blockedLanes, corrections, unfinishedLanes } from './state.js';
 import { toTeam } from './panel.js';
-import { narrationFor } from './narrator.js';
+import { narrationFor, narratorLines } from './narrator.js';
+import { t, getLang, setLang, onLangChange, savedLang, LANGUAGES, speechLang, localeTag } from './i18n.js';
 import { createSpeaker } from './speech.js';
 import { laneStatus } from './status.js';
 import { shortcutFor, firstWaiting, SHORTCUTS } from './shortcuts.js';
@@ -10,7 +11,7 @@ import { canRollback, revertEvents, revertTitle } from './rollback.js';
 import { diffHtml } from './diff.js';
 import { initSettings } from './settings-ui.js';
 import { DEFAULT_SETTINGS, describeAgents, describePullRequest, teamNote } from './settings.js';
-import { validateTheme, applyTheme } from './theme.js';
+import { validateTheme, applyTheme, DEFAULT_THEME } from './theme.js';
 import { shareUrl, decodeRun, runFromHash } from './share.js';
 import { PRESETS, compare } from './whatif.js';
 import { auditEntries, auditCsv, auditBundle } from './audit.js';
@@ -38,14 +39,15 @@ const SCENARIOS = {
 };
 let loadedRun = null; // a run opened from a file: { lanes, conflicts }
 const store = (() => { try { return localStorage; } catch { return null; } })();
+setLang(savedLang(store)); // English unless the person chose another language; also sets <html lang> and fills the static text
 
 function refreshScenarioOptions() {
   const sel = $('scenario');
   const keep = sel.value;
   sel.querySelectorAll('option[data-extra]').forEach((o) => o.remove());
   const add = (value, label) => { const o = new Option(label, value); o.dataset.extra = '1'; sel.add(o); };
-  for (const r of listRuns(store)) add(`saved:${r.id}`, `Saved run, ${new Date(r.savedAt).toLocaleString()} (${r.bundle.lanes.length} items)`);
-  if (loadedRun) add('file', `Loaded file (${loadedRun.lanes.length} items)`);
+  for (const r of listRuns(store)) add(`saved:${r.id}`, t('app.savedRun', { date: new Date(r.savedAt).toLocaleString(localeTag()), count: r.bundle.lanes.length }));
+  if (loadedRun) add('file', t('app.loadedFile', { count: loadedRun.lanes.length }));
   sel.value = [...sel.options].some((o) => o.value === keep) ? keep : 'three';
 }
 
@@ -68,10 +70,13 @@ function download(name, data, type = 'application/json') {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
+const SECRET_KEYS = { 'an API key': 'secret.apiKey', 'the API key variable': 'secret.apiKeyVar', 'a GitHub token': 'secret.ghToken', 'a home folder path': 'secret.homePath' };
+const secretName = (what) => (SECRET_KEYS[what] ? t(SECRET_KEYS[what]) : what);
+
 // Refuses to write anything that looks like a key or a home folder path.
 function saveFile(name, data) {
   const found = findSecrets(JSON.stringify(data));
-  if (found.length) { showMessage(`Not saved: the run contains ${found[0]}. Nothing was downloaded.`); return; }
+  if (found.length) { showMessage(t('app.notSaved', { what: secretName(found[0]) })); return; }
   download(name, data);
 }
 
@@ -109,6 +114,7 @@ const heldGates = new Map(); // lane -> resolve (recorded mode: replay is held a
 const heldLanes = new Set(); // live lanes the presenter asked to pause before their next stage
 const dropped = new Set(); // recorded lanes the presenter rejected: ignore their remaining events
 let baseTitle = document.title; // the theme may rename the page
+let currentTheme = DEFAULT_THEME;
 const sound = createSound();
 const notifier = createNotifier({ send: (n) => showNotification(n) }); // a burst becomes one notification
 let soundOn = true;
@@ -121,7 +127,7 @@ let lastQueueHtml = '';
 let captionShown = null;
 
 const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const STATUS_TEXT = { idle: 'waiting', running: 'working…', done: 'done', failed: 'failed', waiting: 'needs you' };
+const stageChipText = (st) => t(`stagechip.${st}`);
 const shorten = (s, n = 64) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 function showMessage(text) {
@@ -135,20 +141,20 @@ const elapsed = (id) => (startedAt.has(id) ? performance.now() - startedAt.get(i
 
 // ---------- lanes ----------
 
-function laneHtml(t, i) {
+function laneHtml(title, i) {
   return `
     <article class="lane" data-lane="${i}" aria-labelledby="lane-title-${i}">
-      <header><h3 id="lane-title-${i}">${esc(t)}</h3><span class="lane-status" data-tone="idle">waiting</span></header>
+      <header><h3 id="lane-title-${i}">${esc(title)}</h3><span class="lane-status" data-tone="idle">${esc(t('lane.waiting'))}</span></header>
       <p class="lane-warning" hidden></p>
       <div class="lane-controls" hidden>
-        <button type="button" data-act="stop" aria-label="Stop: ${esc(t)}">Stop</button>
-        <button type="button" data-act="hold" aria-label="Hold: ${esc(t)}" aria-pressed="false">Hold</button>
+        <button type="button" data-act="stop" aria-label="${esc(t('lane.stopLabel', { title }))}">${esc(t('lane.stop'))}</button>
+        <button type="button" data-act="hold" aria-label="${esc(t('lane.holdLabel', { title }))}" aria-pressed="false">${esc(t('lane.hold'))}</button>
       </div>
-      <p class="lane-rollback" hidden><button type="button" data-act="rollback" aria-label="Something broke, roll back: ${esc(t)}">Something broke: roll back</button></p>
+      <p class="lane-rollback" hidden><button type="button" data-act="rollback" aria-label="${esc(t('lane.rollbackLabel', { title }))}">${esc(t('lane.rollback'))}</button></p>
       <div class="flow">
         <div class="track" aria-hidden="true"><div class="track-fill"></div></div>
-        <div class="token idle" aria-hidden="true">Request</div>
-        <ol class="timeline" aria-label="Pipeline stages for ${esc(t)}">${STAGE_IDS.map((id) =>
+        <div class="token idle" aria-hidden="true">${esc(t('lane.token.request'))}</div>
+        <ol class="timeline" aria-label="${esc(t('lane.stagesLabel', { title }))}">${STAGE_IDS.map((id) =>
           `<li data-id="${id}"><button data-stage="${id}">${avatarHtml(id, 'sm')}<span class="name">${STAGE_NAMES[id]}</span> <span class="st"></span></button></li>`).join('')}</ol>
       </div>
       <div class="scrubber" hidden></div>
@@ -194,7 +200,7 @@ function placeToken(lane, state) {
   if (first) token.style.transition = 'none';
   token.style.transform = `translate(${x}px, ${y}px)`;
   const fixing = !state.outcome && statuses[STAGE_IDS.indexOf('coder')] === 'running' && statuses[STAGE_IDS.indexOf('tester')] === 'failed';
-  token.textContent = { deployed: 'Shipped', merged: 'Merged', rejected: 'Stopped', failed: 'Stopped' }[state.outcome] || (fixing ? 'Fixing' : 'Request');
+  token.textContent = { deployed: t('lane.token.shipped'), merged: t('lane.token.merged'), rejected: t('lane.token.stopped'), failed: t('lane.token.stopped') }[state.outcome] || (fixing ? t('lane.token.fixing') : t('lane.token.request'));
   token.classList.toggle('fixing', fixing);
   token.classList.toggle('shipped', state.outcome === 'deployed' || state.outcome === 'merged');
   token.classList.toggle('stopped', ['rejected', 'failed', 'stopped'].includes(state.outcome));
@@ -214,7 +220,7 @@ function renderLanes() {
       const st = l.state.stages[id].status;
       const isSel = selected && selected.lane === i && selected.stage === id;
       lane.items[id].className = [st, isSel ? 'selected' : ''].join(' ').trim();
-      lane.items[id].querySelector('.st').textContent = STATUS_TEXT[st];
+      lane.items[id].querySelector('.st').textContent = stageChipText(st);
       const chip = lane.items[id].querySelector('button');
       chip.setAttribute('aria-pressed', String(Boolean(isSel)));
     }
@@ -228,15 +234,16 @@ function renderLanes() {
     lane.rollback.hidden = !canRollback(batch, i, runMode);
     lane.controls.querySelector('[data-act=hold]').hidden = runMode !== 'live';
     const holdBtn = lane.controls.querySelector('[data-act=hold]');
+    lane.controls.querySelector('[data-act=stop]').setAttribute('aria-label', t('lane.stopLabel', { title: l.title }));
     const isHeld = heldLanes.has(i);
-    holdBtn.textContent = isHeld ? 'Resume' : 'Hold';
-    holdBtn.setAttribute('aria-label', `${isHeld ? 'Resume' : 'Hold'}: ${l.title}`);
+    holdBtn.textContent = t(isHeld ? 'lane.resume' : 'lane.hold');
+    holdBtn.setAttribute('aria-label', t(isHeld ? 'lane.resumeLabel' : 'lane.holdLabel', { title: l.title }));
     holdBtn.setAttribute('aria-pressed', String(isHeld));
     const heads = (batch.warnings ?? []).filter((w) => w.runs.includes(i));
     lane.warning.hidden = heads.length === 0;
     lane.warning.textContent = heads.map((w) => {
-      const other = batch.lanes[w.runs.find((r) => r !== i)]?.title ?? 'another item';
-      return `Heads up: this may change the same code as "${other}". ${w.reason}`.trim();
+      const other = batch.lanes[w.runs.find((r) => r !== i)]?.title ?? t('lane.anotherItem');
+      return t('lane.headsUp', { other, reason: w.reason }).trim();
     }).join(' ');
     lane.el.classList.toggle('shipped', l.state.outcome === 'deployed' || l.state.outcome === 'merged');
     lane.el.classList.toggle('stopped', ['rejected', 'failed', 'stopped'].includes(l.state.outcome));
@@ -268,7 +275,7 @@ function renderOutput(o, id) {
   return { html: `<div><span class="kind">${esc(o.kind)}</span><pre>${esc(text)}${caret}</pre></div>`, animating };
 }
 
-const panelTitle = (stage) => (stage === 'requirement' ? 'The request' : `${STAGE_NAMES[stage]} agent`);
+const panelTitle = (stage) => (stage === 'requirement' ? t('panel.request') : t(`agent.long.${stage}`));
 
 function setPanelAvatar(stage) {
   const pos = stage && avatarPosition(stage);
@@ -277,8 +284,8 @@ function setPanelAvatar(stage) {
 }
 
 function teamHtml() {
-  return `<p class="muted">Six agents work on every request. Click one to hear what it does, or press <strong>Run pipeline</strong> to watch them work.</p>
-    <div class="team">${TEAM.map((t) => `<button class="team-card" data-stage="${t.stage}">${avatarHtml(t.stage, 'md')}<span class="tn">${esc(t.name)}</span><span class="tr">${esc(t.role)}</span>${teamNote(t.stage, agents) ? `<span class="tm">${esc(teamNote(t.stage, agents))}</span>` : ''}</button>`).join('')}</div>`;
+  return `<p class="muted">${t('panel.teamIntro')}</p>
+    <div class="team">${TEAM.map((m) => `<button class="team-card" data-stage="${m.stage}">${avatarHtml(m.stage, 'md')}<span class="tn">${esc(m.name)}</span><span class="tr">${esc(m.role)}</span>${teamNote(m.stage, agents) ? `<span class="tm">${esc(teamNote(m.stage, agents))}</span>` : ''}</button>`).join('')}</div>`;
 }
 
 function renderIntro() {
@@ -286,13 +293,13 @@ function renderIntro() {
   const info = intro ? STAGE_INFO[intro] : null;
   $('caption').hidden = !info;
   if (info && (captionShown !== info || captionHead !== 'intro')) {
-    $('caption').innerHTML = `<p><strong>What I do.</strong> ${esc(info.what)}</p><p><strong>Why it matters.</strong> ${esc(info.why)}</p>`;
+    $('caption').innerHTML = `<p><strong>${esc(t('caption.whatIDo'))}</strong> ${esc(info.what)}</p><p><strong>${esc(t('caption.whyMatters'))}</strong> ${esc(info.why)}</p>`;
   }
   captionShown = info; captionHead = 'intro';
   setPanelAvatar(intro);
-  $('panel-title').textContent = intro ? panelTitle(intro) : 'Meet the team';
+  $('panel-title').textContent = intro ? panelTitle(intro) : t('panel.team');
   const html = intro
-    ? '<button class="back" data-act="back">← Back to the team</button><p class="muted">Press <strong>Run pipeline</strong> to watch this agent at work.</p>'
+    ? `<button class="back" data-act="back">${esc(t('panel.backToTeam'))}</button><p class="muted">${t('panel.pressRun')}</p>`
     : teamHtml();
   if (html !== lastPanelHtml) { $('panel-body').innerHTML = html; lastPanelHtml = html; }
   return false;
@@ -319,23 +326,23 @@ function renderLaneDetail(i) {
   const key = `${i}:${stage}`;
   const s = l.state.stages[stage];
   let animating = false;
-  const logs = s.logs.map((t, k) => {
-    const text = typedSlice(t, elapsed(`${key}:log:${k}`), cps());
-    if (text.length < t.length) animating = true;
-    return `<li>${esc(text)}${text.length < t.length ? '<span class="caret"></span>' : ''}</li>`;
+  const logs = s.logs.map((line, k) => {
+    const text = typedSlice(line, elapsed(`${key}:log:${k}`), cps());
+    if (text.length < line.length) animating = true;
+    return `<li>${esc(text)}${text.length < line.length ? '<span class="caret"></span>' : ''}</li>`;
   });
   const outs = s.outputs.map((o, k) => {
     const r = renderOutput(o, `${key}:out:${k}`);
     if (r.animating) animating = true;
     return r.html;
   });
-  let body = (logs.length ? `<ul class="log">${logs.join('')}</ul>` : '') + outs.join('') || '<p class="muted">Nothing yet.</p>';
+  let body = (logs.length ? `<ul class="log">${logs.join('')}</ul>` : '') + outs.join('') || `<p class="muted">${esc(t('detail.nothing'))}</p>`;
   if (l.state.outcome) {
-    const text = { deployed: 'Deployed to staging.', merged: 'An agent merged this change with the other item. It ships as one change.', rejected: 'You stopped the deploy. Nothing shipped.', stopped: 'You stopped this item. Nothing shipped.', failed: 'The run stopped before deploy. Nothing shipped.' }[l.state.outcome];
-    body += `<p class="outcome">${text}</p><p><button data-save-lane="${i}">Save this item's recording</button></p>`;
+    const text = t(`detail.${l.state.outcome}`);
+    body += `<p class="outcome">${text}</p><p><button data-save-lane="${i}">${esc(t('detail.saveItem'))}</button></p>`;
   }
-  const caption = info ? `<div class="caption bubble"><p><strong>What's happening.</strong> ${esc(info.what)}</p><p><strong>Why it matters.</strong> ${esc(info.why)}</p></div>` : '';
-  const html = `<div class="detail-head"><h4 id="lane-detail-title-${i}">${esc(panelTitle(stage))}</h4><button type="button" data-close-detail aria-label="Close the ${esc(panelTitle(stage))} result for ${esc(l.title)}">Close</button></div>${caption}${body}`;
+  const caption = info ? `<div class="caption bubble"><p><strong>${esc(t('caption.whatsHappening'))}</strong> ${esc(info.what)}</p><p><strong>${esc(t('caption.whyMatters'))}</strong> ${esc(info.why)}</p></div>` : '';
+  const html = `<div class="detail-head"><h4 id="lane-detail-title-${i}">${esc(panelTitle(stage))}</h4><button type="button" data-close-detail aria-label="${esc(t('detail.closeLabel', { panel: panelTitle(stage), title: l.title }))}">${esc(t('detail.close'))}</button></div>${caption}${body}`;
   if (lane.detail.hidden || html !== lastDetail[i]) {
     lane.detail.hidden = false;
     lane.detail.setAttribute('aria-labelledby', `lane-detail-title-${i}`);
@@ -357,22 +364,22 @@ function conflictCardsHtml() {
       const waiting = c.runs.find((r) => r !== c.shipped);
       const d = c.details.find((x) => x.run === waiting);
       const merging = c.status === 'merging';
-      return `<li class="conflict" data-runs="${a},${b}"><p class="who"><strong>This change conflicts with work that already shipped.</strong> "${esc(batch.lanes[waiting].title)}" and "${esc(batch.lanes[c.shipped].title)}" both rewrite ${esc(c.files.join(', ') || 'the same code')}, and the second one was approved first. ${merging ? 'An agent is rebuilding this change on top of the shipped one and running the tests&hellip;' : 'Have an agent rebuild this change on top of the shipped one, or reject it.'}</p>
-        ${c.note ? `<p class="note">The rebase did not work: ${esc(c.note)} You can still reject this change.</p>` : ''}
-        ${d ? `<div class="sides"><div class="side"><h4>${esc(batch.lanes[waiting].title)} (waiting)</h4>${diffHtml(d.snippet, { snippet: true })}</div></div>` : ''}
-        ${merging ? '' : `<p class="merge-row">${mode === 'live' ? `<button class="primary" data-act="rebase" data-runs="${a},${b}" aria-label="Rebuild this change on top of the shipped one">Rebuild on the shipped change</button> ` : ''}<button data-act="reject-conflict" data-lane="${waiting}" aria-label="Reject: ${esc(batch.lanes[waiting].title)}">Reject this change</button></p>`}</li>`;
+      return `<li class="conflict" data-runs="${a},${b}"><p class="who"><strong>${esc(t('conf.shippedWho'))}</strong> ${esc(t('conf.shippedBody', { waiting: batch.lanes[waiting].title, shipped: batch.lanes[c.shipped].title, files: c.files.join(', ') || t('conf.sameCode') }))} ${merging ? t('conf.rebasing') : esc(t('conf.rebaseAsk'))}</p>
+        ${c.note ? `<p class="note">${esc(t('conf.rebaseFail', { note: c.note }))}</p>` : ''}
+        ${d ? `<div class="sides"><div class="side"><h4>${esc(t('conf.waitingSuffix', { title: batch.lanes[waiting].title }))}</h4>${diffHtml(d.snippet, { snippet: true })}</div></div>` : ''}
+        ${merging ? '' : `<p class="merge-row">${mode === 'live' ? `<button class="primary" data-act="rebase" data-runs="${a},${b}" aria-label="${esc(t('conf.rebuildLabel'))}">${esc(t('conf.rebuild'))}</button> ` : ''}<button data-act="reject-conflict" data-lane="${waiting}" aria-label="${esc(t('conf.rejectLabel', { title: batch.lanes[waiting].title }))}">${esc(t('conf.rejectChange'))}</button></p>`}</li>`;
     }
     const merging = c.status === 'merging';
     const side = (run) => {
       const d = c.details.find((x) => x.run === run);
       return `<div class="side"><h4>${esc(batch.lanes[run].title)}</h4>${d ? diffHtml(d.snippet, { snippet: true }) : ''}
-        ${merging ? '' : `<button data-act="keep" data-runs="${a},${b}" data-keep="${run}" aria-label="Keep this one: ${esc(batch.lanes[run].title)}">Keep this one</button>`}</div>`;
+        ${merging ? '' : `<button data-act="keep" data-runs="${a},${b}" data-keep="${run}" aria-label="${esc(t('conf.keepLabel', { title: batch.lanes[run].title }))}">${esc(t('conf.keep'))}</button>`}</div>`;
     };
     const hasMerge = !SINGLE_RECORDING && (mode === 'live' || recordedConflicts.some((k) => k.runs[0] === a && k.runs[1] === b && k.merge));
     const mergeBtn = hasMerge && !merging
-      ? `<button class="primary" data-act="merge" data-runs="${a},${b}" aria-label="Ask an agent to merge both changes">Ask an agent to merge both</button>` : '';
-    return `<li class="conflict" data-runs="${a},${b}"><p class="who"><strong>Two changes conflict.</strong> Both rewrite ${esc(c.files.join(', ') || 'the same code')}, and only one can ship as it is. ${merging ? 'An agent is merging both into one change and running the tests on it&hellip;' : 'Keep one (the other is stopped before deploy), or ask an agent to combine them.'}</p>
-      ${c.note ? `<p class="note">The merge did not work: ${esc(c.note)} You can still keep one side.</p>` : ''}
+      ? `<button class="primary" data-act="merge" data-runs="${a},${b}" aria-label="${esc(t('conf.askMergeLabel'))}">${esc(t('conf.askMerge'))}</button>` : '';
+    return `<li class="conflict" data-runs="${a},${b}"><p class="who"><strong>${esc(t('conf.who'))}</strong> ${esc(t('conf.body', { files: c.files.join(', ') || t('conf.sameCode') }))} ${merging ? t('conf.merging') : esc(t('conf.keepOrMerge'))}</p>
+      ${c.note ? `<p class="note">${esc(t('conf.mergeFail', { note: c.note }))}</p>` : ''}
       <div class="sides">${side(a)}${side(b)}</div>${mergeBtn ? `<p class="merge-row">${mergeBtn}</p>` : ''}</li>`;
   }).join('');
 }
@@ -381,17 +388,17 @@ let policy = DEFAULT_POLICY; // replaced by the server's when it answers /api/st
 let agents = DEFAULT_SETTINGS.agents; // the per-agent settings (the defaults until the server answers)
 let pullRequest = DEFAULT_SETTINGS.pullRequest;
 function renderPolicy() {
-  $('policy-list').innerHTML = [...describePolicy(policy), describePullRequest(pullRequest), ...describeAgents(agents)].filter(Boolean).map((t) => `<li>${esc(t)}</li>`).join('');
+  $('policy-list').innerHTML = [...describePolicy(policy), describePullRequest(pullRequest), ...describeAgents(agents)].filter(Boolean).map((line) => `<li>${esc(line)}</li>`).join('');
 }
 
 // A question card for each item the clarifier is asking about. Typed text is kept outside the HTML, so a redraw never loses it.
 function questionCardsHtml(asking) {
   return asking.map(({ l, i }) => {
     const qs = l.state.clarify.questions;
-    return `<li class="clarify" data-lane="${i}"><span class="who">${esc(l.title)} has ${qs.length === 1 ? 'a question' : 'questions'}</span>
-      ${runMode === 'live' ? '' : '<p class="muted">This is a recording, so the plan is already written. Your answers go into the audit trail. In live mode the planner reads them.</p>'}
+    return `<li class="clarify" data-lane="${i}"><span class="who">${esc(t(qs.length === 1 ? 'q.has.one' : 'q.has.other', { title: l.title }))}</span>
+      ${runMode === 'live' ? '' : `<p class="muted">${esc(t('q.recording'))}</p>`}
       ${qs.map((q, k) => `<div class="field"><label for="cq-${i}-${k}">${esc(q)}</label><input type="text" id="cq-${i}-${k}" data-q="${k}" data-key="${i}:${k}" maxlength="500" autocomplete="off"></div>`).join('')}
-      <p class="merge-row"><button class="primary" data-act="answer" aria-label="Send answers: ${esc(l.title)}">Send answers</button> <button data-act="skip-questions" aria-label="Skip the questions: ${esc(l.title)}">Skip</button></p></li>`;
+      <p class="merge-row"><button class="primary" data-act="answer" aria-label="${esc(t('q.sendLabel', { title: l.title }))}">${esc(t('q.send'))}</button> <button data-act="skip-questions" aria-label="${esc(t('q.skipLabel', { title: l.title }))}">${esc(t('q.skip'))}</button></p></li>`;
   }).join('');
 }
 
@@ -401,8 +408,8 @@ function answerQuestions(lane, answers) {
   if (runMode === 'live') {
     const body = { ...(liveTagged ? { run: lane } : {}), ...(answers ? { answers } : { skip: true }) };
     fetch('/api/answer', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
-      .then((res) => { if (!res.ok) return res.json().then((b) => showMessage(b.error || 'That did not work.')); return null; })
-      .catch((err) => showMessage(`Could not reach the server: ${err.message}`));
+      .then((res) => { if (!res.ok) return res.json().then((b) => showMessage(b.error || t('err.generic'))); return null; })
+      .catch((err) => showMessage(t('err.server', { message: err.message })));
     return;
   }
   const release = heldGates.get(lane);
@@ -420,10 +427,10 @@ function renderQueue() {
   const blocked = blockedLanes(batch);
   const waiting = batch.lanes.map((l, i) => ({ l, i })).filter(({ l }) => l.state.gate === 'waiting' && !l.state.outcome);
   const asking = batch.lanes.map((l, i) => ({ l, i })).filter(({ l }) => l.state.clarify?.status === 'asking' && !l.state.outcome);
-  const html = conflictCardsHtml() + questionCardsHtml(asking) + waiting.map(({ l, i }) => `<li data-lane="${i}"><span class="who">${esc(l.title)}</span>${policy.approvals === 2 && runMode === 'live' ? `<span class="muted">Approval ${(l.state.approvals?.have ?? 0) + 1} of 2</span>` : ''}
-      <button class="primary" data-act="approve" ${blocked.has(i) ? 'disabled title="Resolve the conflict first"' : ''} aria-label="Approve deploy: ${esc(l.title)}${blocked.has(i) ? ' (resolve the conflict first)' : ''}">Approve deploy</button><button data-act="reject" aria-label="Reject: ${esc(l.title)}">Reject</button></li>`).join('');
+  const html = conflictCardsHtml() + questionCardsHtml(asking) + waiting.map(({ l, i }) => `<li data-lane="${i}"><span class="who">${esc(l.title)}</span>${policy.approvals === 2 && runMode === 'live' ? `<span class="muted">${esc(t('queue.approvalOf', { n: (l.state.approvals?.have ?? 0) + 1 }))}</span>` : ''}
+      <button class="primary" data-act="approve" ${blocked.has(i) ? `disabled title="${esc(t('queue.resolveFirst'))}"` : ''} aria-label="${esc(t(blocked.has(i) ? 'queue.approveBlockedLabel' : 'queue.approveLabel', { title: l.title }))}">${esc(t('queue.approve'))}</button><button data-act="reject" aria-label="${esc(t('queue.rejectLabel', { title: l.title }))}">${esc(t('queue.reject'))}</button></li>`).join('');
   $('queue').hidden = waiting.length + asking.length === 0;
-  $('queue-note').textContent = waiting.length ? 'The checks passed. Nothing ships until you decide.' : 'A short answer now helps the planner get it right. You can also skip.';
+  $('queue-note').textContent = waiting.length ? t('queue.note.ok') : t('queue.note.ask');
   $('tab-badge').textContent = badgeText(waiting.length + asking.length);
   document.title = titleFor(baseTitle, waiting.length + asking.length);
   if (html !== lastQueueHtml) {
@@ -452,22 +459,22 @@ function renderSummary() {
   $('see-results-row').hidden = !(total && ended.length === total) || tabs.current() === 'results'; // no need to point at the page you are on
   $('m-shipped').textContent = total && ended.length ? `${sum.shipped}/${total}` : '—';
   $('m-stopped').textContent = total && ended.length ? String(sum.stopped) : '—';
-  const t = batchSummary({ lanes: ended }); // times only from lanes that have finished
-  $('m-time').textContent = ended.length ? `${t.parallelSeconds}s` : '—';
+  const times = batchSummary({ lanes: ended }); // times only from lanes that have finished
+  $('m-time').textContent = ended.length ? `${times.parallelSeconds}s` : '—';
   $('m-time-note').textContent = ended.length > 1
-    ? `in parallel, instead of ${t.sequentialSeconds}s one after another`
-    : 'time until the item finished';
+    ? t('sum.inParallel', { seconds: times.sequentialSeconds })
+    : t('sum.timeOne');
   const dm = deliveryMetrics(batch);
   const secs = (v) => (v === null ? '—' : `${v}s`);
   $('m-lead').textContent = secs(dm.leadSeconds);
   $('m-fail').textContent = dm.failureRate === null ? '—' : `${Math.round(dm.failureRate * 100)}%`;
   $('m-wait').textContent = secs(dm.approvalWaitSeconds);
   $('m-cost').textContent = dm.costUsd === null ? '—' : `$${dm.costUsd < 0.1 ? dm.costUsd.toFixed(3) : dm.costUsd.toFixed(2)}`;
-  $('m-cost-note').textContent = dm.costUsd === null ? 'estimated model cost' : `estimated model cost (${dm.tokens.toLocaleString()} tokens)`;
+  $('m-cost-note').textContent = dm.costUsd === null ? t('sum.costNote') : t('sum.costNoteTokens', { tokens: dm.tokens.toLocaleString(localeTag()) });
   $('metrics-note').hidden = dm.ended === 0;
   $('metrics-note').textContent = runMode === 'live'
-    ? `Cost is an estimate at illustrative rates ($${PRICES.input} in / $${PRICES.output} out per million tokens). Put your own rates in web/metrics.js.`
-    : 'These figures come from a recorded run, so they are sample numbers. Run live mode to see your own. Cost uses illustrative rates.';
+    ? t('sum.noteLive', { input: PRICES.input, output: PRICES.output })
+    : t('sum.noteRecorded');
   renderItemCosts();
   renderShipped();
   renderCompare();
@@ -478,18 +485,18 @@ function renderSummary() {
 
 function renderAudit() {
   const rows = auditEntries(batch);
-  $('audit-rules').innerHTML = describePolicy(policy).map((t) => `<li>${esc(t)}</li>`).join('');
+  $('audit-rules').innerHTML = describePolicy(policy).map((line) => `<li>${esc(line)}</li>`).join('');
   $('audit-empty').hidden = rows.length > 0;
   $('audit-table').hidden = rows.length === 0;
   $('audit-json').disabled = $('audit-csv').disabled = rows.length === 0;
   $('audit-table').querySelector('tbody').innerHTML = rows.map((r) =>
-    `<tr><th scope="row">${esc(r.item)}</th><td>${r.seconds}s</td><td>${r.actor === 'A person' ? `<span class="pill note">${esc(r.actor)}</span>` : esc(r.actor)}</td><td>${esc(r.action)}</td></tr>`).join('');
+    `<tr><th scope="row">${esc(r.item)}</th><td>${r.seconds}s</td><td>${r.actor === t('agent.person') ? `<span class="pill note">${esc(r.actor)}</span>` : esc(r.actor)}</td><td>${esc(r.action)}</td></tr>`).join('');
 }
 
 function whatIfCell(r) {
-  if (r.result === 'unfinished') return '<span class="pill wait">Not finished</span>';
-  if (r.result === 'shipped') return `<span class="pill ok">Ships</span> <span class="muted">${r.humanApprovals === 0 ? 'no person needed' : `${r.humanApprovals} approval${r.humanApprovals === 1 ? '' : 's'}`}${r.fixes ? `, ${r.fixes} fix${r.fixes === 1 ? '' : 'es'}` : ''}</span>`;
-  return `<span class="pill stop">Stops</span> <span class="muted">${esc(r.why)}</span>`;
+  if (r.result === 'unfinished') return `<span class="pill wait">${esc(t('wi.notFinished'))}</span>`;
+  if (r.result === 'shipped') return `<span class="pill ok">${esc(t('wi.ships'))}</span> <span class="muted">${r.humanApprovals === 0 ? esc(t('wi.noPerson')) : esc(t(r.humanApprovals === 1 ? 'wi.approvals.one' : 'wi.approvals.other', { count: r.humanApprovals }))}${r.fixes ? `, ${esc(t(r.fixes === 1 ? 'wi.fixes.one' : 'wi.fixes.other', { count: r.fixes }))}` : ''}</span>`;
+  return `<span class="pill stop">${esc(t('wi.stops'))}</span> <span class="muted">${esc(r.why)}</span>`;
 }
 
 function renderCompare() {
@@ -497,15 +504,19 @@ function renderCompare() {
   const done = batch.lanes.some((l) => l.state.outcome);
   $('compare-empty').hidden = done;
   $('compare-table').hidden = !done;
-  $('compare-rules').innerHTML = [a, b].map((k, n) => `<li><strong>Rules ${n ? 'B' : 'A'}, ${esc(PRESETS[k].label)}:</strong> ${describePolicy(PRESETS[k].policy).map(esc).join(' ')}</li>`).join('');
+  $('compare-rules').innerHTML = [a, b].map((k, n) => `<li><strong>${esc(t('wi.rulesLabel', { letter: n ? 'B' : 'A', name: PRESETS[k].label }))}</strong> ${describePolicy(PRESETS[k].policy).map(esc).join(' ')}</li>`).join('');
   $('compare-head-a').textContent = `A: ${PRESETS[a].label}`;
   $('compare-head-b').textContent = `B: ${PRESETS[b].label}`;
   if (!done) return;
   const c = compare(batch, PRESETS[a].policy, PRESETS[b].policy);
   const tbl = $('compare-table');
-  tbl.querySelector('tbody').innerHTML = c.rows.map((r) => `<tr${r.differs ? ' class="differs"' : ''}><th scope="row">${esc(r.title)}${r.differs ? ' <span class="pill note">differs</span>' : ''}</th><td>${whatIfCell(r.a)}</td><td>${whatIfCell(r.b)}</td></tr>`).join('');
-  const t = (x) => `${x.totals.shipped} shipped, ${x.totals.stopped} stopped; ${x.totals.humanApprovals} human approval${x.totals.humanApprovals === 1 ? '' : 's'}; ${x.totals.fixes} fix${x.totals.fixes === 1 ? '' : 'es'}`;
-  tbl.querySelector('tfoot').innerHTML = `<tr><th scope="row">Total</th><td>${t(c.a)}</td><td>${t(c.b)}</td></tr>`;
+  tbl.querySelector('tbody').innerHTML = c.rows.map((r) => `<tr${r.differs ? ' class="differs"' : ''}><th scope="row">${esc(r.title)}${r.differs ? ` <span class="pill note">${esc(t('wi.differs'))}</span>` : ''}</th><td>${whatIfCell(r.a)}</td><td>${whatIfCell(r.b)}</td></tr>`).join('');
+  const totals = (x) => t('wi.totals', {
+    shipped: x.totals.shipped, stopped: x.totals.stopped,
+    approvals: t(x.totals.humanApprovals === 1 ? 'wi.humanApprovals.one' : 'wi.humanApprovals.other', { count: x.totals.humanApprovals }),
+    fixes: t(x.totals.fixes === 1 ? 'wi.fixes.one' : 'wi.fixes.other', { count: x.totals.fixes }),
+  });
+  tbl.querySelector('tfoot').innerHTML = `<tr><th scope="row">${esc(t('wi.total'))}</th><td>${esc(totals(c.a))}</td><td>${esc(totals(c.b))}</td></tr>`;
 }
 
 function renderShipped() {
@@ -513,30 +524,30 @@ function renderShipped() {
   $('shipped-headline').textContent = sum.headline;
   $('shipped-items').innerHTML = sum.items.map((it) => {
     const ok = it.outcome === 'deployed' || it.outcome === 'merged';
-    const label = batch.lanes[sum.items.indexOf(it)]?.revertOf !== undefined && it.outcome === 'deployed' ? 'Rollback shipped' : it.outcome ? OUTCOME_LABEL[it.outcome] ?? it.outcome : 'Not finished';
-    return `<li><span class="pill ${ok ? 'ok' : it.outcome ? 'stop' : 'wait'}">${label}</span> <strong>${esc(it.title)}</strong>${it.reason ? `<span class="why">${esc(it.reason)}</span>` : ''}${it.link ? `<span class="why"><a href="${esc(it.link)}" target="_blank" rel="noopener noreferrer">Review the pull request on GitHub<span class="sr-only"> (opens in a new tab)</span></a></span>` : ''}</li>`;
+    const label = batch.lanes[sum.items.indexOf(it)]?.revertOf !== undefined && it.outcome === 'deployed' ? t('out.rollbackShipped') : it.outcome ? outcomeLabel(it.outcome) : t('out.notFinished');
+    return `<li><span class="pill ${ok ? 'ok' : it.outcome ? 'stop' : 'wait'}">${esc(label)}</span> <strong>${esc(it.title)}</strong>${it.reason ? `<span class="why">${esc(it.reason)}</span>` : ''}${it.link ? `<span class="why"><a href="${esc(it.link)}" target="_blank" rel="noopener noreferrer">${esc(t('ship.reviewPr'))}<span class="sr-only">${esc(t('ship.newTab'))}</span></a></span>` : ''}</li>`;
   }).join('');
   const rb = rollbackRows(batch);
   $('rollbacks').hidden = rb.length === 0;
-  $('rollbacks-body').innerHTML = rb.map((r) => `<tr><th scope="row">${esc(r.item)}</th><td>${esc(r.revert)}</td><td>${r.restored ? `${r.seconds}s of agent work` : 'in progress'}</td></tr>`).join('');
+  $('rollbacks-body').innerHTML = rb.map((r) => `<tr><th scope="row">${esc(r.item)}</th><td>${esc(r.revert)}</td><td>${esc(r.restored ? t('ship.agentWork', { seconds: r.seconds }) : t('ship.inProgress'))}</td></tr>`).join('');
   $('files-empty').hidden = sum.files.length > 0;
   $('shipped-files').hidden = sum.files.length === 0;
   $('shipped-files').querySelector('tbody').innerHTML = sum.files.map((f) =>
-    `<tr><th scope="row"><code>${esc(f.path)}</code></th><td>${f.items.map(esc).join(', ')}${f.shared ? ' <span class="pill note">touched by more than one item</span>' : ''}</td></tr>`).join('');
+    `<tr><th scope="row"><code>${esc(f.path)}</code></th><td>${f.items.map(esc).join(', ')}${f.shared ? ` <span class="pill note">${esc(t('ship.sharedFile'))}</span>` : ''}</td></tr>`).join('');
 }
 
-const OUTCOME_LABEL = { deployed: 'Shipped', merged: 'Shipped (merged)', rejected: 'Rejected', failed: 'Failed', stopped: 'Stopped' };
+const outcomeLabel = (o) => (['deployed', 'merged', 'rejected', 'failed', 'stopped'].includes(o) ? t(`out.${o}`) : o);
 function renderItemCosts() {
   const rows = itemCosts(batch);
   $('item-costs').querySelector('tbody').innerHTML = rows.length
-    ? rows.map((r) => `<tr><th scope="row">${esc(r.title)}</th><td>${r.outcome ? OUTCOME_LABEL[r.outcome] ?? r.outcome : 'Not finished'}</td><td>${r.seconds}s</td><td>${r.tokens ? r.tokens.toLocaleString() : '—'}</td><td>${formatUsd(r.costUsd)}</td></tr>`).join('')
-    : '<tr><td colspan="5">Nothing has run yet.</td></tr>';
+    ? rows.map((r) => `<tr><th scope="row">${esc(r.title)}</th><td>${esc(r.outcome ? outcomeLabel(r.outcome) : t('out.notFinished'))}</td><td>${r.seconds}s</td><td>${r.tokens ? r.tokens.toLocaleString(localeTag()) : '—'}</td><td>${formatUsd(r.costUsd)}</td></tr>`).join('')
+    : `<tr><td colspan="5">${esc(t('cost.nothingRun'))}</td></tr>`;
   const m = manualComparison(batch, $('manual-minutes').value);
   const dm = deliveryMetrics(batch);
-  const hours = (min) => (min >= 90 ? `${Math.round(min / 6) / 10} hours` : `${Math.round(min)} minutes`);
+  const hours = (min) => (min >= 90 ? t('cost.hours', { value: (Math.round(min / 6) / 10).toLocaleString(localeTag()) }) : t('cost.minutesN', { value: Math.round(min) }));
   $('manual-note').textContent = !m.shipped
-    ? 'Nothing has shipped yet, so there is nothing to compare.'
-    : `${m.shipped} shipped ${m.shipped === 1 ? 'item' : 'items'}: about ${hours(m.manualMinutes)} by hand, against ${m.factorySeconds} seconds${dm.costUsd === null ? '' : ` and ${formatUsd(dm.costUsd)}`} here. This is an estimate, not a measurement.`;
+    ? t('cost.noneShipped')
+    : t(m.shipped === 1 ? 'cost.compare.one' : 'cost.compare.other', { count: m.shipped, manual: hours(m.manualMinutes), seconds: m.factorySeconds, cost: dm.costUsd === null ? '' : t('cost.andCost', { cost: formatUsd(dm.costUsd) }) });
 }
 
 function render() {
@@ -549,7 +560,7 @@ function render() {
   document.querySelector('input[name=mode][value=recorded]').disabled = running;
   $('live-radio').disabled = running || !liveAvailable; // the mode cannot change under a run
   const err = batch.lanes.find((l) => l.state.error);
-  if (err) showMessage(`Something went wrong${batch.lanes.length > 1 ? ` in "${err.title}"` : ''}: ${err.state.error}`);
+  if (err) showMessage(batch.lanes.length > 1 ? t('err.wentWrongIn', { title: err.title, message: err.state.error }) : t('err.wentWrong', { message: err.state.error }));
   if (animating && !raf) raf = requestAnimationFrame(() => { raf = 0; render(); });
 }
 
@@ -575,11 +586,9 @@ function alertFor(e, title) {
 }
 
 // ---------- narrator: one plain sentence for each moment that matters (off by default) ----------
-let narratorLines = {};
 let narratorOn = false;
 let speakOn = false;
-fetch('narrator.json').then((r) => (r.ok ? r.json() : {})).then((j) => { narratorLines = j; }).catch(() => {});
-const speaker = createSpeaker(globalThis.speechSynthesis, globalThis.SpeechSynthesisUtterance, { lang: document.documentElement.lang || 'en' });
+const speaker = createSpeaker(globalThis.speechSynthesis, globalThis.SpeechSynthesisUtterance, { lang: speechLang() });
 function narrate(text) {
   if (!narratorOn || !text) return;
   $('narrator').hidden = false;
@@ -606,7 +615,7 @@ function apply(e) {
   const l = batch.lanes[lane];
   if (!l) return;
   alertFor(e, l.title);
-  narrate(narrationFor(e, { lines: narratorLines, state: before, title: l.title }));
+  narrate(narrationFor(e, { lines: narratorLines(), state: before, title: l.title }));
   if (e.type === 'log') startedAt.set(`${lane}:${e.stage}:log:${l.state.stages[e.stage].logs.length - 1}`, performance.now());
   if (e.type === 'output') startedAt.set(`${lane}:${e.stage}:out:${l.state.stages[e.stage].outputs.length - 1}`, performance.now());
   if (e.type === 'stage' && e.status !== 'idle' && !pinned && lane === follow) selected = { lane, stage: e.stage };
@@ -653,7 +662,7 @@ function resolveConflict(runs, keep) {
   const drop = runs.find((r) => r !== keep);
   if (runMode === 'live') {
     fetch('/api/resolve', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ runs, keep }) })
-      .catch((err) => showMessage(`Could not reach the server: ${err.message}`));
+      .catch((err) => showMessage(t('err.server', { message: err.message })));
     return;
   }
   apply({ at: batch.lanes[keep].events.at(-1)?.at ?? 0, type: 'conflict', status: 'resolved', runs, keep });
@@ -686,7 +695,7 @@ function decide(lane, approved) {
   if (runMode === 'live') {
     const body = liveTagged ? { approved, run: lane } : { approved };
     fetch('/api/approve', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
-      .catch((err) => showMessage(`Could not reach the server: ${err.message}`));
+      .catch((err) => showMessage(t('err.server', { message: err.message })));
     return;
   }
   const release = heldGates.get(lane);
@@ -723,11 +732,11 @@ async function readStream(res, signal) {
 
 async function runLive(signal) {
   const reqs = splitRequirements($('requirement').value);
-  if (reqs.length === 0) { showMessage('Add at least one request.'); return; }
-  if (reqs.length > MAX_LANES) { showMessage(`Up to ${MAX_LANES} requests at a time.`); return; }
+  if (reqs.length === 0) { showMessage(t('live.addOne')); return; }
+  if (reqs.length > MAX_LANES) { showMessage(t('live.max', { max: MAX_LANES })); return; }
   const status = await fetch('/api/status').then((r) => r.json()).catch(() => null);
   if (!status?.live) {
-    showMessage('Live mode needs ANTHROPIC_API_KEY on the server. Switch to Recorded.');
+    showMessage(t('live.needsKey'));
     return;
   }
   if (signal.aborted) return; // Reset happened while we waited for the status check
@@ -743,12 +752,12 @@ async function runLive(signal) {
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.error || `Server error (HTTP ${res.status})`);
+    throw new Error(body.error || t('live.serverError', { status: res.status }));
   }
   await readStream(res, signal);
   const lost = unfinishedLanes(batch);
   if (!signal.aborted && lost.length) {
-    showMessage(`Connection lost: the server stopped sending updates before ${lost.length === 1 ? `"${batch.lanes[lost[0]].title}"` : `${lost.length} items`} finished. Check that the server is still running, then press Reset and run again.`);
+    showMessage(lost.length === 1 ? t('live.lost.one', { title: batch.lanes[lost[0]].title }) : t('live.lost.other', { count: lost.length }));
   }
 }
 
@@ -756,7 +765,7 @@ async function runLive(signal) {
 function setArmed(key) {
   armed = INJECTIONS[key] ? key : 'none';
   $('armed').hidden = armed === 'none';
-  $('armed-text').textContent = armed === 'none' ? '' : `Failure armed for the next run: ${INJECTIONS[armed].label.toLowerCase()}. It hits the first item when you press Run pipeline.`;
+  $('armed-text').textContent = armed === 'none' ? '' : t('armed.text', { label: INJECTIONS[armed].label.toLowerCase() });
   document.dispatchEvent(new CustomEvent('factory:failure-set', { detail: armed }));
 }
 document.addEventListener('factory:arm-failure', (ev) => setArmed(ev.detail));
@@ -771,7 +780,7 @@ async function startRollback(i) {
   const n = batch.lanes.length - 1;
   $('lanes').insertAdjacentHTML('beforeend', laneHtml(title, n));
   lanes.push(laneHandles($('lanes').children[n]));
-  announce(`${batch.lanes[i].title} was reported broken. A rollback item was added.`);
+  announce(t('announce.rollbackAdded', { title: batch.lanes[i].title }));
   render();
   lanes[n].el.scrollIntoView?.({ block: 'nearest' });
   const controller = new AbortController();
@@ -786,7 +795,7 @@ async function runRecorded(signal) {
   if (SINGLE_RECORDING) {
     const events = await loadRecording(SINGLE_RECORDING);
     if (signal.aborted) return;
-    buildLanes(['Work item']);
+    buildLanes([t('app.workItem')]);
     tabs.show('run');
     render();
     await replay(events, (e) => onRecordedEvent({ ...e, run: 0 }), { speed, signal });
@@ -844,7 +853,7 @@ async function run() {
   const signal = abort.signal;
   render();
   try {
-    if (mode === 'live' && armed !== 'none') { const note = 'Armed failures only work on recorded runs for now, so this live run went ahead without one.'; showMessage(note); announce(note); setArmed('none'); }
+    if (mode === 'live' && armed !== 'none') { const note = t('armed.liveNote'); showMessage(note); announce(note); setArmed('none'); }
     await (mode === 'live' ? runLive(signal) : runRecorded(signal));
   } catch (err) {
     if (err.name !== 'AbortError' && !signal.aborted) showMessage(err.message);
@@ -877,20 +886,31 @@ async function showIdleLanes() {
   if (mode === 'live') {
     titles = splitRequirements($('requirement').value).slice(0, MAX_LANES).map((r) => shorten(r));
   } else if (SINGLE_RECORDING) {
-    titles = ['Work item'];
+    titles = [t('app.workItem')];
   } else {
     recordedItems ??= await loadSelected().then((sc) => sc.lanes.map((l) => ({ title: l.title, text: requestText(l.events) }))).catch(() => []);
     titles = recordedItems.map((i) => i.title);
   }
   if (running) return;
   buildLanes(titles);
-  $('recorded-note').textContent = mode === 'recorded' && titles.length > 1
-    ? `${titles.length} work items run together. Here is what each one will build:`
-    : mode === 'recorded' ? 'One work item. Here is what it will build:' : '';
+  paintRequests(titles.length);
+  render();
+}
+
+// The note and list on the Set up tab (the titles and request text are the recording's own words).
+function paintRequests(count = lanes.length) {
+  $('recorded-note').textContent = mode === 'recorded' && count > 1
+    ? t('idle.many', { count })
+    : mode === 'recorded' ? t('idle.one') : '';
   $('request-list').innerHTML = mode === 'recorded' && !SINGLE_RECORDING
     ? (recordedItems ?? []).map((i) => `<li><strong>${esc(i.title)}</strong>${i.text ? `<p>${esc(i.text)}</p>` : ''}</li>`).join('')
     : '';
-  render();
+}
+
+// Texts that depend on the project the server was started on (live mode).
+function paintProject() {
+  $('requirement').placeholder = ownProject ? t('live.placeholder', { name: ownProject.name }) : '';
+  $('project-note-text').textContent = ownProject ? t('live.projectNote', { name: ownProject.name, files: ownProject.files, command: ownProject.testCommand, writable: ownProject.writable.join(', ') }) : '';
 }
 
 function applyMode() {
@@ -905,7 +925,7 @@ function applyMode() {
   $('intake').hidden = !live;
   $('request-list').hidden = live;
   if (live && !ownProject && !$('requirement').value) $('requirement').value = LIVE_PREFILL;
-  $('requirement').placeholder = ownProject ? `Describe a change to ${ownProject.name}, one request per line` : '';
+  paintProject();
   $('project-note').hidden = !(live && ownProject);
   if (!running) showIdleLanes();
 }
@@ -914,22 +934,22 @@ function applyMode() {
 
 $('intake-run').addEventListener('click', async () => {
   const ticket = $('ticket').value.trim();
-  const status = (t) => { $('intake-status').textContent = t; };
-  if (!ticket) { status('Paste a ticket first.'); return; }
+  const status = (text) => { $('intake-status').textContent = text; };
+  if (!ticket) { status(t('intake.paste')); return; }
   const lines = splitRequirements($('requirement').value);
-  if (lines.length >= MAX_LANES) { status(`The list already has ${MAX_LANES} requests, the most that run together. Remove one first.`); return; }
+  if (lines.length >= MAX_LANES) { status(t('intake.full', { max: MAX_LANES })); return; }
   $('intake-run').disabled = true;
-  status('The intake agent is reading the ticket…');
+  status(t('intake.reading'));
   try {
     const res = await fetch('/api/intake', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ticket }) });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
     $('requirement').value = [...lines, data.text].join('\n');
     $('ticket').value = '';
-    status(`Added "${data.title}" with ${data.criteria.length} acceptance criteria. Edit it above if you like.`);
+    status(t(data.criteria.length === 1 ? 'intake.added.one' : 'intake.added.other', { title: data.title, count: data.criteria.length }));
     if (!running) showIdleLanes();
   } catch (err) {
-    status(`Could not draft a request: ${err.message}`);
+    status(t('intake.fail', { message: err.message }));
   } finally {
     $('intake-run').disabled = false;
   }
@@ -948,23 +968,23 @@ $('compare-b').value = 'fast';
 $('compare-a').addEventListener('change', renderCompare);
 $('compare-b').addEventListener('change', renderCompare);
 $('tab-audit').addEventListener('click', renderAudit);
-for (const t of document.querySelectorAll('[role=tab]')) t.addEventListener('click', renderSummary); // the banner hides on Results
+for (const tab of document.querySelectorAll('[role=tab]')) tab.addEventListener('click', renderSummary); // the banner hides on Results
 $('audit-json').addEventListener('click', () => saveFile('software-factory-audit.json', auditBundle(batch, policy)));
 $('audit-csv').addEventListener('click', () => {
   const csv = auditCsv(auditEntries(batch));
   const found = findSecrets(csv);
-  if (found.length) showMessage(`Not saved: the audit trail contains ${found[0]}. Nothing was downloaded.`);
+  if (found.length) showMessage(t('audit.notSaved', { what: secretName(found[0]) }));
   else download('software-factory-audit.csv', csv, 'text/csv');
 });
 $('save-run').addEventListener('click', () => saveFile('software-factory-run.json', scenarioBundle(batch)));
 $('copy-link').addEventListener('click', async () => {
   const bundle = scenarioBundle(batch);
   const found = findSecrets(JSON.stringify(bundle));
-  if (found.length) { showMessage(`No link made: the run contains ${found[0]}.`); return; }
+  if (found.length) { showMessage(t('share.noLink', { what: secretName(found[0]) })); return; }
   try {
     const url = await shareUrl(bundle, location.href);
-    try { await navigator.clipboard.writeText(url); showMessage('Replay link copied. Anyone who opens it sees this run.'); }
-    catch { window.prompt('Copy this replay link:', url); }
+    try { await navigator.clipboard.writeText(url); showMessage(t('share.copied')); }
+    catch { window.prompt(t('share.prompt'), url); }
   } catch (err) { showMessage(err.message); }
 });
 
@@ -984,7 +1004,7 @@ async function openSharedRun() {
   recordedItems = null;
   showIdleLanes();
   tabs.show('setup');
-  showMessage(`Opened a shared run with ${loadedRun.lanes.length} item${loadedRun.lanes.length === 1 ? '' : 's'}. Press Run pipeline to replay it.`);
+  showMessage(t(loadedRun.lanes.length === 1 ? 'share.opened.one' : 'share.opened.other', { count: loadedRun.lanes.length }));
 }
 
 $('load-file').addEventListener('change', async () => {
@@ -992,16 +1012,16 @@ $('load-file').addEventListener('change', async () => {
   $('load-file').value = '';
   if (!file || running) return;
   try {
-    if (file.size > 2_000_000) throw new Error('Saved run is too large to open (over 2 MB).');
+    if (file.size > 2_000_000) throw new Error(t('file.tooLarge'));
     loadedRun = parseBundle(JSON.parse(await file.text()));
   } catch (err) {
-    showMessage(err instanceof SyntaxError ? 'Saved run is not valid JSON.' : err.message);
+    showMessage(err instanceof SyntaxError ? t('file.notJson') : err.message);
     return;
   }
   refreshScenarioOptions();
   $('scenario').value = 'file';
   recordedItems = null;
-  showMessage(`Loaded ${loadedRun.lanes.length} item(s). Press Run pipeline to replay.`);
+  showMessage(t('file.loaded', { count: loadedRun.lanes.length }));
   showIdleLanes();
 });
 refreshScenarioOptions();
@@ -1039,11 +1059,11 @@ function laneCommand(lane, act) {
     const action = act === 'hold' ? (heldLanes.has(lane) ? 'resume' : 'hold') : 'stop';
     fetch('/api/lane', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ run: lane, action }) })
       .then((res) => {
-        if (!res.ok) return res.json().then((b) => showMessage(b.error || 'That did not work.'));
+        if (!res.ok) return res.json().then((b) => showMessage(b.error || t('err.generic')));
         if (action === 'hold') heldLanes.add(lane); else heldLanes.delete(lane);
         render();
       })
-      .catch((err) => showMessage(`Could not reach the server: ${err.message}`));
+      .catch((err) => showMessage(t('err.server', { message: err.message })));
     return;
   }
   if (act !== 'stop' || batch.lanes[lane].state.outcome) return;
@@ -1056,7 +1076,7 @@ function laneCommand(lane, act) {
   const release = heldGates.get(lane);
   heldGates.delete(lane);
   release?.();
-  announce(`${batch.lanes[lane].title} was stopped.`);
+  announce(t('announce.stopped', { title: batch.lanes[lane].title }));
 }
 
 $('lanes').addEventListener('click', (ev) => {
@@ -1136,16 +1156,17 @@ addEventListener('keydown', (ev) => {
   if (!isMuteKey(ev)) return;
   $('sound').checked = !$('sound').checked;
   $('sound').dispatchEvent(new Event('change'));
-  announce($('sound').checked ? 'Sounds on.' : 'Sounds muted.');
+  announce(t($('sound').checked ? 'announce.soundOn' : 'announce.soundOff'));
 });
 // ---------- keyboard shortcuts (single keys; never while typing) ----------
 function decideFirstWaiting(approved) {
   const i = firstWaiting(batch.lanes);
-  if (i < 0) { announce('Nothing is waiting for you.'); return; }
-  if (approved && blockedLanes(batch).has(i)) { announce('Resolve the conflict first.'); return; }
+  if (i < 0) { announce(t('announce.nothingWaiting')); return; }
+  if (approved && blockedLanes(batch).has(i)) { announce(t('announce.resolveFirst')); return; }
   decide(i, approved);
 }
-$('shortcuts-body').innerHTML = SHORTCUTS.map((x) => `<tr><td><kbd>${esc(x.keys)}</kbd></td><td>${esc(x.what)}</td></tr>`).join('');
+const paintShortcuts = () => { $('shortcuts-body').innerHTML = SHORTCUTS.map((x) => `<tr><td><kbd>${esc(x.keys)}</kbd></td><td>${esc(x.what)}</td></tr>`).join(''); };
+paintShortcuts();
 for (const b of document.querySelectorAll('[data-print]')) b.addEventListener('click', () => print());
 const helpDialog = $('shortcuts');
 const openHelp = () => { if (!helpDialog.open) helpDialog.showModal(); };
@@ -1162,9 +1183,11 @@ addEventListener('keydown', (ev) => {
   else if (act.do === 'start') { if (!$('run').disabled && !running) $('run').click(); }
   else if (act.do === 'tab') tabs.show(act.tab);
 });
+let paintNotifyTitle = () => {};
 if (!canNotify()) {
   $('notify').disabled = true;
-  $('notify-label').title = 'This browser does not support notifications';
+  paintNotifyTitle = () => { $('notify-label').title = t('notify.unsupported'); };
+  paintNotifyTitle();
 } else {
   const setNotify = (on, note) => { notifyOn = on; $('notify').checked = on; try { localStorage.setItem('sf-notify', on ? 'on' : 'off'); } catch { /* storage blocked */ } if (note) showMessage(note); };
   $('notify').addEventListener('change', async () => {
@@ -1173,32 +1196,34 @@ if (!canNotify()) {
     if (result === 'default') result = await Notification.requestPermission();
     if (result !== 'granted') {
       setNotify(false, result === 'denied'
-        ? 'Notifications are blocked for this site. Allow them in your browser\'s site settings (the icon left of the address bar), then switch Notifications on again.'
-        : 'Notifications were not allowed, so they stay off.');
+        ? t('notify.blocked')
+        : t('notify.notAllowed'));
       return;
     }
-    setNotify(true, 'Notifications are on. You will get one when an item needs your approval or finishes while you are in another window or tab.');
-    showNotification({ title: 'Notifications are on', body: 'This is how an approval request will look.' });
+    setNotify(true, t('notify.on'));
+    showNotification({ title: t('notify.sampleTitle'), body: t('notify.sampleBody') });
   });
   let saved = null;
   try { saved = localStorage.getItem('sf-notify'); } catch { /* storage blocked */ }
   if (saved === 'on' && Notification.permission === 'granted') { notifyOn = true; $('notify').checked = true; }
 }
 
+let liveKey = null; // whether the server has an API key (known once /api/status answers)
+const paintLiveTitle = () => { $('live-label').title = t(!liveAvailable ? 'live.titleLocal' : liveKey ? 'live.titleReady' : 'live.titleNoKey'); };
 $('live-label').classList.add('disabled');
-$('live-label').title = 'Live mode runs locally';
+paintLiveTitle();
 fetch('/api/status').then((r) => (r.ok ? r.json() : null)).then((s) => {
   if (!s) return;
   if (s.policy) { policy = { ...DEFAULT_POLICY, ...s.policy }; renderPolicy(); }
   if (s.project?.custom) {
     ownProject = s.project;
-    $('project-note-text').textContent = `Live mode works on "${s.project.name}" (${s.project.files} files), not the sample app. Tests run with: ${s.project.testCommand}. Agents may change: ${s.project.writable.join(', ')}. The recorded demo still shows the sample app.`;
     applyMode();
   }
   liveAvailable = true;
   $('live-radio').disabled = running;
   $('live-label').classList.remove('disabled');
-  $('live-label').title = s.live ? 'Real agents, real tests' : 'Needs ANTHROPIC_API_KEY on the server';
+  liveKey = Boolean(s.live);
+  paintLiveTitle();
 }).catch(() => {});
 applyMode();
 renderPolicy();
@@ -1214,13 +1239,65 @@ fetch('theme.json').then((r) => (r.ok ? r.json() : null)).then((raw) => {
   if (!raw) return;
   const { theme, problems } = validateTheme(raw);
   applyTheme(theme);
-  baseTitle = document.title;
+  currentTheme = theme;
+  applyBrand();
   if (theme.requests.length) {
     LIVE_PREFILL = theme.requests.join('\n');
     if (mode === 'live' && !running && !$('requirement').value) $('requirement').value = LIVE_PREFILL;
   }
-  if (problems.length) showMessage(`Part of theme.json was ignored: ${problems[0]}`);
+  if (problems.length) showMessage(t('theme.ignored', { problem: problems[0] }));
 }).catch(() => {});
+
+// ---------- language ----------
+
+// The header and tab title: the client's theme name and tagline when it set its own, else the translated defaults.
+function applyBrand() {
+  const name = currentTheme.name === DEFAULT_THEME.name ? t('app.name') : currentTheme.name;
+  const tagline = currentTheme.tagline === DEFAULT_THEME.tagline ? t('app.tagline') : currentTheme.tagline;
+  const brand = document.querySelector('h1 span');
+  if (brand) brand.textContent = name;
+  const sub = document.querySelector('.sub');
+  if (sub) sub.textContent = tagline;
+  baseTitle = t('app.title', { name });
+  document.title = baseTitle;
+}
+
+// Redraws everything that is words, in the language that was just chosen. No reload: the batch, the
+// replay and what the person typed stay as they are. (The static text was already filled in by setLang.)
+function relocalize() {
+  applyBrand();
+  speaker.setLang(speechLang());
+  refreshScenarioOptions();
+  // Preset names in the compare menus.
+  for (const id of ['compare-a', 'compare-b']) {
+    const keep = $(id).value;
+    $(id).innerHTML = '';
+    for (const [k, p] of Object.entries(PRESETS)) $(id).add(new Option(p.label, k));
+    $(id).value = keep;
+  }
+  // The lane cards are built from strings, so rebuild them from the batch (their titles are the recording's own words).
+  $('lanes').innerHTML = batch.lanes.map((l, i) => laneHtml(l.title, i)).join('');
+  lanes = [...$('lanes').children].map(laneHandles);
+  lastPanelHtml = ''; lastQueueHtml = ''; captionShown = null; lastDetail.length = 0;
+  paintShortcuts();
+  paintProject();
+  paintLiveTitle();
+  paintNotifyTitle();
+  paintRequests();
+  renderPolicy();
+  if (!$('narrator').hidden) clearNarrator(); // a sentence in the old language would be stale
+  render();
+}
+onLangChange(relocalize);
+
+const langSelect = $('lang');
+for (const l of LANGUAGES) langSelect.add(new Option(l.name, l.code));
+langSelect.value = getLang();
+langSelect.addEventListener('change', () => {
+  setLang(langSelect.value, { store });
+  announce(t('lang.changed', { language: LANGUAGES.find((l) => l.code === getLang()).name }));
+});
+applyBrand();
 
 initPresenter({ announce });
 initTour({ announce });

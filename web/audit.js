@@ -1,8 +1,10 @@
 import { changedFiles } from './summary.js';
 import { describePolicy } from './policy.js';
+import { t } from './i18n.js';
 
-const AGENT = { requirement: 'Request', planner: 'Planner agent', coder: 'Coder agent', tester: 'Tester agent', security: 'Security agent', deployer: 'Deployer agent' };
-const agent = (stage) => AGENT[stage] ?? 'Factory';
+const agent = (stage) => (['requirement', 'planner', 'coder', 'tester', 'security', 'deployer'].includes(stage) ? t(`agent.long.${stage}`) : t('agent.factory'));
+const OUTCOMES = { deployed: 1, merged: 1, rejected: 1, failed: 1, stopped: 1 };
+const CONFLICT_STATUS = { open: 1, merging: 1, resolved: 1, merged: 1 };
 const secs = (ms) => Math.round(ms / 100) / 10;
 
 function laneRows(title, events) {
@@ -10,30 +12,30 @@ function laneRows(title, events) {
   const add = (e, actor, action) => rows.push({ item: title, seconds: secs(e.at), actor, action });
   for (const e of events) {
     if (e.type === 'stage') {
-      if (e.status === 'running') add(e, agent(e.stage), 'started');
-      else if (e.status === 'failed') add(e, agent(e.stage), 'reported failures');
+      if (e.status === 'running') add(e, agent(e.stage), t('audit.started'));
+      else if (e.status === 'failed') add(e, agent(e.stage), t('audit.reportedFailures'));
     } else if (e.type === 'output') {
       if (e.kind === 'diff') {
         const files = changedFiles(e.content);
-        add(e, agent(e.stage), files.length ? `changed ${files.join(', ')}` : 'changed code');
+        add(e, agent(e.stage), files.length ? t('audit.changedFiles', { files: files.join(', ') }) : t('audit.changedCode'));
       } else if (e.kind === 'tests') add(e, agent(e.stage), String(e.content));
       else if (e.kind === 'deploy') add(e, agent(e.stage), String(e.content));
       else if (e.kind === 'findings') {
         const list = String(e.content).split('\n').map((l) => l.replace(/^[-*\s]+/, '').trim()).filter((l) => /^(high|medium|low):/i.test(l));
         const high = list.filter((l) => /^high:/i.test(l)).length;
-        add(e, agent(e.stage), list.length ? `reported ${list.length} finding${list.length === 1 ? '' : 's'}${high ? ` (${high} high)` : ''}` : 'reported no serious findings');
+        add(e, agent(e.stage), list.length ? `${t(list.length === 1 ? 'audit.findings.one' : 'audit.findings.other', { count: list.length })}${high ? t('audit.findings.high', { high }) : ''}` : t('audit.findings.none'));
       }
     } else if (e.type === 'gate') {
-      if (e.status === 'waiting') add(e, 'Factory', `waiting for a person to approve${e.approvals ? ` (approval ${e.approvals.have + 1} of ${e.approvals.need})` : ''}`);
-      else if (e.status === 'approved') add(e, 'A person', 'approved');
-      else if (e.status === 'rejected') add(e, 'A person', 'rejected');
-      else if (e.status === 'merged') add(e, 'Factory', 'merged this item into another before shipping');
+      if (e.status === 'waiting') add(e, t('agent.factory'), `${t('audit.waiting')}${e.approvals ? t('audit.approvalOf', { have: e.approvals.have + 1, need: e.approvals.need }) : ''}`);
+      else if (e.status === 'approved') add(e, t('agent.person'), t('audit.approved'));
+      else if (e.status === 'rejected') add(e, t('agent.person'), t('audit.rejected'));
+      else if (e.status === 'merged') add(e, t('agent.factory'), t('audit.gateMerged'));
     } else if (e.type === 'clarify') {
-      if (e.status === 'asking') add(e, 'Clarifier agent', `asked ${e.questions.length} question${e.questions.length === 1 ? '' : 's'}: ${e.questions.join(' ')}`);
-      else if (e.status === 'answered') add(e, 'A person', `answered: ${(e.answers ?? []).map((a) => `${a.question} ${a.answer || '(no answer)'}`).join(' | ')}`);
-      else if (e.status === 'skipped') add(e, 'A person', 'skipped the questions');
-    } else if (e.type === 'error') add(e, 'Factory', `error: ${e.message}`);
-    else if (e.type === 'end') add(e, 'Factory', `item ended as ${e.outcome}`);
+      if (e.status === 'asking') add(e, t('agent.clarifier'), t(e.questions.length === 1 ? 'audit.asked.one' : 'audit.asked.other', { count: e.questions.length, questions: e.questions.join(' ') }));
+      else if (e.status === 'answered') add(e, t('agent.person'), t('audit.answered', { answers: (e.answers ?? []).map((a) => `${a.question} ${a.answer || t('audit.noAnswer')}`).join(' | ') }));
+      else if (e.status === 'skipped') add(e, t('agent.person'), t('audit.skipped'));
+    } else if (e.type === 'error') add(e, t('agent.factory'), t('audit.error', { message: e.message }));
+    else if (e.type === 'end') add(e, t('agent.factory'), t('audit.ended', { outcome: e.outcome in OUTCOMES ? t(`audit.outcome.${e.outcome}`) : e.outcome }));
   }
   return rows;
 }
@@ -41,13 +43,13 @@ function laneRows(title, events) {
 // Every recorded action in a batch as plain rows: item, seconds since that item started, who, what.
 export function auditEntries(batch) {
   const rows = (batch.lanes ?? []).flatMap((l) => [
-    ...(l.revertOf !== undefined && batch.lanes[l.revertOf] ? [{ item: l.title, seconds: 0, actor: 'Factory', action: `opened to undo "${batch.lanes[l.revertOf].title}" after it was reported broken` }] : []),
+    ...(l.revertOf !== undefined && batch.lanes[l.revertOf] ? [{ item: l.title, seconds: 0, actor: t('agent.factory'), action: t('audit.revertOpened', { title: batch.lanes[l.revertOf].title }) }] : []),
     ...laneRows(l.title, l.events),
   ]);
-  const name = (i) => batch.lanes[i]?.title ?? `item ${i + 1}`;
-  for (const w of batch.warnings ?? []) rows.push({ item: w.runs.map(name).join(' and '), seconds: 0, actor: 'Factory', action: `early warning: ${w.reason || 'the plans overlap'}` });
+  const name = (i) => batch.lanes[i]?.title ?? t('audit.itemN', { n: i + 1 });
+  for (const w of batch.warnings ?? []) rows.push({ item: w.runs.map(name).join(t('audit.and')), seconds: 0, actor: t('agent.factory'), action: t('audit.earlyWarning', { reason: w.reason || t('audit.plansOverlap') }) });
   for (const c of batch.conflicts ?? []) {
-    rows.push({ item: c.runs.map(name).join(' and '), seconds: 0, actor: 'Factory', action: `conflict found in ${c.files.join(', ') || 'shared code'}; now ${c.status}${c.keep ? ` (${c.keep})` : ''}` });
+    rows.push({ item: c.runs.map(name).join(t('audit.and')), seconds: 0, actor: t('agent.factory'), action: t('audit.conflictFound', { files: c.files.join(', ') || t('audit.sharedCode'), status: c.status in CONFLICT_STATUS ? t(`audit.conflictStatus.${c.status}`) : c.status, keep: c.keep ? ` (${c.keep in CONFLICT_STATUS ? t(`audit.conflictStatus.${c.keep}`) : c.keep})` : '' }) });
   }
   return rows;
 }
