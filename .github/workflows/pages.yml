@@ -24,7 +24,7 @@ jobs:
           node-version: 22
       - run: npm test
 
-  # Browser tests at desktop and mobile widths. They do not gate the deploy yet; make them required once stable.
+  # Browser tests in Chromium, Firefox and WebKit. They do not gate the deploy yet; make them required once stable.
   e2e:
     runs-on: ubuntu-latest
     steps:
@@ -33,7 +33,7 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install --with-deps chromium firefox webkit
       - run: npm run test:e2e
       - uses: actions/upload-artifact@v4
         if: always()
