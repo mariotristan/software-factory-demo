@@ -217,6 +217,11 @@ This runs the real pipeline on the canned request and saves it to `web/recording
 
 **Browser tests.** `npm run test:e2e` drives the page in a real browser at desktop (1100px) and mobile (420px) widths, using only the recorded scenarios, so no API key is needed. First run `npx playwright install chromium`, or point at a browser you already have with `PW_CHANNEL=chrome npm run test:e2e` (or `msedge`). They cover first load, running and approving, the security self-fix lane, the conflict scenario, Reset, Animations off, a blocked sprite image, and the switches. In CI they run as a separate `e2e` job that uploads the report and screenshots, and they do not block the deploy yet. Playwright is a dev-only dependency; the app itself still has none.
 
+**Visual regression.** `e2e/visual.spec.js` takes full-page screenshots (`toHaveScreenshot`) of the Intro, Set up and Settings screens at 1100, 420 and 320px wide, each in light and dark. Animations and transitions are off, and the tab badge is masked. Baselines are PNGs in `e2e/__screenshots__/`, named with the platform. Only the Linux ones, made on GitHub Actions so fonts match CI, are committed; macOS/Windows baselines are git-ignored. When your platform has no baselines (for example a Mac), the spec skips instead of failing.
+- Check: `npm run test:visual` (runs in the `e2e` CI job too). A layout change fails with expected, actual and diff images in `playwright-report/` and `test-results/`, which CI uploads.
+- Update after an intended change: run the **Update visual baselines** workflow (Actions tab, `workflow_dispatch`) on your branch. It regenerates the Linux screenshots and commits them to that branch; review the changed PNGs in the pull request diff like any other change. Locally, `npm run test:visual:update` writes baselines for your own platform, which is handy to try the spec but is not committed.
+- Port 4173 busy? Set `PW_PORT=4290` for any e2e command.
+
 **Unit and server tests.**
 
 ```bash

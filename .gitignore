@@ -7,3 +7,5 @@ playwright-report/
 factory.config.json
 factory.project.json
 __pycache__/
+e2e/__screenshots__/**/*-darwin.png
+e2e/__screenshots__/**/*-win32.png
