@@ -1,30 +1,9 @@
-import { AGENT_NAMES, AGENT_LABELS, OPTIONAL_AGENTS, MODELS, MAX_INSTRUCTIONS, TOKEN_RANGE, DEFAULT_SETTINGS, validateSettings, changedFields, toConfig } from './settings.js';
+import { AGENT_NAMES, MAX_INSTRUCTIONS, DEFAULT_SETTINGS, validateSettings, toConfig } from './settings.js';
+import { STRINGS, sections, allFields, getValue as get, setValue as set, differs, customisedSummary, summaryText, matchingPaths, visibleSections, filterMessage } from './settings-view.js';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const idOf = (path) => `f-${path.replace(/\./g, '-')}`;
-
-const RULES = [
-  { path: 'maxFixes', label: 'Fix attempts', kind: 'number', min: 0, max: 5, help: 'How many times the coding agent may fix its own work after the tests fail, 0 to 5. At 0 an item stops at the first failure.' },
-  { path: 'securityBlocksOn', label: 'Security strictness', kind: 'select', options: [['high', 'Stop for serious (high) findings'], ['medium', 'Stop for medium and serious findings']], help: 'With serious only, a medium finding goes back to the coder once.' },
-  { path: 'approvals', label: 'Approvals', kind: 'select', options: [['1', 'One person approves'], ['2', 'Two approvals'], ['auto', 'Automatic when nothing was found']], help: 'Automatic ships a clean item by itself. Anything with a finding still waits for a person.' },
-  { path: 'maxParallel', label: 'Items at once', kind: 'number', min: 1, max: 4, help: 'How many items work at the same time, 1 to 4.' },
-];
-
-const PULL_REQUEST = [
-  { path: 'pullRequest.enabled', label: 'Pull requests', kind: 'check', checkLabel: 'Open a pull request after approval', help: 'Off means the deploy is the simulated one. On, the deployer opens a pull request and never merges it.' },
-  { path: 'pullRequest.repo', label: 'Sandbox repository', kind: 'line', help: 'owner/name, for example acme/sandbox. Use a throwaway repository: a branch is created and files are committed to it.' },
-  { path: 'pullRequest.base', label: 'Base branch', kind: 'line', help: 'The branch the pull request is opened against, for example main.' },
-];
-
-const get = (s, path) => (path.startsWith('agents.') ? path.split('.').slice(1).reduce((o, k) => o[k], s.agents)
-  : path.startsWith('pullRequest.') ? s.pullRequest[path.split('.')[1]] : s.policy[path]);
-const set = (s, path, v) => {
-  if (path.startsWith('pullRequest.')) { s.pullRequest[path.split('.')[1]] = v; return; }
-  if (!path.startsWith('agents.')) { s.policy[path] = v; return; }
-  const [, name, key] = path.split('.');
-  s.agents[name][key] = v;
-};
 
 function control(f, value, disabled) {
   const id = idOf(f.path);
@@ -33,7 +12,6 @@ function control(f, value, disabled) {
   if (f.kind === 'number') return `<input type="number" ${base} min="${f.min}" max="${f.max}" step="${f.step ?? 1}" value="${Number.isFinite(value) ? value : ''}">`;
   if (f.kind === 'text') return `<textarea ${base} rows="3">${esc(value)}</textarea>`;
   if (f.kind === 'line') return `<input type="text" ${base} value="${esc(value)}" autocomplete="off" spellcheck="false">`;
-  if (f.kind === 'line') return `<input type="text" ${base} value="${esc(value)}" autocomplete="off" spellcheck="false">`;
   return `<label class="check"><input type="checkbox" ${base}${value ? ' checked' : ''}> ${esc(f.checkLabel)}</label>`;
 }
 
@@ -41,20 +19,14 @@ function fieldHtml(f, value, disabled) {
   const id = idOf(f.path);
   const label = f.kind === 'check' ? `<span class="field-label">${esc(f.label)}</span>` : `<label for="${id}" class="field-label">${esc(f.label)}</label>`;
   return `<div class="field" data-field="${f.path}">
-    <div class="field-head">${label} <span class="pill note changed" hidden>Changed from default</span></div>
+    <div class="field-head">${label} <span class="pill note changed" hidden>${esc(STRINGS.changedPill)}</span>
+      <button type="button" class="linkish reset-one" data-reset="${f.path}" aria-label="${esc(STRINGS.resetOneLabel(f.label, f.section))}" hidden${disabled ? ' disabled' : ''}>${esc(STRINGS.resetOne)}</button></div>
     ${control(f, value, disabled)}
     <p class="muted field-help" id="h-${id}">${esc(f.help ?? '')}${f.kind === 'text' ? ` <span class="counter" data-counter="${f.path}"></span>` : ''}</p>
     ${f.kind === 'text' ? '<p class="muted format-note">The built-in reply format is fixed. It always applies after your instructions, so they cannot break how the agent answers.</p>' : ''}
     <p class="field-error" id="e-${id}" hidden></p>
   </div>`;
 }
-
-const agentFields = (name) => [
-  { path: `agents.${name}.model`, label: 'Model', kind: 'select', options: MODELS.map((m) => [m.id, m.label]), help: '' },
-  { path: `agents.${name}.instructions`, label: 'Extra instructions', kind: 'text', help: `Added after the built-in prompt. Up to ${MAX_INSTRUCTIONS} characters.` },
-  { path: `agents.${name}.maxTokens`, label: 'Longest reply (tokens)', kind: 'number', min: TOKEN_RANGE[0], max: TOKEN_RANGE[1], step: 128, help: `${TOKEN_RANGE[0]} to ${TOKEN_RANGE[1]}.` },
-  ...(OPTIONAL_AGENTS.includes(name) ? [{ path: `agents.${name}.enabled`, label: 'Switch', kind: 'check', checkLabel: 'Run this agent', help: name === 'comparer' ? 'Off means no early overlap warning.' : name === 'clarifier' ? 'On means a vague request pauses for one or two questions before planning. Off by default.' : 'Off means the security review step is skipped.' }] : []),
-];
 
 // Builds the Settings tab. `onSettings(settings)` is told about every settings object the page should use
 // (the saved ones, or the defaults when there is no server to ask).
@@ -71,13 +43,21 @@ export function initSettings({ announce = () => {}, onSettings = () => {}, saveF
   const summary = document.getElementById('settings-summary');
   const problems = document.getElementById('settings-problems');
 
+  const secs = sections();
+  const FIELDS = allFields();
+  const search = document.getElementById('settings-search');
+  const filterCount = document.getElementById('settings-filter-count');
+  const customList = document.getElementById('settings-customised');
+  const clearBtn = document.getElementById('settings-search-clear');
+
   function build() {
-    const fields = (list) => list.map((f) => fieldHtml(f, get(draft, f.path), readOnly)).join('');
+    const fields = (list, section) => list.map((f) => fieldHtml({ ...f, section }, get(draft, f.path), readOnly)).join('');
+    const [rules, pr, ...agentSecs] = secs;
     root.innerHTML = `
-      <fieldset class="settings-group"><legend>Factory rules</legend><div class="field-grid">${fields(RULES)}</div></fieldset>
-      <fieldset class="settings-group"><legend>Pull requests</legend><div class="field-grid">${fields(PULL_REQUEST)}</div>
+      <fieldset class="settings-group" data-section="${rules.id}"><legend>${esc(rules.title)}</legend><div class="field-grid">${fields(rules.fields, rules.title)}</div></fieldset>
+      <fieldset class="settings-group" data-section="${pr.id}"><legend>${esc(pr.title)}</legend><div class="field-grid">${fields(pr.fields, pr.title)}</div>
         <p class="muted" id="pr-token-note">${esc(tokenNote)}</p></fieldset>
-      <div class="agent-grid">${AGENT_NAMES.map((n) => `<fieldset class="settings-group agent"><legend>${esc(AGENT_LABELS[n])}</legend>${fields(agentFields(n))}</fieldset>`).join('')}</div>
+      <div class="agent-grid">${agentSecs.map((s) => `<fieldset class="settings-group agent" data-section="${s.id}"><legend>${esc(s.title)}</legend>${fields(s.fields, s.title)}</fieldset>`).join('')}</div>
       <p class="actions">
         <button type="submit" class="primary" id="settings-save"${readOnly ? ' disabled' : ''}>Save</button>
         <button type="button" id="settings-discard"${readOnly ? ' disabled' : ''}>Discard changes</button>
@@ -88,24 +68,45 @@ export function initSettings({ announce = () => {}, onSettings = () => {}, saveF
     refresh();
   }
 
-  function fieldMeta() {
-    return [...RULES, ...PULL_REQUEST, ...AGENT_NAMES.flatMap(agentFields)];
+  const fieldMeta = () => FIELDS;
+
+  // Shows only the fields the search matches, and says how many that is.
+  function applyFilter() {
+    const query = search?.value ?? '';
+    const matched = matchingPaths(FIELDS, query);
+    for (const f of FIELDS) {
+      const wrap = q(`[data-field="${f.path}"]`);
+      if (wrap) wrap.hidden = !matched.has(f.path);
+    }
+    const visible = new Set(visibleSections(secs, matched));
+    for (const s of secs) {
+      const fs = q(`[data-section="${s.id}"]`);
+      if (fs) fs.hidden = !visible.has(s.id);
+    }
+    if (clearBtn) clearBtn.hidden = !query;
+    if (filterCount) filterCount.textContent = filterMessage(query, matched.size, FIELDS.length);
   }
 
-  // Updates the "Changed" markers, counters and the summary line from the draft.
+  // Updates the "Changed" markers and reset buttons, counters, the summary and the filter from the draft.
   function refresh() {
-    const changed = new Set(changedFields(draft));
-    const different = (path) => get(draft, path) !== get(defaults, path) || (Number.isNaN(get(draft, path)));
-    for (const f of fieldMeta()) {
+    for (const f of FIELDS) {
       const wrap = q(`[data-field="${f.path}"]`);
-      if (wrap) wrap.querySelector('.changed').hidden = !(changed.has(f.path) || different(f.path));
+      if (!wrap) continue;
+      const d = differs(draft, defaults, f.path);
+      wrap.querySelector('.changed').hidden = !d;
+      wrap.querySelector('.reset-one').hidden = !d;
     }
     for (const n of AGENT_NAMES) {
       const c = q(`[data-counter="agents.${n}.instructions"]`);
       if (c) c.textContent = `${draft.agents[n].instructions.length} / ${MAX_INSTRUCTIONS}`;
     }
-    const n = changedFields(draft).length;
-    summary.textContent = n === 0 ? 'No settings differ from the defaults.' : `${n} setting${n === 1 ? '' : 's'} differ${n === 1 ? 's' : ''} from the defaults.`;
+    const items = customisedSummary(FIELDS, draft, defaults);
+    summary.textContent = summaryText(items.length);
+    if (customList) {
+      customList.hidden = items.length === 0;
+      customList.innerHTML = items.length ? `<h3 id="settings-customised-title">${esc(STRINGS.customisedHeading)}</h3><ul aria-labelledby="settings-customised-title">${items.map((i) => `<li><span class="c-name">${esc(i.label)}</span> <span class="muted">(${esc(i.section)})</span>: <strong>${esc(i.value)}</strong> <span class="muted">(${esc(STRINGS.defaultWas(i.defaultValue))})</span> <button type="button" class="linkish" data-jump="${i.path}" aria-label="${esc(STRINGS.jumpToLabel(i.label, i.section))}">${esc(STRINGS.jumpTo)}</button></li>`).join('')}</ul>` : '';
+    }
+    applyFilter();
   }
 
   function fill() { // writes the draft into the controls
@@ -200,6 +201,15 @@ export function initSettings({ announce = () => {}, onSettings = () => {}, saveF
   });
 
   root.addEventListener('click', (ev) => {
+    const one = ev.target.closest('[data-reset]');
+    if (one && !readOnly) {
+      const path = one.dataset.reset;
+      set(draft, path, structuredClone(get(defaults, path)));
+      fill();
+      q(`#${idOf(path)}`)?.focus(); // the button hides itself, so keep the keyboard where it was
+      announce(STRINGS.resetOneDone(FIELDS.find((f) => f.path === path).label));
+      return;
+    }
     const id = ev.target.id;
     if (id === 'settings-discard') { draft = clone(saved); fill(); announce('Changes discarded.'); }
     if (id === 'settings-reset') { draft = clone(defaults); fill(); announce('Every setting is back at its default. Press Save to keep that.'); }
@@ -229,6 +239,18 @@ export function initSettings({ announce = () => {}, onSettings = () => {}, saveF
     draft = clone(settings);
     fill();
     announce('Loaded from the file. Press Save to keep these settings.');
+  });
+
+  search?.addEventListener('input', applyFilter);
+  search?.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && search.value) { search.value = ''; applyFilter(); } });
+  clearBtn?.addEventListener('click', () => { search.value = ''; applyFilter(); search.focus(); });
+  customList?.addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-jump]');
+    if (!b) return;
+    if (search.value) { search.value = ''; applyFilter(); }
+    const el = q(`#${idOf(b.dataset.jump)}`);
+    el?.scrollIntoView({ block: 'center' });
+    el?.focus();
   });
 
   async function load() {

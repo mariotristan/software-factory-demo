@@ -465,6 +465,47 @@ test('Settings: Discard changes and Reset to defaults', async ({ page }) => {
   await expect(page.locator('#settings-summary')).toHaveText('No settings differ from the defaults.');
 });
 
+test('Settings: summary lists what is customised, and one click resets a single setting', async ({ page }) => {
+  await mockSettings(page, { initial: { maxFixes: 1, approvals: 'auto' } });
+  await page.goto('/');
+  await page.getByRole('tab', { name: 'Settings' }).click();
+  await expect(page.locator('#settings-summary')).toHaveText('2 settings differ from the defaults.');
+  await expect(page.locator('#settings-customised li')).toHaveCount(2);
+  await expect(page.locator('#settings-customised')).toContainText('Fix attempts');
+  await expect(page.locator('#settings-customised')).toContainText('default 2');
+  await expect(page.locator('[data-field=maxParallel] .reset-one')).toBeHidden();
+  await page.getByRole('button', { name: 'Reset Fix attempts (Factory rules) to its default' }).click();
+  await expect(page.locator('#f-maxFixes')).toHaveValue('2');
+  await expect(page.locator('#f-maxFixes')).toBeFocused();
+  await expect(page.locator('#settings-summary')).toHaveText('1 setting differs from the defaults.');
+  await expect(page.locator('#settings-customised li')).toHaveCount(1);
+  await expect(page.locator('#f-approvals')).toHaveValue('auto'); // the other one is untouched
+});
+
+test('Settings: search filters the fields, announces the count, and every setting is reachable again when cleared', async ({ page }) => {
+  const state = await mockSettings(page);
+  await page.goto('/');
+  await page.getByRole('tab', { name: 'Settings' }).click();
+  await expect(page.locator('#settings-filter-count')).toHaveAttribute('role', 'status');
+  const total = await page.locator('#settings-form .field').count();
+  await page.getByLabel('Find a setting').fill('base branch');
+  await expect(page.locator('#settings-filter-count')).toHaveText(`1 of ${total} settings matches your search.`);
+  await expect(page.locator('#f-pullRequest-base')).toBeVisible();
+  await expect(page.locator('#f-maxFixes')).toBeHidden();
+  await expect(page.locator('[data-section=agents\\.coder]')).toBeHidden();
+  await page.getByLabel('Find a setting').fill('nothing like this');
+  await expect(page.locator('#settings-filter-count')).toHaveText('No settings match your search.');
+  await page.getByLabel('Find a setting').press('Escape');
+  await expect(page.locator('#settings-filter-count')).toHaveText(`Showing all ${total} settings.`);
+  await expect(page.locator('#settings-form .field:visible')).toHaveCount(total);
+  // a filtered setting still saves as before
+  await page.getByLabel('Find a setting').fill('fix attempts');
+  await page.fill('#f-maxFixes', '3');
+  await page.click('#settings-save');
+  await expect(page.locator('#settings-summary')).toContainText('Saved.');
+  expect(state.puts).toEqual([{ maxFixes: 3 }]);
+});
+
 test('Settings: read-only on the recorded demo, and says why', async ({ page }) => {
   await page.route('**/api/settings', (r) => r.fulfill({ status: 404, body: '' }));
   await page.goto('/');

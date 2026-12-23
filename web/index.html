@@ -231,6 +231,14 @@
     <p id="settings-note" class="lead">Loading the settings…</p>
     <p class="muted">Pick a model per agent from a short list. Prices shown in the cost table on Results are illustrative, so use your own rates.</p>
     <p id="settings-summary" class="settings-summary" role="status" aria-live="polite"></p>
+    <div id="settings-customised" class="settings-customised" hidden></div>
+    <div class="settings-search">
+      <label for="settings-search" class="field-label">Find a setting</label>
+      <input type="search" id="settings-search" autocomplete="off" spellcheck="false" aria-describedby="settings-search-hint settings-filter-count">
+      <button type="button" id="settings-search-clear" hidden>Clear search</button>
+      <p class="muted" id="settings-search-hint">Searches names, help text and section titles. Escape clears it.</p>
+      <p class="muted" id="settings-filter-count" role="status" aria-live="polite"></p>
+    </div>
     <p id="settings-problems" class="field-error" role="alert" hidden></p>
     <form id="settings-form" novalidate></form>
   </section>

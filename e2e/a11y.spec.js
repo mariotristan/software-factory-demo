@@ -118,6 +118,21 @@ test('none on the Settings tab', async ({ page }) => {
   await scan(page, 'on the settings tab');
 });
 
+test('none on the Settings tab with customised values, a search and no matches', async ({ page }) => {
+  await start(page);
+  await page.getByRole('tab', { name: 'Settings' }).click();
+  await expect(page.locator('#settings-note')).toContainText('factory.config.json');
+  await page.fill('#f-maxFixes', '0');
+  await expect(page.locator('#settings-customised li')).toHaveCount(1);
+  await scan(page, 'on the settings tab with a customised value');
+  await page.getByLabel('Find a setting').fill('planner');
+  await expect(page.locator('#f-agents-coder-model')).toBeHidden();
+  await scan(page, 'on the settings tab while filtered');
+  await page.getByLabel('Find a setting').fill('zzzz');
+  await expect(page.locator('#settings-filter-count')).toHaveText('No settings match your search.');
+  await scan(page, 'on the settings tab with no matches');
+});
+
 test('none on the Settings tab with errors showing', async ({ page }) => {
   await start(page);
   await page.getByRole('tab', { name: 'Settings' }).click();
