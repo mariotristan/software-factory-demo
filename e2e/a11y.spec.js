@@ -183,3 +183,10 @@ test('none after a rollback has been started', async ({ page }) => {
   await page.getByRole('tab', { name: 'Results' }).click();
   await scan(page, 'on Results with a rollback row');
 });
+
+test('none with the keyboard shortcuts list open', async ({ page }) => {
+  await start(page);
+  await page.keyboard.press('?');
+  await expect(page.locator('#shortcuts')).toBeVisible();
+  await scan(page, 'with the shortcuts list open');
+});

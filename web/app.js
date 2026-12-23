@@ -2,6 +2,8 @@ import { loadRecording, replay, loadScenario, replayAll } from './player.js';
 import { requestText, STAGE_IDS, initialBatch, addLane, reduceBatch, batchSummary, splitRequirements, blockedLanes, corrections, unfinishedLanes } from './state.js';
 import { toTeam } from './panel.js';
 import { narrationFor } from './narrator.js';
+import { createSpeaker } from './speech.js';
+import { shortcutFor, firstWaiting, SHORTCUTS } from './shortcuts.js';
 import { INJECTIONS, injectFailure } from './inject.js';
 import { canRollback, revertEvents, revertTitle } from './rollback.js';
 import { diffHtml } from './diff.js';
@@ -577,23 +579,19 @@ let narratorLines = {};
 let narratorOn = false;
 let speakOn = false;
 fetch('narrator.json').then((r) => (r.ok ? r.json() : {})).then((j) => { narratorLines = j; }).catch(() => {});
-const canSpeak = typeof speechSynthesis !== 'undefined' && typeof SpeechSynthesisUtterance !== 'undefined';
+const speaker = createSpeaker(globalThis.speechSynthesis, globalThis.SpeechSynthesisUtterance, { lang: document.documentElement.lang || 'en' });
 function narrate(text) {
   if (!narratorOn || !text) return;
   $('narrator').hidden = false;
   $('narrator-text').textContent = text;
-  if (speakOn && canSpeak) {
-    speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    u.rate = Math.min(1.6, 0.95 + 0.2 * (speedFactor() - 1));
-    speechSynthesis.speak(u);
-  }
+  if (speakOn) speaker.speak(text, { rate: 0.95 + 0.2 * (speedFactor() - 1) });
 }
 function clearNarrator() {
   $('narrator').hidden = true;
   $('narrator-text').textContent = '';
-  if (canSpeak) speechSynthesis.cancel();
+  speaker.stop();
 }
+addEventListener('pagehide', () => speaker.stop()); // never keep talking after the page is gone
 
 function apply(e) {
   if (e.type === 'conflict') {
@@ -1105,12 +1103,13 @@ addEventListener('resize', () => render());
 const savedFlag = (key) => { try { return localStorage.getItem(key) === 'on'; } catch { return false; } };
 const saveFlag = (key, on) => { try { localStorage.setItem(key, on ? 'on' : 'off'); } catch { /* storage blocked */ } };
 narratorOn = savedFlag('sf-narrator');
-speakOn = canSpeak && savedFlag('sf-narrator-speak');
+speakOn = speaker.supported && savedFlag('sf-narrator-speak');
 $('narrator-on').checked = narratorOn;
 $('narrator-speak').checked = speakOn;
-$('speak-label').hidden = !canSpeak;
+// Read aloud shows only once the browser has a voice (some report them late, some never do).
+speaker.onVoices((ready) => { $('speak-label').hidden = !ready; if (!ready) speaker.stop(); });
 $('narrator-on').addEventListener('change', () => { narratorOn = $('narrator-on').checked; saveFlag('sf-narrator', narratorOn); if (!narratorOn) clearNarrator(); });
-$('narrator-speak').addEventListener('change', () => { speakOn = $('narrator-speak').checked; saveFlag('sf-narrator-speak', speakOn); if (!speakOn && canSpeak) speechSynthesis.cancel(); });
+$('narrator-speak').addEventListener('change', () => { speakOn = $('narrator-speak').checked; saveFlag('sf-narrator-speak', speakOn); if (!speakOn) speaker.stop(); });
 
 let savedSound = null;
 try { savedSound = localStorage.getItem('sf-sound'); } catch { /* storage blocked */ }
@@ -1136,6 +1135,30 @@ addEventListener('keydown', (ev) => {
   $('sound').checked = !$('sound').checked;
   $('sound').dispatchEvent(new Event('change'));
   announce($('sound').checked ? 'Sounds on.' : 'Sounds muted.');
+});
+// ---------- keyboard shortcuts (single keys; never while typing) ----------
+function decideFirstWaiting(approved) {
+  const i = firstWaiting(batch.lanes);
+  if (i < 0) { announce('Nothing is waiting for you.'); return; }
+  if (approved && blockedLanes(batch).has(i)) { announce('Resolve the conflict first.'); return; }
+  decide(i, approved);
+}
+$('shortcuts-body').innerHTML = SHORTCUTS.map((x) => `<tr><td><kbd>${esc(x.keys)}</kbd></td><td>${esc(x.what)}</td></tr>`).join('');
+for (const b of document.querySelectorAll('[data-print]')) b.addEventListener('click', () => print());
+const helpDialog = $('shortcuts');
+const openHelp = () => { if (!helpDialog.open) helpDialog.showModal(); };
+$('shortcuts-open').addEventListener('click', openHelp);
+$('shortcuts-close').addEventListener('click', () => helpDialog.close());
+helpDialog.addEventListener('click', (ev) => { if (ev.target === helpDialog) helpDialog.close(); }); // click on the backdrop
+addEventListener('keydown', (ev) => {
+  if (helpDialog.open) return; // the dialog handles Escape itself
+  const act = shortcutFor(ev);
+  if (!act) return;
+  if (act.do === 'help') { ev.preventDefault(); openHelp(); }
+  else if (act.do === 'approve') decideFirstWaiting(true);
+  else if (act.do === 'reject') decideFirstWaiting(false);
+  else if (act.do === 'start') { if (!$('run').disabled && !running) $('run').click(); }
+  else if (act.do === 'tab') tabs.show(act.tab);
 });
 if (!canNotify()) {
   $('notify').disabled = true;

@@ -965,3 +965,113 @@ test('rollback drill: Reset clears the revert item, and a new run starts clean',
   await expect(page.locator('.lane')).toHaveCount(2);
   await expect(page.locator('.lane-rollback button:visible')).toHaveCount(0);
 });
+
+test('shortcuts: ? opens the list and Escape closes it, number keys change tab, keys do nothing while typing', async ({ page }) => {
+  const errors = await open(page, 'intro');
+  await page.keyboard.press('?');
+  await expect(page.locator('#shortcuts')).toBeVisible();
+  await expect(page.locator('#shortcuts-body tr')).not.toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#shortcuts')).toBeHidden();
+  await page.keyboard.press('4');
+  await expect(page.getByRole('tab', { name: 'Results' })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('tab', { name: 'Set up' }).click();
+  await page.locator('#request-list').scrollIntoViewIfNeeded();
+  await page.selectOption('#scenario', 'three');
+  await page.evaluate(() => document.getElementById('requirement').removeAttribute('hidden'));
+  await page.locator('#requirement').focus();
+  await page.keyboard.type('a x 3 s ?');
+  await expect(page.locator('#shortcuts')).toBeHidden();
+  await expect(page.getByRole('tab', { name: 'Set up' })).toHaveAttribute('aria-selected', 'true');
+  expect(errors).toEqual([]);
+});
+
+test('shortcuts: S starts the run, A approves the first waiting item, X rejects the next', async ({ page }) => {
+  const errors = await open(page);
+  await page.keyboard.press('s');
+  await expect(page.getByRole('tab', { name: /^Run/ })).toHaveAttribute('aria-selected', 'true');
+  const buttons = page.locator('#queue-list button[data-act=approve]');
+  await expect(buttons.first()).toBeVisible();
+  const first = await page.locator('#queue-list li .who').first().textContent();
+  await page.keyboard.press('a');
+  await expect(page.locator('#queue-list li .who').filter({ hasText: first })).toHaveCount(0); // it left the queue
+  await expect(buttons.first()).toBeVisible(); // another item reaches the gate
+  const second = await page.locator('#queue-list li .who').first().textContent();
+  await page.keyboard.press('x');
+  await expect(page.locator('#announcer')).toHaveText(`${second} was stopped by you.`);
+  expect(errors).toEqual([]);
+});
+
+test('shortcuts: A with nothing waiting says so and changes nothing', async ({ page }) => {
+  await open(page);
+  await page.keyboard.press('a');
+  await expect(page.locator('#announcer')).toHaveText('Nothing is waiting for you.');
+});
+
+// A stand-in speech engine: no voices at first (as in Edge), then some arrive; it records what it was asked to say.
+const FAKE_SPEECH = () => {
+  const calls = [];
+  const listeners = [];
+  const synth = {
+    paused: false, voices: [],
+    getVoices() { return this.voices; },
+    speak(u) { calls.push({ say: u.text, lang: u.lang }); },
+    cancel() { calls.push({ cancel: true }); }, resume() {},
+    addEventListener(n, fn) { if (n === 'voiceschanged') listeners.push(fn); },
+  };
+  window.SpeechSynthesisUtterance = function (t) { this.text = t; };
+  Object.defineProperty(window, 'speechSynthesis', { value: synth, configurable: true });
+  window.__speech = { calls, giveVoices() { synth.voices = [{ name: 'Test', lang: 'en-US', localService: true }]; listeners.forEach((f) => f()); } };
+};
+
+test('read aloud: shown only once the browser has a voice, speaks the narrator, and stops on Reset', async ({ page }) => {
+  await page.addInitScript(FAKE_SPEECH);
+  await open(page);
+  await expect(page.locator('#speak-label')).toBeHidden(); // no voices yet
+  await page.evaluate(() => window.__speech.giveVoices());
+  await expect(page.locator('#speak-label')).toBeVisible();
+  await page.check('#narrator-on');
+  await page.check('#narrator-speak');
+  await page.getByRole('button', { name: 'Run pipeline' }).click();
+  await expect.poll(() => page.evaluate(() => window.__speech.calls.filter((c) => c.say).length)).toBeGreaterThan(0);
+  const spoken = await page.evaluate(() => window.__speech.calls.find((c) => c.say));
+  expect(spoken.say).toMatch(/:/);
+  expect(spoken.lang).toBe('en');
+  await page.evaluate(() => { window.__speech.calls.length = 0; });
+  await page.getByRole('button', { name: 'Reset' }).click();
+  await expect.poll(() => page.evaluate(() => window.__speech.calls.some((c) => c.cancel))).toBe(true);
+});
+
+test('read aloud: a browser with no speech support hides the option and still runs', async ({ page }) => {
+  await page.addInitScript(() => { delete window.SpeechSynthesisUtterance; Object.defineProperty(window, 'speechSynthesis', { value: undefined, configurable: true }); });
+  const errors = await open(page);
+  await expect(page.locator('#speak-label')).toBeHidden();
+  await page.check('#narrator-on');
+  await page.getByRole('button', { name: 'Run pipeline' }).click();
+  await expect(page.locator('#narrator-text')).toContainText(/:/);
+  expect(errors).toEqual([]);
+});
+
+test('print: only the page content shows, as a light document, whatever the screen theme', async ({ page }) => {
+  await open(page);
+  await page.getByRole('tab', { name: 'Results' }).click();
+  await expect(page.locator('[data-print]:visible')).toHaveCount(1);
+  await page.emulateMedia({ media: 'print', colorScheme: 'dark' });
+  await expect(page.locator('header.top')).toBeHidden();
+  await expect(page.locator('.tabs')).toBeHidden();
+  await expect(page.locator('#view-results [data-print]')).toBeHidden();
+  await expect(page.locator('#shipped')).toBeVisible();
+  const colors = await page.evaluate(() => ({ bg: getComputedStyle(document.body).backgroundColor, text: getComputedStyle(document.querySelector('#shipped h2')).color }));
+  expect(colors.bg).toBe('rgb(255, 255, 255)');
+  expect(colors.text).toBe('rgb(0, 0, 0)');
+});
+
+test('print: the Print button on Results and Audit trail calls the browser print', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => { window.__printed = 0; window.print = () => { window.__printed++; }; });
+  await page.getByRole('tab', { name: 'Results' }).click();
+  await page.locator('#view-results [data-print]').click();
+  await page.getByRole('tab', { name: 'Audit trail' }).click();
+  await page.locator('#view-audit [data-print]').click();
+  expect(await page.evaluate(() => window.__printed)).toBe(2);
+});
