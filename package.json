@@ -7,7 +7,9 @@
     "test": "node --test \"web/test/*.test.js\" \"server/test/*.test.js\"",
     "sample:test": "node --test \"sample-app/test/*.test.js\"",
     "start": "node server/server.js",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:visual": "playwright test e2e/visual.spec.js",
+    "test:visual:update": "VISUAL_UPDATE=1 playwright test e2e/visual.spec.js --update-snapshots"
   },
   "engines": {
     "node": ">=22"

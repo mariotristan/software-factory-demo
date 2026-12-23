@@ -2,7 +2,6 @@ import { defineConfig } from '@playwright/test';
 
 // Recorded scenarios only, so no API key is needed. Locally: PW_CHANNEL=msedge (or chrome) uses an installed browser.
 const channel = process.env.PW_CHANNEL || undefined; // applies to the Chromium projects only
-
 const port = process.env.PW_PORT || '4173'; // set PW_PORT when something else already uses 4173
 
 export default defineConfig({
@@ -13,6 +12,8 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   outputDir: 'test-results',
+  // Baselines live in e2e/__screenshots__ with the platform in the name; only the Linux ones from CI are committed.
+  snapshotPathTemplate: '{testDir}/__screenshots__/{testFilePath}/{arg}-{platform}{ext}',
   use: { baseURL: `http://127.0.0.1:${port}`, screenshot: 'only-on-failure', trace: 'retain-on-failure' },
   webServer: { command: 'node server/server.js', url: `http://127.0.0.1:${port}/api/status`, env: { PORT: port }, reuseExistingServer: !process.env.CI },
   projects: [
