@@ -11,7 +11,11 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   outputDir: 'test-results',
-  use: { baseURL: 'http://127.0.0.1:4173', channel, screenshot: 'only-on-failure', trace: 'retain-on-failure' },
+  use: {
+    baseURL: 'http://127.0.0.1:4173', channel,
+    // The first-run tour is off for every test except e2e/tour.spec.js, which starts with empty storage.
+    storageState: { cookies: [], origins: [{ origin: 'http://127.0.0.1:4173', localStorage: [{ name: 'sf-tour', value: 'done' }] }] }, screenshot: 'only-on-failure', trace: 'retain-on-failure',
+  },
   webServer: { command: 'node server/server.js', url: 'http://127.0.0.1:4173/api/status', env: { PORT: '4173' }, reuseExistingServer: !process.env.CI },
   projects: [
     { name: 'desktop', use: { viewport: { width: 1100, height: 900 } } },

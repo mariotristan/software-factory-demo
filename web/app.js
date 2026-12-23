@@ -23,6 +23,7 @@ import { captionFor, STAGE_INFO } from './captions.js';
 import { DEFAULT_POLICY, describePolicy } from './policy.js';
 import { initTabs, badgeText } from './tabs.js';
 import { initPresenter } from './presenter-ui.js';
+import { initTour } from './tour-ui.js';
 import { avatarHtml, avatarPosition, STAGE_NAMES, TEAM } from './avatars.js';
 
 const $ = (id) => document.getElementById(id);
@@ -1214,3 +1215,4 @@ fetch('theme.json').then((r) => (r.ok ? r.json() : null)).then((raw) => {
 }).catch(() => {});
 
 initPresenter({ announce });
+initTour({ announce });
