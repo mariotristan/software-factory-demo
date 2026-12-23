@@ -201,7 +201,8 @@ test('failure drill: the tester gives up, a person is told, and the other item s
   await expect(page.locator('#request-list li')).toHaveCount(2);
   await page.click('#run');
   await expect.poll(async () => { await approveAll(page); return page.locator('#m-shipped').textContent(); }).toBe('1/2');
-  await expect(page.locator('.lane').nth(1).locator('.lane-status')).toHaveText(/failed/i);
+  // The label reads "tests failed" while the tester is still retrying and settles on "stopped" when the item ends.
+  await expect(page.locator('.lane').nth(1).locator('.lane-status')).toHaveText('stopped');
   await page.getByRole('tab', { name: 'Results' }).click();
   await expect(page.locator('#shipped-items li').nth(1)).toContainText('Stopped at tester: Still failing after 2 fix attempts. A person needs to look at this.');
   expect(errors).toEqual([]);
@@ -1039,7 +1040,8 @@ test('shortcuts: S starts the run, A approves the first waiting item, X rejects 
   await expect(buttons.first()).toBeVisible(); // another item reaches the gate
   const second = await page.locator('#queue-list li .who').first().textContent();
   await page.keyboard.press('x');
-  await expect(page.locator('#announcer')).toHaveText(`${second} was stopped by you.`);
+  // The announcer line can be replaced by a later "needs your approval" message, so check the item's own status, which stays.
+  await expect(page.locator('.lane').filter({ hasText: second }).locator('.lane-status')).toHaveText('stopped by you');
   expect(errors).toEqual([]);
 });
 
