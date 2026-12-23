@@ -173,6 +173,37 @@ If the key is missing, the Live option explains what to do and Recorded keeps wo
 
 In Live mode, **Start from a ticket** (under the requests) takes pasted ticket text, up to 6000 characters, and the intake agent rewrites it as one request with 2 to 6 acceptance criteria. It is added to the list as a single line, so the planner sees the criteria, and you can edit it before running. The ticket is treated as data, not instructions, and the model's answer is checked and length-limited before it reaches the list. The factory does not open web addresses, so paste the text itself. The endpoint is `POST /api/intake`.
 
+## Use your own project
+
+> **Read this first.** Live mode runs code that a model wrote, on your computer, with your user's permissions, and now it does so on *your* project. The tests run in a throwaway copy with a minimal environment (no API key, no token) and a 30 second limit, but they are **not isolated in a container**: model-written code can still read files your user can read and use your network. Use a project you can afford to break, on a laptop with nothing private on it, and keep container isolation (#6) in mind before anything more serious. The file list and the contents of a few key files are sent to the model provider, so do not point this at code you may not share with it.
+
+By default the agents change the sample orders API. To use a different project, start the server with your folder and the command that runs its tests. These are chosen by whoever starts the server, never by the browser:
+
+```bash
+# a Python project
+npm start -- --app ~/code/my-service --test-command "python3 -m unittest discover -s tests" --writable app/,tests/
+
+# a plain script project, with two files shown to the model first
+npm start -- --app ~/code/greeter --test-command "node tests/run.mjs" --writable lib/,tests/ --key-files lib/greet.mjs
+```
+
+| Option | What it does |
+|---|---|
+| `--app <folder>` | The project. Required, together with `--test-command`. |
+| `--test-command "<command>"` | Run inside the copy, from its top folder, split into words and started directly (**not through a shell**, so no pipes, `&&` or globbing by the shell). Exit code 0 means pass. TAP, pytest and Python unittest output is also read for counts. |
+| `--writable a/,b/,file.py` | The only paths the agents may create or change: folders (ending in `/`) or single files. Default `src/,test/`. The project root, `.git`, `node_modules`, `..` and absolute paths are never allowed, nor are files that look like credentials (`.env`, `*.pem`, `id_rsa`, and so on). |
+| `--key-files a.py,b.py` | Files shown to the model first. Up to 8. README and manifests such as `package.json` or `pyproject.toml` are added automatically, then writable files, smallest first. |
+
+You can put the same settings in `factory.project.json` next to `factory.config.json` (`app`, `testCommand`, `writable`, `keyFiles`; it is not committed, and a flag wins over the file). The server prints the project, the command and the paths when it starts, and the page shows a "Your project" note in Live mode. The recorded demo always shows the sample app.
+
+What the factory does with your folder:
+
+- **Copy.** Each run starts from a fresh copy that leaves out `.git`, `node_modules`, anything in the top-level `.gitignore`, symbolic links and credential-looking files. A project of more than 2000 files or 20 MB (after those exclusions) is refused at start-up and at every run, so a mistyped folder such as your home directory fails fast. Your original folder is never written to: approved changes are not applied to it (use the pull request output for that).
+- **What the model sees.** A file list (up to 200 lines) and key files, at most 6000 characters each and 24,000 in total. Binary files, credential-looking files and any file in which the secret check finds a key are never included. The prompts name the project, the test command and the writable paths, so they no longer talk about the orders API.
+- **Checks.** Every path an agent returns must be inside the writable list, or the run stops as failed. The same list applies to the merge agent and to pull requests.
+
+Not covered yet: the tests of a project that needs more than `PATH` and `HOME` (for example a database or installed packages outside the folder) will fail, because the environment is deliberately minimal (`PYTHONDONTWRITEBYTECODE` is also set). Dependencies must already be installed on the machine, as the copy leaves `node_modules` out. Only the top-level `.gitignore` is read.
+
 ## Record a new run
 
 ```bash

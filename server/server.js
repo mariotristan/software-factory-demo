@@ -8,6 +8,7 @@ import { DEFAULT_POLICY, loadSettings, writeSettings } from './config.js';
 import { DEFAULT_SETTINGS, validateSettings } from '../web/settings.js';
 import { merge, fix, compare, intake } from './agents.js';
 import { createSandbox, assertSafePath } from './sandbox.js';
+import { sampleProject, isTestPath, loadProject, projectOptions, ProjectError } from './project.js';
 import { findConflicts } from './conflicts.js';
 import { openPullRequest } from './github.js';
 
@@ -73,7 +74,8 @@ const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 const HOST_OK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/;
 const clip = (text, n) => (text.length > n ? `${text.slice(0, n)}…` : text);
 
-export function createServer({ llmFactory, srcDir, webDir, policy: policyIn, agents: agentsIn, pullRequest: pullRequestIn, githubToken, githubFetch, configFile }) {
+export function createServer({ llmFactory, srcDir, project: projectIn, webDir, policy: policyIn, agents: agentsIn, pullRequest: pullRequestIn, githubToken, githubFetch, configFile }) {
+  const project = projectIn ?? sampleProject(srcDir); // chosen when the server starts; nothing in a request can change it
   // Changed only by a saved settings request, which is refused while a run is in progress,
   // so a run always finishes under the settings it started with.
   let policy = { ...DEFAULT_POLICY, ...policyIn };
@@ -81,7 +83,7 @@ export function createServer({ llmFactory, srcDir, webDir, policy: policyIn, age
   const prNotReady = () => (pullRequest.enabled && !githubToken ? 'Pull requests are switched on in the settings, but FACTORY_GITHUB_TOKEN is not set.' : null);
   // Set only when pull requests are on: the deployer then opens a pull request instead of the simulated deploy.
   const deliverFor = () => (pullRequest.enabled
-    ? (d) => openPullRequest({ ...d, repo: pullRequest.repo, base: pullRequest.base, token: githubToken, fetchFn: githubFetch })
+    ? (d) => openPullRequest({ ...d, allow: project.writable, repo: pullRequest.repo, base: pullRequest.base, token: githubToken, fetchFn: githubFetch })
     : undefined);
   let agents = agentsIn ? validateSettings({ agents: agentsIn }).settings.agents : validateSettings({}).settings.agents;
   let active = null; // { closed, controller, gates: Map<lane, (approved:boolean)=>void> }
@@ -124,7 +126,7 @@ export function createServer({ llmFactory, srcDir, webDir, policy: policyIn, age
         for (const [j] of earlier) {
           if (run.closed) return;
           const [a, b] = j < i ? [j, i] : [i, j];
-          const verdict = await compare(guardedLlm, { requirements: [requirements[a], requirements[b]], plans: [plans.get(a), plans.get(b)] }, agents.comparer);
+          const verdict = await compare(guardedLlm, { requirements: [requirements[a], requirements[b]], plans: [plans.get(a), plans.get(b)] }, agents.comparer, project);
           if (verdict.overlap && !run.closed) write({ at: Date.now() - run.t0, type: 'conflict', status: 'warning', runs: [a, b], reason: verdict.reason });
         }
       };
@@ -156,6 +158,7 @@ export function createServer({ llmFactory, srcDir, webDir, policy: policyIn, age
         llm: laneLlm,
         requirement,
         srcDir,
+        project,
         signal: laneSignal,
         isStopped: () => lane.stopped,
         askQuestions: (qs) => (run.closed || lane.stopped ? Promise.resolve(null) : new Promise((resolve) => { run.questions.set(i, resolve); run.asked.set(i, qs.length); })),
@@ -235,7 +238,7 @@ export function createServer({ llmFactory, srcDir, webDir, policy: policyIn, age
     try { body = await readJson(req); } catch (err) { return sendJson(res, 400, { error: err.message }); }
     if (typeof body.ticket !== 'string' || !body.ticket.trim() || body.ticket.length > 6000) return sendJson(res, 400, { error: 'Ticket must be 1-6000 characters' });
     try {
-      sendJson(res, 200, await intake(llm, body.ticket.trim(), agents.intake));
+      sendJson(res, 200, await intake(llm, body.ticket.trim(), agents.intake, project));
     } catch (err) {
       sendJson(res, 502, { error: err.message });
     }
@@ -358,13 +361,13 @@ export function createServer({ llmFactory, srcDir, webDir, policy: policyIn, age
       const originals = { ...B.originals, ...A.originals };
       const { files } = await merge(run.llm, {
         requirements: [run.requirements[a], run.requirements[b]], originals, changesA: A.changes, changesB: B.changes,
-      }, agents.merger);
-      for (const f of files) assertSafePath(f.path);
-      sandbox = await createSandbox(srcDir);
+      }, agents.merger, project);
+      for (const f of files) assertSafePath(f.path, project.writable);
+      sandbox = await createSandbox(srcDir, project);
       const written = new Map();
       const apply = async (fs) => { await sandbox.applyFiles(fs); for (const f of fs) written.set(f.path, f.content); };
       // Both lanes' own tests run first, so the merged code has to satisfy both requirements.
-      const tests = [...Object.entries(A.changes), ...Object.entries(B.changes)].filter(([p]) => p.startsWith('test/')).map(([path, content]) => ({ path, content }));
+      const tests = [...Object.entries(A.changes), ...Object.entries(B.changes)].filter(([p]) => isTestPath(p)).map(([path, content]) => ({ path, content }));
       await apply(tests);
       await apply(files);
       for (let attempt = 0; ; attempt++) {
@@ -372,8 +375,8 @@ export function createServer({ llmFactory, srcDir, webDir, policy: policyIn, age
         if (result.failed === 0) break;
         if (attempt >= policy.maxFixes) throw new Error('The merged change still fails its tests.');
         const fixed = await fix(run.llm, `Merge these two requests into one change.\nA: ${run.requirements[a]}\nB: ${run.requirements[b]}`,
-          [...written].map(([path, content]) => ({ path, content })), result.output, agents.fixer);
-        for (const f of fixed.files) assertSafePath(f.path);
+          [...written].map(([path, content]) => ({ path, content })), result.output, agents.fixer, project);
+        for (const f of fixed.files) assertSafePath(f.path, project.writable);
         await apply(fixed.files);
       }
       const merged = Object.fromEntries(written);
@@ -447,7 +450,7 @@ export function createServer({ llmFactory, srcDir, webDir, policy: policyIn, age
   return http.createServer((req, res) => {
     const { pathname } = new URL(req.url, 'http://localhost');
     const route =
-      req.method === 'GET' && pathname === '/api/status' ? async () => sendJson(res, 200, { live: Boolean(llmFactory()), policy, pullRequest: { ...pullRequest, ready: Boolean(githubToken) }, agents: Object.fromEntries(Object.entries(agents).map(([n, a]) => [n, { ...a, instructions: clip(a.instructions, 200) }])) })
+      req.method === 'GET' && pathname === '/api/status' ? async () => sendJson(res, 200, { live: Boolean(llmFactory()), project: project.summary(), policy, pullRequest: { ...pullRequest, ready: Boolean(githubToken) }, agents: Object.fromEntries(Object.entries(agents).map(([n, a]) => [n, { ...a, instructions: clip(a.instructions, 200) }])) })
       : req.method === 'POST' && pathname === '/api/run' ? () => handleRun(req, res)
       : req.method === 'GET' && pathname === '/api/settings' ? async () => sendJson(res, 200, { settings: { policy, pullRequest, agents }, defaults: DEFAULT_SETTINGS, canEdit: Boolean(configFile) })
       : req.method === 'PUT' && pathname === '/api/settings' ? () => handleSettingsPut(req, res)
@@ -477,6 +480,16 @@ if (isMain) {
     console.error(`Cannot start: ${err.message}`);
     process.exit(1);
   }
+  // Optional: your own project instead of the sample app (flags, or factory.project.json). Chosen here, never from the browser.
+  let project;
+  try {
+    const opts = projectOptions({ argv: process.argv.slice(2), file: path.join(root, 'factory.project.json') });
+    project = opts ? await loadProject(opts) : undefined;
+  } catch (err) {
+    if (!(err instanceof ProjectError)) throw err;
+    console.error(`Cannot start: ${err.message}`);
+    process.exit(1);
+  }
   createServer({
     policy: settings.policy,
     agents: settings.agents,
@@ -484,10 +497,15 @@ if (isMain) {
     githubToken: process.env.FACTORY_GITHUB_TOKEN || undefined,
     configFile,
     llmFactory: () => (key ? createLlm(key) : null),
-    srcDir: path.join(root, 'sample-app'),
+    srcDir: project ? project.dir : path.join(root, 'sample-app'),
+    project,
     webDir: path.join(root, 'web'),
   }).listen(port, '127.0.0.1', () => {
     if (settings.pullRequest.enabled) console.log(`Pull requests: on, for ${settings.pullRequest.repo} (${process.env.FACTORY_GITHUB_TOKEN ? 'token found' : 'FACTORY_GITHUB_TOKEN is NOT set, so runs will be refused'}). Nothing is merged automatically.`);
+    if (project) {
+      console.log(`Project: ${project.dir}\n  tests run with: ${project.testCommand}\n  agents may write: ${project.writable.join(', ')}`);
+      console.log('WARNING: live mode runs code written by a model, on this computer, with your user rights. Only use a project you can afford to break, on a computer with nothing private on it. See "Use your own project" in the README.');
+    }
     console.log(`Software factory demo: http://127.0.0.1:${port}  (live mode ${key ? 'ready' : 'off: set ANTHROPIC_API_KEY'})`);
   });
 }

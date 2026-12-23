@@ -97,6 +97,7 @@ let intro = null; // stage whose "Meet the team" card was clicked (only used whi
 let pinned = false; // the user clicked a chip: stop auto-following
 let abort = null;
 let recordedItems = null; // {title, text} for the scenario currently selected (reset when it changes)
+let ownProject = null; // set from /api/status when the server was started on the operator's own project (live mode only)
 let armed = 'none'; // a failure the presenter armed for the next recorded run
 let injectedReject = null; // the item whose deploy approval will come back as "no"
 const recordedAnswered = new Set(); // recorded lanes whose recording already holds the answer (a saved live run): no need to ask again
@@ -904,7 +905,9 @@ function applyMode() {
   $('req-label').hidden = !live;
   $('intake').hidden = !live;
   $('request-list').hidden = live;
-  if (live && !$('requirement').value) $('requirement').value = LIVE_PREFILL;
+  if (live && !ownProject && !$('requirement').value) $('requirement').value = LIVE_PREFILL;
+  $('requirement').placeholder = ownProject ? `Describe a change to ${ownProject.name}, one request per line` : '';
+  $('project-note').hidden = !(live && ownProject);
   if (!running) showIdleLanes();
 }
 
@@ -1188,6 +1191,11 @@ $('live-label').title = 'Live mode runs locally';
 fetch('/api/status').then((r) => (r.ok ? r.json() : null)).then((s) => {
   if (!s) return;
   if (s.policy) { policy = { ...DEFAULT_POLICY, ...s.policy }; renderPolicy(); }
+  if (s.project?.custom) {
+    ownProject = s.project;
+    $('project-note-text').textContent = `Live mode works on "${s.project.name}" (${s.project.files} files), not the sample app. Tests run with: ${s.project.testCommand}. Agents may change: ${s.project.writable.join(', ')}. The recorded demo still shows the sample app.`;
+    applyMode();
+  }
   liveAvailable = true;
   $('live-radio').disabled = running;
   $('live-label').classList.remove('disabled');
