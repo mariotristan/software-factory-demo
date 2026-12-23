@@ -1,7 +1,9 @@
 import { defineConfig } from '@playwright/test';
 
 // Recorded scenarios only, so no API key is needed. Locally: PW_CHANNEL=msedge (or chrome) uses an installed browser.
-const channel = process.env.PW_CHANNEL || undefined;
+const channel = process.env.PW_CHANNEL || undefined; // applies to the Chromium projects only
+
+const port = process.env.PW_PORT || '4173'; // set PW_PORT when something else already uses 4173
 
 export default defineConfig({
   testDir: 'e2e',
@@ -11,10 +13,12 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   outputDir: 'test-results',
-  use: { baseURL: 'http://127.0.0.1:4173', channel, screenshot: 'only-on-failure', trace: 'retain-on-failure' },
-  webServer: { command: 'node server/server.js', url: 'http://127.0.0.1:4173/api/status', env: { PORT: '4173' }, reuseExistingServer: !process.env.CI },
+  use: { baseURL: `http://127.0.0.1:${port}`, screenshot: 'only-on-failure', trace: 'retain-on-failure' },
+  webServer: { command: 'node server/server.js', url: `http://127.0.0.1:${port}/api/status`, env: { PORT: port }, reuseExistingServer: !process.env.CI },
   projects: [
-    { name: 'desktop', use: { viewport: { width: 1100, height: 900 } } },
-    { name: 'mobile', use: { viewport: { width: 420, height: 900 }, isMobile: true, hasTouch: true } },
+    { name: 'desktop', use: { channel, viewport: { width: 1100, height: 900 } } },
+    { name: 'firefox', use: { browserName: 'firefox', viewport: { width: 1100, height: 900 } } },
+    { name: 'webkit', use: { browserName: 'webkit', viewport: { width: 1100, height: 900 } } },
+    { name: 'mobile', use: { channel, viewport: { width: 420, height: 900 }, isMobile: true, hasTouch: true } },
   ],
 });
