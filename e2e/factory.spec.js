@@ -1038,10 +1038,11 @@ test('shortcuts: S starts the run, A approves the first waiting item, X rejects 
   await page.keyboard.press('a');
   await expect(page.locator('#queue-list li .who').filter({ hasText: first })).toHaveCount(0); // it left the queue
   await expect(buttons.first()).toBeVisible(); // another item reaches the gate
-  const second = await page.locator('#queue-list li .who').first().textContent();
   await page.keyboard.press('x');
-  // The announcer line can be replaced by a later "needs your approval" message, so check the item's own status, which stays.
-  await expect(page.locator('.lane').filter({ hasText: second }).locator('.lane-status')).toHaveText('stopped by you');
+  // X rejects whichever item is first in the queue. Another item can reach the gate and reorder the queue just before the
+  // key press, so do not assume which one: exactly one item ends as stopped by you. (The announcer line is no use here,
+  // a later "needs your approval" message can replace it.)
+  await expect(page.locator('.lane-status', { hasText: 'stopped by you' })).toHaveCount(1);
   expect(errors).toEqual([]);
 });
 
