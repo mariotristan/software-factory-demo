@@ -119,8 +119,8 @@ test('still failing after two fix attempts ends failed without an error event', 
   assert.ok(events.indexOf(handoff) < events.indexOf(end(events)), 'before the end event');
 });
 
-test('malformed coder JSON emits error and ends failed', async () => {
-  const { events } = await run({ replies: ['plan', 'sorry, here is some prose'] });
+test('malformed coder JSON (twice: the retry fails too) emits error and ends failed', async () => {
+  const { events } = await run({ replies: ['plan', 'sorry, here is some prose', 'sorry again, still prose'] });
   assert.match(events.find((e) => e.type === 'error').message, /Coder returned invalid JSON/);
   assert.ok(stagesOf(events).includes('coder:failed'));
   assert.equal(end(events).outcome, 'failed');
@@ -245,6 +245,27 @@ test('model usage is reported as usage events tagged with the stage that asked',
   const usage = events.filter((e) => e.type === 'usage');
   assert.deepEqual(usage.map((e) => e.stage), ['planner', 'coder', 'security']);
   assert.ok(usage.every((e) => e.inputTokens === 100 && e.outputTokens === 10));
+});
+
+test('a coder reply that does not parse is asked for once more, shown in the log, and counted in the usage', async () => {
+  const [plan, coder, rev] = happy();
+  const replies = [plan, '{"files": [broken', coder, rev];
+  const events = [];
+  const llm = { complete: async (s, u, opts) => { opts?.onUsage?.({ inputTokens: 100, outputTokens: 10 }); return replies.shift(); } };
+  await runPipeline({ llm, requirement: 'x', srcDir: SRC, emit: (e) => events.push(e), waitForApproval: async () => true });
+  assert.equal(end(events).outcome, 'deployed');
+  const note = events.find((e) => e.type === 'log' && /Asking once more/.test(e.text));
+  assert.ok(note, 'the retry is in the log');
+  assert.equal(note.stage, 'coder');
+  assert.match(note.text, /^Coder's reply could not be used/);
+  assert.deepEqual(events.filter((e) => e.type === 'usage').map((e) => e.stage), ['planner', 'coder', 'coder', 'security'], 'both coder calls are counted');
+});
+
+test('two bad coder replies still end the run as before', async () => {
+  const { events, calls } = await run({ replies: ['1. plan', 'nope', 'still nope'] });
+  assert.equal(end(events).outcome, 'failed');
+  assert.equal(calls.length, 3, 'planner and two coder calls, no more');
+  assert.match(events.find((e) => e.type === 'error').message, /Coder returned invalid JSON/);
 });
 
 // ---------- policy ----------

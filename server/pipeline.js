@@ -32,7 +32,9 @@ export async function runPipeline({ llm: model, requirement, srcDir, project: pr
   const stage = (id, status) => send({ type: 'stage', stage: id, status });
   let current = 'requirement';
   // Every model call reports its token usage, tagged with the stage that asked.
-  const llm = { complete: (system, user, opts) => model.complete(system, user, { ...opts, onUsage: (u) => send({ type: 'usage', stage: current, model: opts?.model ?? DEFAULT_MODEL, ...u }) }) };
+  const llm = { complete: (system, user, opts) => model.complete(system, user, { ...opts, onUsage: (u) => send({ type: 'usage', stage: current, model: opts?.model ?? DEFAULT_MODEL, ...u }) }),
+    // An agent whose reply did not parse is asked once more; say so in the log of the stage that asked.
+    onRetry: ({ what, problem }) => send({ type: 'log', stage: current, text: `${what}'s reply could not be used (${problem.replace(/\.$/, '')}). Asking once more.` }) };
   let sandbox;
 
   // `hold` lets the presenter pause this lane before a stage starts; `isStopped` tells a stop from a failure.

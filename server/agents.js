@@ -13,9 +13,33 @@ function parseJson(text, what) {
   const stripped = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
   try {
     return JSON.parse(stripped);
-  } catch {
-    throw new Error(`${what} returned invalid JSON`);
+  } catch (err) {
+    throw Object.assign(new Error(`${what} returned invalid JSON`), { detail: err.message });
   }
+}
+
+const FILES_SHAPE = 'Reply with only a JSON object {"files":[{"path":"...","content":"..."}]}.';
+const filesOk = (d) => Array.isArray(d?.files) && d.files.every((f) => typeof f?.path === 'string' && typeof f?.content === 'string');
+
+// Asks for a JSON reply and checks its shape. If the reply does not parse or has the wrong shape, asks the same agent
+// once more with the problem appended, then fails as before. At most one retry per call, and never for a failed or
+// cancelled model call (only a bad reply is retried). Every model call reports its own token usage, so the retry
+// counts toward usage and cost without extra work here. Not used by the advisory agents (comparer, clarifier).
+async function askJson(llm, system, user, opts, what, valid, shape) {
+  let problem = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const prompt = problem ? `${user}\n\nYour previous reply could not be used: ${problem}\n${shape}` : user;
+    const reply = await llm.complete(system, prompt, opts);
+    try {
+      const data = parseJson(reply, what);
+      if (valid(data)) return data;
+      problem = 'it parsed, but did not have the expected shape.';
+    } catch (err) {
+      problem = `${err.detail ?? 'it was not valid JSON'}.`;
+    }
+    if (attempt === 0) llm.onRetry?.({ what, problem });
+  }
+  throw new Error(`${what} returned invalid JSON`);
 }
 
 // What the agents are shown of the code: the one sample file, or (custom project) the file list and key files.
@@ -26,47 +50,35 @@ export async function plan(llm, requirement, sourceText, cfg, project) {
 }
 
 export async function code(llm, planText, sourceText, cfg, project) {
-  const reply = await llm.complete(systemPrompt('coder', cfg, project), `Plan:\n${planText}\n\n${sourceLabel(project)}:\n${sourceText}`, callOpts(cfg));
-  const data = parseJson(reply, 'Coder');
-  const ok = Array.isArray(data?.files) && data.files.every((f) => typeof f?.path === 'string' && typeof f?.content === 'string');
-  if (!ok) throw new Error('Coder returned invalid JSON');
+  const data = await askJson(llm, systemPrompt('coder', cfg, project), `Plan:\n${planText}\n\n${sourceLabel(project)}:\n${sourceText}`, callOpts(cfg), 'Coder', filesOk, FILES_SHAPE);
   return { files: data.files };
 }
 
 export async function fix(llm, planText, files, testOutput, cfg, project) {
   const current = files.map((f) => `--- ${f.path}\n${f.content}`).join('\n\n');
-  const reply = await llm.complete(systemPrompt('fixer', cfg, project), `Plan:\n${planText}\n\nYour files:\n${current}\n\nTest output (tail):\n${testOutput.slice(-3000)}`, callOpts(cfg));
-  const data = parseJson(reply, 'Coder');
-  const ok = Array.isArray(data?.files) && data.files.every((f) => typeof f?.path === 'string' && typeof f?.content === 'string');
-  if (!ok) throw new Error('Coder returned invalid JSON');
+  const data = await askJson(llm, systemPrompt('fixer', cfg, project), `Plan:\n${planText}\n\nYour files:\n${current}\n\nTest output (tail):\n${testOutput.slice(-3000)}`, callOpts(cfg), 'Coder', filesOk, FILES_SHAPE);
   return { files: data.files };
 }
 
 export async function fixSecurity(llm, planText, files, findingsText, cfg, project) {
   const current = files.map((f) => `--- ${f.path}\n${f.content}`).join('\n\n');
-  const reply = await llm.complete(systemPrompt('securityFixer', cfg, project), `Plan:\n${planText}\n\nYour files:\n${current}\n\nSecurity findings:\n${findingsText}`, callOpts(cfg));
-  const data = parseJson(reply, 'Coder');
-  const ok = Array.isArray(data?.files) && data.files.every((f) => typeof f?.path === 'string' && typeof f?.content === 'string');
-  if (!ok) throw new Error('Coder returned invalid JSON');
+  const data = await askJson(llm, systemPrompt('securityFixer', cfg, project), `Plan:\n${planText}\n\nYour files:\n${current}\n\nSecurity findings:\n${findingsText}`, callOpts(cfg), 'Coder', filesOk, FILES_SHAPE);
   return { files: data.files };
 }
 
 export async function merge(llm, { requirements, originals, changesA, changesB }, cfg, project) {
   const show = (title, files) => `${title}\n${Object.entries(files).map(([p, c]) => `--- ${p}\n${c ?? '(new file)'}`).join('\n\n')}`;
-  const reply = await llm.complete(systemPrompt('merger', cfg, project), [
+  const data = await askJson(llm, systemPrompt('merger', cfg, project), [
     `Requirement A:\n${requirements[0]}`, `Requirement B:\n${requirements[1]}`,
     show('Original files:', originals), show('Version A:', changesA), show('Version B:', changesB),
-  ].join('\n\n'), callOpts(cfg));
-  const data = parseJson(reply, 'Merger');
-  const ok = Array.isArray(data?.files) && data.files.length > 0 && data.files.every((f) => typeof f?.path === 'string' && typeof f?.content === 'string');
-  if (!ok) throw new Error('Merger returned invalid JSON');
+  ].join('\n\n'), callOpts(cfg), 'Merger', (d) => filesOk(d) && d.files.length > 0, FILES_SHAPE);
   return { files: data.files };
 }
 
 export async function review(llm, diffText, cfg, project) {
-  const data = parseJson(await llm.complete(systemPrompt('reviewer', cfg, project), `Diff:\n${diffText}`, callOpts(cfg)), 'Reviewer');
-  const ok = Array.isArray(data?.findings) && data.findings.every((f) => ['low', 'medium', 'high'].includes(f?.severity) && typeof f?.note === 'string');
-  if (!ok) throw new Error('Reviewer returned invalid JSON');
+  const data = await askJson(llm, systemPrompt('reviewer', cfg, project), `Diff:\n${diffText}`, callOpts(cfg), 'Reviewer',
+    (d) => Array.isArray(d?.findings) && d.findings.every((f) => ['low', 'medium', 'high'].includes(f?.severity) && typeof f?.note === 'string'),
+    'Reply with only a JSON object {"findings":[{"severity":"low|medium|high","note":"..."}]}.');
   return { findings: data.findings };
 }
 
@@ -99,9 +111,11 @@ const clip = (v, n) => String(v).replace(/\s+/g, ' ').trim().slice(0, n);
 // Turns a pasted ticket into { title, requirement, criteria, text }. `text` is the single requirement the planner gets:
 // the requirement followed by its acceptance criteria, always under the 2000 characters the pipeline accepts.
 export async function intake(llm, ticket, cfg, project) {
-  const data = parseJson(await llm.complete(systemPrompt('intake', cfg, project), `Ticket:\n${ticket}`, callOpts(cfg)), 'Intake');
-  const criteria = Array.isArray(data?.criteria) ? data.criteria.filter((c) => typeof c === 'string' && c.trim()).slice(0, 6).map((c) => clip(c, 200)) : [];
-  if (typeof data?.requirement !== 'string' || !data.requirement.trim() || typeof data?.title !== 'string' || !criteria.length) throw new Error('Intake returned invalid JSON');
+  const criteriaOf = (d) => (Array.isArray(d?.criteria) ? d.criteria.filter((c) => typeof c === 'string' && c.trim()).slice(0, 6).map((c) => clip(c, 200)) : []);
+  const data = await askJson(llm, systemPrompt('intake', cfg, project), `Ticket:\n${ticket}`, callOpts(cfg), 'Intake',
+    (d) => typeof d?.requirement === 'string' && d.requirement.trim() && typeof d?.title === 'string' && criteriaOf(d).length > 0,
+    'Reply with only a JSON object {"title":"...","requirement":"...","criteria":["..."]}.');
+  const criteria = criteriaOf(data);
   const requirement = clip(data.requirement, 800);
   let text = `${requirement} Acceptance criteria: ${criteria.map((c, i) => `${i + 1}) ${c}`).join('; ')}.`;
   if (text.length > 2000) text = `${text.slice(0, 1997)}...`;
