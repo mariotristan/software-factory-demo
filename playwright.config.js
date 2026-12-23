@@ -14,7 +14,12 @@ export default defineConfig({
   outputDir: 'test-results',
   // Baselines live in e2e/__screenshots__ with the platform in the name; only the Linux ones from CI are committed.
   snapshotPathTemplate: '{testDir}/__screenshots__/{testFilePath}/{arg}-{platform}{ext}',
-  use: { baseURL: `http://127.0.0.1:${port}`, screenshot: 'only-on-failure', trace: 'retain-on-failure' },
+  use: {
+    baseURL: `http://127.0.0.1:${port}`,
+    // The first-run tour is off for every test except e2e/tour.spec.js, which starts with empty storage.
+    storageState: { cookies: [], origins: [{ origin: `http://127.0.0.1:${port}`, localStorage: [{ name: 'sf-tour', value: 'done' }] }] },
+    screenshot: 'only-on-failure', trace: 'retain-on-failure',
+  },
   webServer: { command: 'node server/server.js', url: `http://127.0.0.1:${port}/api/status`, env: { PORT: port }, reuseExistingServer: !process.env.CI },
   projects: [
     { name: 'desktop', use: { channel, viewport: { width: 1100, height: 900 } } },
