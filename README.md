@@ -2,6 +2,8 @@
 
 A short, interactive demo of an AI-agent software factory: plain-English requests go in, and teams of agents plan each one, write the code, run the tests, review it for security problems, and—once a person approves—deploy it to staging. Several requests move through the factory at the same time.
 
+[Read how the factory works and how this demo is built](web/how-we-build.html).
+
 It runs in two modes from the same screen:
 
 - **Recorded** (default): replays a captured run. It works offline, needs no keys, and can't fail mid-demo. This is the mode published on GitHub Pages.

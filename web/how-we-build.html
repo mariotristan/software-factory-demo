@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="How the software factory turns requests into tested, reviewed changes, and how this demo is built.">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#002FAF">
+<link rel="icon" type="image/svg+xml" href="assets/software-factory-logo.svg">
+<link rel="stylesheet" href="how-we-build.css">
+<title>How we build | Software factory</title>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+  <nav class="nav wrap" aria-label="Main navigation">
+    <a class="brand" href="index.html"><img src="assets/software-factory-logo.svg" alt="" width="36" height="36"> Software factory</a>
+    <div class="nav-links">
+      <a href="#pipeline">The pipeline</a>
+      <a href="#engineering">How it is built</a>
+      <a class="nav-cta" href="index.html">Try the demo <span aria-hidden="true">→</span></a>
+    </div>
+  </nav>
+</header>
+
+<main id="main">
+  <section class="hero wrap" aria-labelledby="page-title">
+    <p class="eyebrow">Inside the factory</p>
+    <h1 id="page-title">A request goes in.<br><span>A change earns its way out.</span></h1>
+    <p class="hero-copy">This demo makes an AI-agent software factory visible: focused agents take on one job each, checks catch mistakes, and a person stays in charge of what ships.</p>
+    <div class="hero-actions">
+      <a class="button primary" href="index.html">Explore the recorded demo <span aria-hidden="true">→</span></a>
+      <a class="text-link" href="https://github.com/mariotristan/software-factory-demo">Browse the source <span aria-hidden="true">↗</span></a>
+    </div>
+    <div class="principles" aria-label="Factory principles">
+      <div><strong>One job per agent</strong><span>Clear roles and handoffs</span></div>
+      <div><strong>Checks before approval</strong><span>Tests and security review</span></div>
+      <div><strong>A person makes the call</strong><span>No silent deploys</span></div>
+    </div>
+  </section>
+
+  <section class="section wrap" id="pipeline" aria-labelledby="pipeline-title">
+    <div class="section-heading">
+      <p class="eyebrow">The development process</p>
+      <h2 id="pipeline-title">Six agents. A human at the gate.</h2>
+      <p>Each work item moves through the same pipeline. Several items can move at once, each in its own lane.</p>
+    </div>
+    <ol class="pipeline">
+      <li><span class="step-number">01</span><h3>Request</h3><p>Turn a plain-language ask into work the team can understand.</p></li>
+      <li><span class="step-number">02</span><h3>Plan</h3><p>Describe the change before code is written; flag likely overlap early.</p></li>
+      <li><span class="step-number">03</span><h3>Code</h3><p>Make the change in an isolated copy of the project.</p></li>
+      <li><span class="step-number">04</span><h3>Test</h3><p>Run the project's checks. A failure goes back for a bounded fix.</p></li>
+      <li><span class="step-number">05</span><h3>Security</h3><p>Review the change. A medium finding gets one fix attempt; a high finding stops the item.</p></li>
+      <li><span class="step-number">06</span><h3>Deployer</h3><p>After approval, prepare delivery. The standard deploy step is simulated.</p></li>
+    </ol>
+    <p class="loop-note"><span aria-hidden="true">↶</span> Fixes return to code, then tests and review run again. Passing items wait at a human approval gate before the Deployer acts; other lanes keep moving.</p>
+  </section>
+
+  <section class="section section-tint" aria-labelledby="built-title">
+    <div class="wrap">
+      <div class="section-heading">
+        <p class="eyebrow">What to look for</p>
+        <h2 id="built-title">A factory that shows its work.</h2>
+        <p>The point is not just a successful run. It is making decisions, checks, and failure paths understandable.</p>
+      </div>
+      <div class="feature-grid">
+        <article class="feature">
+          <span class="feature-mark" aria-hidden="true">↗</span>
+          <h3>Parallel lanes, separate work</h3>
+          <p>Each request has its own agents and isolated project copy. Conflicts are surfaced for a person to resolve; one stopped item does not stop the rest.</p>
+        </article>
+        <article class="feature">
+          <span class="feature-mark" aria-hidden="true">✓</span>
+          <h3>Checks can send work back</h3>
+          <p>Failing tests and eligible security findings trigger a limited repair loop. If the problem remains or the retry limit is reached, the item stops instead of pretending it passed.</p>
+        </article>
+        <article class="feature">
+          <span class="feature-mark" aria-hidden="true">◷</span>
+          <h3>Decisions stay visible</h3>
+          <p>The run view, results, and audit trail show what happened. Items wait for approval; you can reject or stop work, and nothing deploys automatically.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="section wrap" aria-labelledby="modes-title">
+    <div class="section-heading">
+      <p class="eyebrow">Two ways to follow along</p>
+      <h2 id="modes-title">Start safely. Go live when you are ready.</h2>
+    </div>
+    <div class="mode-grid">
+      <article class="mode-card">
+        <p class="mode-label">Recorded · the published experience</p>
+        <h3>See the whole flow without setup.</h3>
+        <p>Recorded runs work offline, need no API keys, and replay the same outcomes every time. This is the mode published on GitHub Pages.</p>
+        <a href="index.html">Open the recorded demo <span aria-hidden="true">→</span></a>
+      </article>
+      <article class="mode-card mode-live">
+        <p class="mode-label">Live · run locally</p>
+        <h3>Watch real agents and tests.</h3>
+        <p>Live mode calls a model and runs tests on your machine. It uses a throwaway copy, but is not container-isolated: only use a project and machine you can afford to risk.</p>
+        <a href="https://github.com/mariotristan/software-factory-demo#run-live-mode">Read the setup and safety notes <span aria-hidden="true">↗</span></a>
+      </article>
+    </div>
+    <p class="note"><strong>Honest boundary:</strong> the standard deploy stage is a simulation. An optional live-mode integration can open a pull request after approval; it never merges it for you.</p>
+  </section>
+
+  <section class="section section-dark" id="engineering" aria-labelledby="engineering-title">
+    <div class="wrap">
+      <div class="section-heading">
+        <p class="eyebrow">How this demo is built</p>
+        <h2 id="engineering-title">Small pieces. Checks at every step.</h2>
+        <p>The factory is intentionally a small, inspectable web app and Node server, with no build step for the browser UI.</p>
+      </div>
+      <div class="engineering-grid">
+        <div class="engineering-card">
+          <span class="repo-path">web/</span>
+          <h3>The interface</h3>
+          <p>Plain HTML, CSS, and JavaScript ES modules render events, lanes, results, and the audit trail.</p>
+        </div>
+        <div class="engineering-card">
+          <span class="repo-path">server/</span>
+          <h3>Live pipeline</h3>
+          <p>Agents, orchestration, event streaming, project copies, and test execution for local live runs.</p>
+        </div>
+        <div class="engineering-card">
+          <span class="repo-path">sample-app/</span>
+          <h3>Work target</h3>
+          <p>A small orders API gives the agents a repeatable project and tests to change.</p>
+        </div>
+        <div class="engineering-card">
+          <span class="repo-path">e2e/ · server/test/ · web/test/</span>
+          <h3>Evidence, not guesswork</h3>
+          <p>Unit and server tests cover the pipeline; Playwright exercises the browser in Chromium, Firefox, and WebKit.</p>
+        </div>
+      </div>
+      <div class="ci-callout">
+        <span class="ci-icon" aria-hidden="true">✓</span>
+        <p><strong>Pages deploy follows the checks.</strong> The GitHub Actions workflow runs the test suite and browser tests before publishing the recorded demo from <code>web/</code>.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="section wrap next-steps" aria-labelledby="next-title">
+    <p class="eyebrow">Keep exploring</p>
+    <h2 id="next-title">Want the details behind the demo?</h2>
+    <div class="guide-links">
+      <a href="https://github.com/mariotristan/software-factory-demo#software-factory-demo"><strong>README</strong><span>Features, setup, settings, and testing</span><span class="arrow" aria-hidden="true">↗</span></a>
+      <a href="https://github.com/mariotristan/software-factory-demo/blob/main/docs/development-strategy.md"><strong>Development strategy</strong><span>Work packages, dependencies, and working rules</span><span class="arrow" aria-hidden="true">↗</span></a>
+      <a href="https://github.com/mariotristan/software-factory-demo/blob/main/.github/workflows/pages.yml"><strong>Pages workflow</strong><span>See the checks and publishing steps</span><span class="arrow" aria-hidden="true">↗</span></a>
+    </div>
+  </section>
+</main>
+<footer class="site-footer">
+  <div class="wrap footer-inner">
+    <a class="brand" href="index.html"><img src="assets/software-factory-logo.svg" alt="" width="28" height="28"> Software factory</a>
+    <p>Built to make the process easier to see, question, and improve.</p>
+    <a href="https://github.com/mariotristan/software-factory-demo">Open source on GitHub <span aria-hidden="true">↗</span></a>
+  </div>
+</footer>
+</body>
+</html>
