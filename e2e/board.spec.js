@@ -125,3 +125,27 @@ test('at 320px the page does not scroll sideways; the columns scroll inside the 
   expect(m.page).toBeLessThanOrEqual(0);
   expect(m.inner).toBeGreaterThan(0);
 });
+
+// The board used to open on four empty columns while the waiting items sat in Approval, off to the right.
+for (const lang of ['en', 'es']) {
+  test(`items waiting for approval are visible on the board without scrolling it (${lang})`, async ({ page }) => {
+    if (lang === 'es') await page.addInitScript(() => localStorage.setItem('sf-lang', 'es'));
+    await page.goto('/');
+    await page.selectOption('#speed', '4');
+    await page.click('#tab-run');
+    await page.click('#view-board');
+    await page.click('#run');
+    const card = inColumn(page, 'approval').first();
+    await expect(card).toBeVisible();
+    // Measured in one step, because the board redraws as items move. The card is fully inside the scrolling board
+    // (not hidden to its right or left), and the empty columns are slimmer than a column with a card.
+    await expect.poll(() => page.evaluate(() => {
+      const box = document.querySelector('#board .board-cols').getBoundingClientRect();
+      const card = document.querySelector('#board .board-col[data-col=approval] .board-card')?.getBoundingClientRect();
+      const empty = document.querySelector('#board .board-col.is-empty')?.getBoundingClientRect();
+      const busy = document.querySelector('#board .board-col:not(.is-empty)')?.getBoundingClientRect();
+      if (!card || !empty || !busy) return 'not drawn yet';
+      return card.left >= box.left - 1 && card.right <= box.right + 1 && empty.width < busy.width ? 'ok' : `card ${card.left}-${card.right} in ${box.left}-${box.right}, empty ${empty.width}, busy ${busy.width}`;
+    })).toBe('ok');
+  });
+}

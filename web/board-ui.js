@@ -27,7 +27,7 @@ export function boardHtml(columns, blocked = new Set()) {
   return columns.map((col) => {
     const name = t(`board.col.${col.id}`);
     const label = col.cards.length === 1 ? t('board.colLabel.one', { column: name }) : t('board.colLabel', { column: name, count: col.cards.length });
-    return `<div class="board-col" data-col="${col.id}">
+    return `<div class="board-col${col.cards.length ? '' : ' is-empty'}" data-col="${col.id}">
       <h3 class="board-col-title">${esc(name)} <span class="board-count" aria-hidden="true">${col.cards.length}</span></h3>
       <ul class="board-list" aria-label="${esc(label)}">${col.cards.map((c) => cardHtml(c, blocked.has(c.index))).join('')}</ul>
       ${col.cards.length ? '' : `<p class="board-empty muted" aria-hidden="true">${esc(t('board.empty'))}</p>`}
@@ -45,6 +45,19 @@ export function mountBoard(root, { announce, onDecide, onOpen }) {
   let previous = new Map();
   let pending = [];
   let timer = 0;
+  let wasVisible = false;
+  let userScrolled = false; // once the person scrolls the board themselves, it stops following the work
+
+  for (const ev of ['wheel', 'touchstart', 'pointerdown', 'keydown']) cols.addEventListener(ev, () => { userScrolled = true; }, { passive: true });
+
+  // Empty columns are slim, so the busy ones have room. If the busy ones still do not fit (a narrow screen), bring the
+  // first column that has cards into view, so the board never opens on a row of empty columns.
+  function follow() {
+    if (userScrolled) return;
+    const target = cols.querySelector('.board-col:not(.is-empty)');
+    if (!target) { cols.scrollLeft = 0; return; }
+    cols.scrollLeft += target.getBoundingClientRect().left - cols.getBoundingClientRect().left - 2;
+  }
 
   cols.addEventListener('click', (ev) => {
     const b = ev.target.closest('button[data-act]');
@@ -73,7 +86,9 @@ export function mountBoard(root, { announce, onDecide, onOpen }) {
         if (pending.length && !timer) timer = setTimeout(flush, 700); // one sentence for a burst of moves
       }
       const html = boardHtml(columns, blocked);
-      if (html === last) return;
+      const shown = visible && !wasVisible; // the board just came on screen: it was measured as hidden before
+      wasVisible = visible;
+      if (html === last) { if (shown) follow(); return; }
       last = html;
       const had = cols.contains(document.activeElement) && document.activeElement !== cols;
       const label = had ? document.activeElement.getAttribute('aria-label') : null;
@@ -81,6 +96,7 @@ export function mountBoard(root, { announce, onDecide, onOpen }) {
       const scroll = cols.scrollLeft;
       cols.innerHTML = html;
       cols.scrollLeft = scroll;
+      if (visible && !had) follow(); // do not move the board under someone who is using it by keyboard
       if (had) { // keep keyboard focus: the same button, else the same card's Open button, else the board
         const again = [...cols.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === label && !b.disabled)
           || cols.querySelector(`button[data-act=open][data-lane="${lane}"]`);
@@ -88,6 +104,6 @@ export function mountBoard(root, { announce, onDecide, onOpen }) {
       }
     },
     // Forget what was shown (a new run, or another language): no announcements for the change.
-    reset() { last = ''; previous = new Map(); pending = []; clearTimeout(timer); timer = 0; },
+    reset() { last = ''; previous = new Map(); pending = []; clearTimeout(timer); timer = 0; userScrolled = false; },
   };
 }

@@ -530,3 +530,8 @@ html:not([lang=en]) .lane .lane-status { white-space: normal; }
 .board-open { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 4px 0 12px; font-weight: 700; }
 body[data-view=board] .lane:not(.opened) { display: none; }
 @media (max-width: 480px) { .board-col { flex-basis: 190px; } }
+/* A column with no cards shrinks to its title, so the columns that have cards get the room. */
+.board-col.is-empty { flex: 0 0 auto; width: 96px; padding: 8px 10px; }
+.board-col.is-empty .board-col-title { margin: 0; font-size: .85rem; flex-wrap: wrap; }
+.board-col.is-empty .board-empty { display: none; }
+@media (max-width: 480px) { .board-col.is-empty { width: 84px; } }
