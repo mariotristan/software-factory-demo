@@ -4,7 +4,7 @@ Written 2026-12-24, when 20 issues were open and the UI epic was finished. It or
 
 **How to use this file.** Find the first row in the [progress table](#progress) that is not `done` and whose "needs" are all `done`, read its brief in [the work packages](#work-packages), and follow the [working rules](#working-rules). When you finish, update the progress table in the same pull request or commit.
 
-Contents: [Progress](#progress) · [Working rules](#working-rules) · [Dependency map](#dependency-map) · [Waves](#waves) · [Work packages](#work-packages) · [Decisions](#decisions-to-make) · [Risks](#risks-and-how-to-handle-them) · [Issue clean-up](#issue-clean-up-to-do-first)
+Contents: [Progress](#progress) · [Working rules](#working-rules) · [Dependency map](#dependency-map) · [Waves](#waves) · [Work packages](#work-packages) · [Decisions](#decisions-to-make) · [Risks](#risks-and-how-to-handle-them) · [Issue clean-up](#issue-clean-up-done-2026-12-24)
 
 ---
 
