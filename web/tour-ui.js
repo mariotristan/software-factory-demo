@@ -64,10 +64,12 @@ export function initTour({ announce = () => {} } = {}) {
   }
   // Closing by any route (Skip, Done, Escape) counts as seen; the browser returns focus to what had it.
   dlg.addEventListener('close', () => { unmark(); markSeen(store); });
-  q('tour-skip').addEventListener('click', () => dlg.close());
+  // Skip and Done save "seen" right away: the close event fires a moment later, and a quick reload could beat it.
+  const finish = () => { markSeen(store); dlg.close(); };
+  q('tour-skip').addEventListener('click', finish);
   q('tour-back').addEventListener('click', () => { index = move(steps(), index, -1); show(); });
   q('tour-next').addEventListener('click', () => {
-    if (index === steps().length - 1) { dlg.close(); return; }
+    if (index === steps().length - 1) { finish(); return; }
     index = move(steps(), index, 1);
     show();
   });
