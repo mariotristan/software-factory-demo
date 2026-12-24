@@ -24,6 +24,7 @@ import { captionFor, STAGE_INFO } from './captions.js';
 import { DEFAULT_POLICY, describePolicy } from './policy.js';
 import { initTabs, badgeText } from './tabs.js';
 import { mountScrubber, stateAt } from './scrubber.js';
+import { mountBoard } from './board-ui.js';
 import { initPresenter } from './presenter-ui.js';
 import { initTour } from './tour-ui.js';
 import { avatarHtml, avatarPosition, STAGE_NAMES, TEAM } from './avatars.js';
@@ -139,6 +140,64 @@ const speedFactor = () => Number($('speed').value) || 1;
 const cps = () => (motion ? 90 * speedFactor() : 0);
 const elapsed = (id) => (startedAt.has(id) ? performance.now() - startedAt.get(id) : Infinity);
 
+// ---------- board view ----------
+// The Board is a second drawing of the same batch (see board.js). The choice is remembered.
+let view = (() => { try { return localStorage.getItem('sf-view') === 'board' ? 'board' : 'lanes'; } catch { return 'lanes'; } })();
+let openedLane = null; // in the board view: the item whose lane is shown below the board
+const boardUi = mountBoard($('board'), {
+  announce: (text) => announce(text),
+  onDecide: (lane, approved) => decideFromCard(lane, approved),
+  onOpen: (lane) => openCard(lane),
+});
+function decideFromCard(lane, approved) {
+  if (approved && blockedLanes(batch).has(lane)) { announce(t('announce.resolveFirst')); return; }
+  decide(lane, approved);
+}
+// The stage a card opens on: the furthest one that has started.
+const stageToOpen = (state) => [...STAGE_IDS].reverse().find((id) => state.stages[id].status !== 'idle') ?? 'requirement';
+function openCard(lane) {
+  if (!batch.lanes[lane]) return;
+  openedLane = lane;
+  selected = { lane, stage: stageToOpen(batch.lanes[lane].state) };
+  intro = null; follow = lane; pinned = true; lastPanelHtml = '';
+  render();
+  $('lanes').focus();
+}
+function closeCard() {
+  const lane = openedLane;
+  openedLane = null;
+  ({ selected, intro, pinned } = toTeam());
+  render();
+  const again = $('board').querySelector(`button[data-act=open][data-lane="${lane}"]`);
+  (again || $('board').querySelector('.board-cols')).focus();
+}
+function setView(next, { focus = false } = {}) {
+  view = next;
+  try { localStorage.setItem('sf-view', view); } catch { /* storage blocked */ }
+  if (view === 'lanes') openedLane = null;
+  render();
+  if (focus) $(`view-${view}`).focus();
+}
+// What the board draws: each item as it is now, or as the scrubber has it (the same scrub index viewOf uses).
+function renderBoard() {
+  const board = view === 'board';
+  $('board').hidden = !board;
+  $('lanes').hidden = board && openedLane === null;
+  document.body.dataset.view = view;
+  for (const b of document.querySelectorAll('.view-switch button')) b.setAttribute('aria-pressed', String(b.dataset.view === view));
+  if (openedLane !== null && !batch.lanes[openedLane]) openedLane = null;
+  lanes.forEach((lane, i) => lane.el.classList.toggle('opened', i === openedLane));
+  $('board-open').hidden = openedLane === null;
+  if (openedLane !== null) $('board-open-title').textContent = t('board.opened', { title: batch.lanes[openedLane].title });
+  const scrubbing = lanes.some((lane) => lane.scrub.index() !== null);
+  const views = batch.lanes.map((real, i) => {
+    const n = lanes[i]?.scrub.index() ?? null;
+    return n === null ? real : { ...real, state: stateAt(real.events, n), events: real.events.slice(0, n) };
+  });
+  boardUi.render(views, { blocked: blockedLanes(batch), visible: board, scrubbing });
+}
+const laneShown = (i) => view !== 'board' || openedLane === i;
+
 // ---------- lanes ----------
 
 function laneHtml(title, i) {
@@ -181,6 +240,7 @@ function buildLanes(titles) {
 }
 
 function placeToken(lane, state) {
+  if (!laneShown(lanes.indexOf(lane))) return; // a hidden lane has no size to measure; it is placed when opened
   const { token, items } = lane;
   const statuses = STAGE_IDS.map((id) => state.stages[id].status);
   const started = statuses.some((s) => s !== 'idle') || state.outcome;
@@ -552,6 +612,7 @@ function renderItemCosts() {
 
 function render() {
   renderLanes();
+  renderBoard();
   let animating = renderPanel();
   for (let i = 0; i < batch.lanes.length; i += 1) animating = renderLaneDetail(i) || animating;
   renderQueue();
@@ -1079,6 +1140,8 @@ function laneCommand(lane, act) {
   announce(t('announce.stopped', { title: batch.lanes[lane].title }));
 }
 
+for (const b of document.querySelectorAll('.view-switch button')) b.addEventListener('click', () => setView(b.dataset.view, { focus: true }));
+$('board-close').addEventListener('click', closeCard);
 $('lanes').addEventListener('click', (ev) => {
   if (ev.target.closest('button[data-close-detail]')) {
     const lane = Number(ev.target.closest('.lane').dataset.lane);
@@ -1279,6 +1342,7 @@ function relocalize() {
   $('lanes').innerHTML = batch.lanes.map((l, i) => laneHtml(l.title, i)).join('');
   lanes = [...$('lanes').children].map(laneHandles);
   lastPanelHtml = ''; lastQueueHtml = ''; captionShown = null; lastDetail.length = 0;
+  boardUi.reset();
   paintShortcuts();
   paintProject();
   paintLiveTitle();

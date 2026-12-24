@@ -41,3 +41,28 @@ for (const scheme of ['light', 'dark']) {
     });
   }
 }
+
+// The Board view (issue 69): a run waiting at the gate, with the cards in their columns. The baselines for these
+// come from the "Update visual baselines" workflow, like the others.
+for (const scheme of ['light', 'dark']) {
+  for (const size of ['desktop', 'mobile']) {
+    test(`board at ${size} width, ${scheme}`, async ({ page }) => {
+      await page.setViewportSize(SIZES[size]);
+      await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
+      await page.goto('/');
+      await page.addStyleTag({ content: '*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}#speak-label{display:none!important}' });
+      await page.selectOption('#speed', '4');
+      await page.getByRole('tab', { name: 'Run' }).click();
+      await page.click('#view-board');
+      await page.click('#run');
+      await expect(page.locator('.board-col[data-col=approval] .board-card')).toHaveCount(3); // the three items that pass every check wait for you
+      await page.evaluate(async () => { await document.fonts.ready; });
+      await expect(page).toHaveScreenshot(`board-${size}-${scheme}.png`, {
+        fullPage: true,
+        animations: 'disabled',
+        maxDiffPixelRatio: 0.002,
+        mask: [page.locator('#tab-badge'), page.locator('.board-meta')], // time in column changes with the run
+      });
+    });
+  }
+}

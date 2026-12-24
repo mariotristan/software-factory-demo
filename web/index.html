@@ -145,6 +145,15 @@
     <ul id="queue-list" class="queue-list"></ul>
   </section>
 
+  <div class="view-switch" role="group" aria-label="Work item view" data-i18n-attr="aria-label=board.view.label">
+    <button type="button" id="view-lanes" data-view="lanes" aria-pressed="true" data-i18n="board.view.lanes">Lanes</button><button type="button" id="view-board" data-view="board" aria-pressed="false" data-i18n="board.view.board">Board</button>
+  </div>
+
+  <section id="board" class="board" hidden>
+    <div class="board-cols" role="region" tabindex="0" aria-label="Board of work items by stage" data-i18n-attr="aria-label=board.aria"></div>
+    <p id="board-open" class="board-open" hidden><span id="board-open-title"></span> <button type="button" id="board-close" data-i18n="board.close">Back to the board</button></p>
+  </section>
+
   <section id="lanes" class="lanes" aria-label="Work items" tabindex="-1" data-i18n-attr="aria-label=lanes.aria"></section>
 
   </div>

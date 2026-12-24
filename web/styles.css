@@ -490,3 +490,43 @@ html:not([lang=en]) .lane .lane-status { white-space: normal; }
 
 /* Language selector in the header */
 .lang select { max-width: 9em; }
+
+/* Board view: the same items as the lanes, as cards in stage columns. Columns scroll sideways inside the board. */
+.view-switch { display: inline-flex; margin: 0 0 12px; }
+.view-switch button { border-radius: 0; min-height: 36px; padding: 6px 16px; }
+.view-switch button:first-child { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
+.view-switch button:last-child { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; margin-left: -1.5px; }
+.view-switch button[aria-pressed=true] { background: var(--blue); border-color: var(--blue); color: #fff; }
+.board[hidden], .board-open[hidden] { display: none; }
+.board-cols { display: flex; gap: 12px; align-items: flex-start; overflow-x: auto; max-width: 100%; padding: 4px 2px 12px; scrollbar-width: thin; }
+.board-cols:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.board-col { flex: 0 0 210px; min-width: 0; background: var(--surface-2); border: 1px solid var(--light); border-radius: var(--radius); padding: 10px; }
+.board-col-title { margin: 0 0 8px; font-size: .95rem; display: flex; justify-content: space-between; gap: 8px; }
+.board-count { color: var(--gray); font-weight: 600; }
+.board-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.board-empty { margin: 0; font-size: .85rem; }
+.board-card { border: 1px solid var(--light); background: var(--surface); box-shadow: var(--shadow); border-radius: 10px; padding: 10px; display: grid; gap: 6px; justify-items: start; min-width: 0; }
+.board-card[data-column=shipped] { border-color: var(--accent-ink); }
+.board-card[data-column=stopped] { border-color: var(--coral); }
+.board-card.needs-you { border: 2px solid var(--attention); padding: 9px; box-shadow: 0 0 0 3px var(--attention-glow), var(--shadow); }
+.board-title { margin: 0; font-size: .9rem; overflow-wrap: anywhere; }
+.board-meta { margin: 0; font-size: .78rem; }
+.board-actions { margin: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.board-actions button { padding: 4px 10px; min-height: 32px; font-size: .82rem; }
+.board-card .board-status { font-size: .8rem; font-weight: 700; color: var(--gray); white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; padding: 3px 12px; border-radius: 999px; border: 1px solid transparent; align-self: center; }
+.board-card .board-status::before { content: ''; width: .55em; height: .55em; border-radius: 50%; background: currentColor; }
+.board-card .board-status[data-tone=idle] { background: var(--surface-2); border-color: var(--light); }
+.board-card .board-status[data-tone=active] { background: var(--tint); color: var(--accent-ink); border-color: color-mix(in srgb, var(--accent-ink) 35%, transparent); }
+.board-card .board-status[data-tone=good] { background: var(--ok-bg); color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, transparent); }
+.board-card .board-status[data-tone=good]::before { content: '\2713'; width: auto; height: auto; background: none; font-size: .9em; }
+.board-card .board-status[data-tone=bad] { background: var(--bad-bg); color: var(--bad); border-color: color-mix(in srgb, var(--bad) 40%, transparent); }
+.board-card .board-status[data-tone=bad]::before { content: '\2715'; width: auto; height: auto; background: none; font-size: .9em; }
+.board-card .board-status[data-tone=attention] { font-size: .95rem; padding: 6px 16px; background: var(--warn-bg); color: var(--warn-text); border: 2px solid var(--attention); }
+.board-card .board-status[data-tone=attention]::before { content: '!'; width: 1.3em; height: 1.3em; display: inline-grid; place-items: center; background: var(--attention); color: var(--bg); border-radius: 50%; font-size: .85em; line-height: 1; }
+.board-card .board-status[data-tone=attention] { font-size: .85rem; padding: 4px 10px; white-space: normal; }
+@media (prefers-reduced-motion: no-preference) {
+  body:not(.no-motion) .board-card .board-status[data-tone=attention] { animation: attention-pulse 2s ease-in-out infinite; }
+}
+.board-open { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 4px 0 12px; font-weight: 700; }
+body[data-view=board] .lane:not(.opened) { display: none; }
+@media (max-width: 480px) { .board-col { flex-basis: 190px; } }
