@@ -1,8 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import { createProvider, validateProviderConfig, describeProvider, DEFAULT_PROVIDER, PROVIDER_TYPES } from '../providers/index.js';
 import { ProviderConfigError } from '../providers/common.js';
 import { createAnthropicProvider } from '../providers/anthropic.js';
+import { createOllamaProvider, ollamaBase } from '../providers/ollama.js';
 import { createAzureOpenAiProvider } from '../providers/azure-openai.js';
 import { createOpenAiCompatibleProvider } from '../providers/openai-compatible.js';
 import { runProviderContract } from './provider-contract.js';
@@ -136,6 +138,111 @@ test('openai-compatible config: the base URL is https, or http to this computer 
   }
 });
 
+const ollamaReply = ({ text, usage }) => ({ message: { role: 'assistant', content: text }, done: true, ...(usage ? { prompt_eval_count: usage.inputTokens, eval_count: usage.outputTokens } : {}) });
+runProviderContract({
+  name: 'ollama',
+  create: ({ baseUrl }) => createOllamaProvider({ base: baseUrl, model: 'my-local-model' }),
+  reply: ollamaReply,
+  readRequest: (e) => ({ model: e.body.model, maxTokens: e.body.options.num_predict, temperature: e.body.options.temperature, system: e.body.messages[0].content, user: e.body.messages[1].content }),
+});
+
+// A fake Ollama on the loopback address, for the tests that need more than the contract.
+async function fakeOllama(handler) {
+  const seen = [];
+  const server = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => { body += c; });
+    req.on('end', () => { const e = { method: req.method, url: req.url, body: body ? JSON.parse(body) : null }; seen.push(e); handler(e, res); });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  return { seen, base: `http://127.0.0.1:${server.address().port}`, close: () => { server.closeAllConnections(); return new Promise((r) => server.close(r)); } };
+}
+const json = (status, body) => (e, res) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(typeof body === 'string' ? body : JSON.stringify(body)); };
+
+test('ollama: sends the native chat request with an explicit context size and no key', async () => {
+  const srv = await fakeOllama(json(200, ollamaReply({ text: 'hi' })));
+  try {
+    const p = createOllamaProvider({ base: srv.base, model: 'm', numCtx: 4096 });
+    await p.complete('plain system prompt', 'u');
+    await p.complete('Reply with ONLY a JSON object like {"a":1}', 'u', { maxTokens: 100, temperature: 0 });
+    const [a, b] = srv.seen;
+    assert.equal(a.url, '/api/chat');
+    assert.equal(a.body.stream, false);
+    assert.equal(a.body.options.num_ctx, 4096);
+    assert.equal(a.body.format, undefined, 'JSON mode only when the prompt demands a JSON object');
+    assert.equal(b.body.format, 'json');
+    assert.equal(createOllamaProvider({ base: srv.base, model: 'm' }).capabilities.local, true);
+    await createOllamaProvider({ base: srv.base, model: 'm' }).complete('s', 'u');
+    assert.equal(srv.seen[2].body.options.num_ctx, 8192, 'the default context size is explicit too');
+  } finally { await srv.close(); }
+});
+
+test('ollama: plain messages for not running, not installed, out of memory and too slow, none repeating the reply', async () => {
+  const msg = async (handler, opts = {}) => {
+    const srv = await fakeOllama(handler);
+    try { return await createOllamaProvider({ base: srv.base, model: 'qwen2.5-coder:7b', ...opts }).complete('s', 'u').then(() => null, (e) => e.message); } finally { await srv.close(); }
+  };
+  assert.equal(await msg(json(404, { error: 'model "SECRET" not found, try pulling it first' })), 'The model "qwen2.5-coder:7b" is not installed. Run: ollama pull qwen2.5-coder:7b');
+  assert.match(await msg(json(500, { error: 'model requires more system memory (9.0 GiB) than is available (4.0 GiB) SECRET' })), /^The model "qwen2\.5-coder:7b" needs more memory than this machine has free\. Try a smaller model\.$/);
+  assert.equal(await msg(json(500, { error: 'boom SECRET' })), 'Model API error (HTTP 500)');
+  assert.equal(await msg(() => { /* never answers */ }, { timeoutMs: 50 }), 'The local model took too long to answer.');
+  const gone = await fakeOllama(() => {});
+  const base = gone.base;
+  await gone.close();
+  await assert.rejects(createOllamaProvider({ base, model: 'm' }).complete('s', 'u'), { message: 'Ollama is not running. Start it with: ollama serve' });
+  await assert.rejects(createOllamaProvider({ base, model: 'm' }).listModels(), { message: 'Ollama is not running. Start it with: ollama serve' });
+});
+
+test('ollama: lists the installed models from /api/tags', async () => {
+  const srv = await fakeOllama(json(200, { models: [{ name: 'qwen2.5-coder:7b' }, { name: 'gemma3:4b' }, { size: 1 }] }));
+  try {
+    assert.deepEqual(await createOllamaProvider({ base: srv.base, model: 'm' }).listModels(), ['qwen2.5-coder:7b', 'gemma3:4b']);
+    assert.equal(srv.seen[0].url, '/api/tags');
+  } finally { await srv.close(); }
+  const bad = await fakeOllama(json(200, { nope: 1 }));
+  try { await assert.rejects(createOllamaProvider({ base: bad.base, model: 'm' }).listModels(), /unreadable reply/); } finally { await bad.close(); }
+});
+
+test('OLLAMA_HOST: the default and the loopback forms are accepted', () => {
+  assert.equal(ollamaBase({}), 'http://127.0.0.1:11434');
+  assert.equal(ollamaBase({ OLLAMA_HOST: '127.0.0.1:9999' }), 'http://127.0.0.1:9999');
+  assert.equal(ollamaBase({ OLLAMA_HOST: 'localhost:11434' }), 'http://localhost:11434');
+  assert.equal(ollamaBase({ OLLAMA_HOST: 'http://localhost:11434/' }), 'http://localhost:11434');
+  assert.equal(ollamaBase({ OLLAMA_HOST: '[::1]:11434' }), 'http://[::1]:11434');
+});
+
+test('OLLAMA_HOST: bad addresses are refused, and the message never repeats them', () => {
+  const bad = ['evil.example.test:11434', '10.0.0.5:11434', 'https://127.0.0.1:11434', '127.0.0.1.evil.test:11434', 'user:pw-SECRET@127.0.0.1:11434', '0.0.0.0:11434', 'http://127.0.0.1:11434/v1', 'http://127.0.0.1:11434?x=SECRET', 'ftp://127.0.0.1', '192.168.1.20'];
+  for (const host of bad) {
+    assert.throws(() => ollamaBase({ OLLAMA_HOST: host }), (err) => {
+      assert.ok(err instanceof ProviderConfigError, host);
+      assert.match(err.message, /^OLLAMA_HOST must be a local address/);
+      assert.ok(!err.message.includes('SECRET') && !err.message.includes(host), 'the message must not repeat the value');
+      return true;
+    }, host);
+  }
+});
+
+const OLL = { type: 'ollama', model: 'qwen2.5-coder:7b' };
+
+test('ollama config: needs a model, takes no key, reads OLLAMA_HOST, and says plainly when the address is wrong', () => {
+  assert.deepEqual(validateProviderConfig({ ...OLL, numCtx: 16384 }), { type: 'ollama', model: 'qwen2.5-coder:7b', numCtx: 16384 });
+  assert.throws(() => validateProviderConfig({ type: 'ollama' }), /provider\.model is required/);
+  assert.throws(() => validateProviderConfig({ ...OLL, apiKeyEnv: 'X' }), /provider\.apiKeyEnv is not used.*needs no key/);
+  assert.throws(() => validateProviderConfig({ ...OLL, apiKey: 'sk-SECRET' }), (e) => /environment variable/.test(e.message) && !e.message.includes('SECRET'));
+  assert.throws(() => validateProviderConfig({ ...OLL, host: 'http://evil.test' }), /provider\.host is not a known setting/);
+  assert.throws(() => validateProviderConfig({ ...OLL, baseUrl: 'http://evil.test' }), /provider\.baseUrl is not a known setting/);
+  for (const bad of [100, 2047, 131073, 8192.5, '8192']) assert.throws(() => validateProviderConfig({ ...OLL, numCtx: bad }), /provider\.numCtx must be a whole number/);
+  const p = createProvider(OLL, {});
+  assert.equal(p.id, 'ollama');
+  assert.equal(p.defaultModel, 'qwen2.5-coder:7b');
+  assert.deepEqual(describeProvider(OLL, {}), { type: 'ollama', model: 'qwen2.5-coder:7b', capabilities: { replyFormat: 'json', jsonMode: true, local: true }, ready: true, keyEnv: null });
+  const wrong = describeProvider(OLL, { OLLAMA_HOST: 'evil.example.test:1' });
+  assert.equal(wrong.ready, false);
+  assert.match(wrong.problem, /^OLLAMA_HOST must be a local address/);
+  assert.throws(() => createProvider(OLL, { OLLAMA_HOST: 'evil.example.test:1' }), ProviderConfigError);
+});
+
 test('the default provider is Anthropic, read from ANTHROPIC_API_KEY', () => {
   assert.deepEqual(DEFAULT_PROVIDER, { type: 'anthropic' });
   assert.deepEqual(validateProviderConfig(undefined), { type: 'anthropic' });
@@ -187,7 +294,7 @@ test('describeProvider reports type, model, capabilities and readiness, never a 
 
 test('every registered provider type has what the contract needs', () => {
   for (const [type, def] of Object.entries(PROVIDER_TYPES)) {
-    assert.equal(typeof def.defaultKeyEnv, 'string', type);
+    if (!def.keyless) assert.equal(typeof def.defaultKeyEnv, 'string', type);
     assert.equal(typeof def.create, 'function', type);
     assert.ok(['json', 'blocks'].includes(def.capabilities.replyFormat), type);
   }

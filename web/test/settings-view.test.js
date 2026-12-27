@@ -106,3 +106,15 @@ test('agent model field: the Claude list normally, only the provider\'s own mode
   } finally { setActiveProvider(undefined); }
   assert.equal(field().help, '');
 });
+
+test('agent model field: the installed models are listed when the provider can say, and only then', () => {
+  const help = () => agentFields('coder').find((f) => f.path === 'agents.coder.model').help;
+  try {
+    setActiveProvider({ type: 'ollama', model: 'qwen2.5-coder:7b' }, ['qwen2.5-coder:7b', 'gemma3:4b']);
+    assert.match(help(), /Installed in Ollama: qwen2\.5-coder:7b, gemma3:4b\./);
+    setActiveProvider({ type: 'ollama', model: 'qwen2.5-coder:7b' }, []);
+    assert.doesNotMatch(help(), /Installed/);
+    setActiveProvider({ type: 'anthropic', model: 'claude-sonnet-5-5' }, ['ignored']);
+    assert.equal(help(), '', 'Anthropic never shows a list');
+  } finally { setActiveProvider(undefined); }
+});

@@ -1024,3 +1024,28 @@ test('a run without a key names the variable of the chosen provider', async () =
     assert.match((await res.json()).error, /MY_TEAM_KEY not set/);
   } finally { await new Promise((r) => { server.closeAllConnections?.(); server.close(r); }); }
 });
+
+test('GET /api/provider/models lists what the provider says is installed, and a problem is a plain message', async () => {
+  const get = async (llmFactory) => {
+    const s = await start(llmFactory);
+    try { return await (await fetch(`${s.base}/api/provider/models`)).json(); } finally { await s.close(); }
+  };
+  assert.deepEqual(await get(() => ({ listModels: async () => ['a:1', 'b:2'] })), { models: ['a:1', 'b:2'] });
+  assert.deepEqual(await get(() => ({ listModels: async () => { throw new Error('Ollama is not running. Start it with: ollama serve'); } })), { models: [], problem: 'Ollama is not running. Start it with: ollama serve' });
+  assert.deepEqual(await get(happyLlm), { models: [] }, 'a provider that cannot say gives an empty list');
+  assert.deepEqual(await get(() => null), { models: [] });
+});
+
+test('a provider with a problem (not a missing key) says so when Live is refused', async () => {
+  const providerInfo = { type: 'ollama', model: 'm', capabilities: { replyFormat: 'json', jsonMode: true, local: true }, keyEnv: null, ready: false, problem: 'OLLAMA_HOST must be a local address such as 127.0.0.1:11434' };
+  const server = createServer({ llmFactory: () => null, srcDir: SRC, webDir: WEB, providerInfo });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  try {
+    const res = await fetch(`http://127.0.0.1:${server.address().port}/api/run`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ requirement: 'x' }) });
+    assert.equal(res.status, 503);
+    assert.match((await res.json()).error, /^OLLAMA_HOST must be a local address/);
+    const status = await (await fetch(`http://127.0.0.1:${server.address().port}/api/status`)).json();
+    assert.equal(status.provider.keyEnv, null);
+    assert.ok(!('problem' in status.provider));
+  } finally { server.closeAllConnections?.(); await new Promise((r) => server.close(r)); }
+});

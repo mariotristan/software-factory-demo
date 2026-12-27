@@ -601,6 +601,7 @@
  "sv.pr.base.help": "La rama contra la que se abre el pull request, por ejemplo main.",
  "sv.agent.model.label": "Modelo",
  "sv.agent.model.providerHelp": "Lo define el proveedor de modelos en factory.config.json ({model}). Elegir otro modelo por agente aún no está disponible para este proveedor.",
+ "sv.agent.model.installed": "Instalados en Ollama: {models}.",
  "sv.agent.instructions.label": "Instrucciones adicionales",
  "sv.agent.instructions.help": "Se añaden después del prompt integrado. Hasta {max} caracteres.",
  "sv.agent.maxTokens.label": "Respuesta más larga (tokens)",

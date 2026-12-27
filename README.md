@@ -202,6 +202,7 @@ The server talks to the model through a provider (`server/providers/`). Anthropi
 | Provider `type` | Credential (environment variable, never a file) | Notes |
 |---|---|---|
 | `anthropic` | `ANTHROPIC_API_KEY`, or the variable you name in `apiKeyEnv` | The default. |
+| `ollama` | none (runs on this computer; address from `OLLAMA_HOST`, default `127.0.0.1:11434`) | Local models through Ollama. Needs `model`. Calls never leave the machine. |
 | `azure-openai` | `AZURE_OPENAI_API_KEY`, or the variable you name in `apiKeyEnv` | Azure OpenAI deployments. Needs `endpoint`, `deployment` and `apiVersion`. |
 | `openai-compatible` | `OPENAI_API_KEY`, or the variable you name in `apiKeyEnv` | OpenAI, gateways and many local servers that speak the OpenAI chat completions format. Needs `baseUrl` and `model`. |
 
@@ -225,11 +226,21 @@ An Azure OpenAI deployment needs the resource address, the deployment name (it s
 
 The same address rules apply (`https://`, no credentials, no query, no redirects), and `tokenLimitParam` works the same way. By default the key from `AZURE_OPENAI_API_KEY` is sent in the `api-key` header. To use a Microsoft Entra access token instead, add `"auth": "bearer"` and put the token in the variable named by `apiKeyEnv`. The server does not fetch or refresh tokens: you supply a current one, for example from `az account get-access-token --resource https://cognitiveservices.azure.com`. Use a deployment whose API version supports chat completions; a wrong deployment or version comes back as an HTTP 404 in the run, with no further detail by design.
 
-To smoke-test by hand, export the key, start the server, open Live mode and run the sample request, then check that `GET /api/status` shows `ready: true` and the usage events name your provider and model.
+A local model through [Ollama](https://ollama.com) needs only the model name, which must already be pulled:
+
+```json
+{ "provider": { "type": "ollama", "model": "qwen2.5-coder:7b" } }
+```
+
+There is no key and no `apiKeyEnv`. The address is read from the `OLLAMA_HOST` environment variable (default `127.0.0.1:11434`) and only a loopback address over plain http is accepted: `127.0.0.1`, `localhost` or `[::1]`, with no user name, password or path. The config file and the page can never supply an address, so nothing can point the server at another machine. Optional `numCtx` (2048 to 131072, default 8192) sets the context size explicitly, because a context that is too small silently cuts off a prompt that holds a whole file. Agents whose prompt demands a JSON object are asked for JSON-only output. Plain messages say when Ollama is not running, when the model is not installed (with the `ollama pull` command to run), when the machine has too little memory, and when the model takes too long (10 minutes). The Settings tab lists the models installed in Ollama (`GET /api/tags`) next to the model field. Models are local, so they have no per-token price and the cost view shows "price unknown" until #55.
+
+Read `docs/local-models.md` before choosing a model: the four small models measured there handled the light agents (reviewer, comparer, intake, planner) but none could write code that passes the tests, so a fully local pipeline is not recommended yet. Choosing a provider per agent comes with #40.
+
+To smoke-test a hosted provider by hand, export the key, start the server, open Live mode and run the sample request, then check that `GET /api/status` shows `ready: true` and the usage events name your provider and model.
 
 `apiKeyEnv` is optional and holds the *name* of the variable, never the key. A key written into the file is refused and the message does not repeat it. A missing variable is named in the start-up line and in the answer to a Live run. `GET /api/status` reports the active `provider` (type, model, what it can do, whether it is ready and the variable name), never a credential. Every usage event records the provider, and a model with no price in the model list shows "price unknown" instead of a cost.
 
-Each provider says what it can do (`replyFormat`, `jsonMode`, `local`) and must pass the shared contract suite in `server/test/provider-contract.js`. More providers (Ollama, GitHub Models, Amazon Bedrock) are planned in `docs/development-strategy.md`.
+Each provider says what it can do (`replyFormat`, `jsonMode`, `local`) and must pass the shared contract suite in `server/test/provider-contract.js`. Amazon Bedrock is planned (see `docs/development-strategy.md`). GitHub Models is not offered: GitHub retired it on July 30, 2026. GitHub Copilot is a separate service and is not a general model API, so there is no Copilot provider and no unofficial endpoint is used.
 
 **Good to know:** in Live mode the agents write code and tests, and the demo runs those tests on your machine with your user's permissions. The tests run in a throwaway folder with a minimal environment (the API key is not passed to them), but they are not isolated in a container. Use it for your own requests on a laptop you trust, not with untrusted input.
 

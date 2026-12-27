@@ -196,10 +196,17 @@ export function createServer({ providerInfo: providerInfoIn, llmFactory, srcDir,
 
   const validRequirement = (r) => typeof r === 'string' && r.trim().length > 0 && r.trim().length <= MAX_REQUIREMENT;
 
+  // The models the provider has installed, for a provider that can say (Ollama). A problem is a plain message, not an error.
+  async function handleProviderModels(res) {
+    const llm = llmFactory();
+    if (typeof llm?.listModels !== 'function') return sendJson(res, 200, { models: [] });
+    try { return sendJson(res, 200, { models: await llm.listModels() }); } catch (err) { return sendJson(res, 200, { models: [], problem: err.message }); }
+  }
+
   async function handleRun(req, res) {
     if (!isJson(req)) return sendJson(res, 415, { error: 'Content-Type must be application/json' });
     const llm = llmFactory();
-    if (!llm) return sendJson(res, 503, { error: `${providerInfo.keyEnv} not set` });
+    if (!llm) return sendJson(res, 503, { error: providerInfo.problem ?? `${providerInfo.keyEnv} not set` });
     if (prNotReady()) return sendJson(res, 503, { error: prNotReady() });
     if (active) return sendJson(res, 409, { error: 'A run is already in progress' });
     let body;
@@ -237,7 +244,7 @@ export function createServer({ providerInfo: providerInfoIn, llmFactory, srcDir,
   async function handleIntake(req, res) {
     if (!isJson(req)) return sendJson(res, 415, { error: 'Content-Type must be application/json' });
     const llm = llmFactory();
-    if (!llm) return sendJson(res, 503, { error: `${providerInfo.keyEnv} not set` });
+    if (!llm) return sendJson(res, 503, { error: providerInfo.problem ?? `${providerInfo.keyEnv} not set` });
     let body;
     try { body = await readJson(req); } catch (err) { return sendJson(res, 400, { error: err.message }); }
     if (typeof body.ticket !== 'string' || !body.ticket.trim() || body.ticket.length > 6000) return sendJson(res, 400, { error: 'Ticket must be 1-6000 characters' });
@@ -251,7 +258,7 @@ export function createServer({ providerInfo: providerInfoIn, llmFactory, srcDir,
   async function handleBatch(req, res) {
     if (!isJson(req)) return sendJson(res, 415, { error: 'Content-Type must be application/json' });
     const llm = llmFactory();
-    if (!llm) return sendJson(res, 503, { error: `${providerInfo.keyEnv} not set` });
+    if (!llm) return sendJson(res, 503, { error: providerInfo.problem ?? `${providerInfo.keyEnv} not set` });
     if (prNotReady()) return sendJson(res, 503, { error: prNotReady() });
     if (active) return sendJson(res, 409, { error: 'A run is already in progress' });
     let body;
@@ -456,6 +463,7 @@ export function createServer({ providerInfo: providerInfoIn, llmFactory, srcDir,
     const route =
       req.method === 'GET' && pathname === '/api/status' ? async () => sendJson(res, 200, { live: Boolean(llmFactory()), provider: { type: providerInfo.type, model: providerInfo.model, capabilities: providerInfo.capabilities, keyEnv: providerInfo.keyEnv, ready: Boolean(llmFactory()) }, project: project.summary(), policy, pullRequest: { ...pullRequest, ready: Boolean(githubToken) }, agents: Object.fromEntries(Object.entries(agents).map(([n, a]) => [n, { ...a, instructions: clip(a.instructions, 200) }])) })
       : req.method === 'POST' && pathname === '/api/run' ? () => handleRun(req, res)
+      : req.method === 'GET' && pathname === '/api/provider/models' ? () => handleProviderModels(res)
       : req.method === 'GET' && pathname === '/api/settings' ? async () => sendJson(res, 200, { settings: { policy, pullRequest, agents }, defaults: DEFAULT_SETTINGS, canEdit: Boolean(configFile) })
       : req.method === 'PUT' && pathname === '/api/settings' ? () => handleSettingsPut(req, res)
       : req.method === 'POST' && pathname === '/api/intake' ? () => handleIntake(req, res)
@@ -517,6 +525,6 @@ if (isMain) {
       console.log(`Project: ${project.dir}\n  tests run with: ${project.testCommand}\n  agents may write: ${project.writable.join(', ')}`);
       console.log('WARNING: live mode runs code written by a model, on this computer, with your user rights. Only use a project you can afford to break, on a computer with nothing private on it. See "Use your own project" in the README.');
     }
-    console.log(`Software factory demo: http://127.0.0.1:${port}  (live mode ${providerInfo.ready ? `ready, provider ${providerInfo.type}, model ${providerInfo.model}` : `off: set ${providerInfo.keyEnv}`})`);
+    console.log(`Software factory demo: http://127.0.0.1:${port}  (live mode ${providerInfo.ready ? `ready, provider ${providerInfo.type}, model ${providerInfo.model}` : `off: ${providerInfo.problem ?? `set ${providerInfo.keyEnv}`}`})`);
   });
 }

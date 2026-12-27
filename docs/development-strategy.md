@@ -20,13 +20,13 @@ Status values: `todo`, `doing`, `done`, `blocked`. Update this table when you st
 | 1B | Audit trail hash chain and verify command | #44 | none | M | todo |
 | 1C | Dependencies in the sandbox | #67 | none | M | todo |
 | 1C | Write approved changes back (patch or branch) | #68 | #67 | M | todo |
-| 2A | Ollama as the first provider | #54 | 27a | M | todo |
+| 2A | Ollama as the first provider | #54 | 27a | M | doing (branch `ollama-provider-54`) |
 | 2A | Cost display for local models | #55 | 27a, #54 | S | todo |
 | 2A | Local-only mode with a proving test | #56 | #54 | M | todo |
 | 2A | File-block reply format for code agents | #52 | 27a, #54 | M | todo |
 | 2B | 27b OpenAI-compatible provider | #71 | 27a | M | done (#78) |
 | 2B | 27c Azure OpenAI provider | #72 | 27b | S | done (#79) |
-| 2B | 27d GitHub Models provider | #73 | 27b | S | todo |
+| 2B | 27d GitHub Models provider | #73 | 27b | S | dropped: GitHub retired GitHub Models on 2026-07-30 (issue closed as not planned) |
 | 2B | 27e Amazon Bedrock provider | #74 | 27a, decision D1 | M | todo |
 | 2C | Container isolation: design, then build | #6 | #67 | L | todo |
 | 3A | Different providers for different agents | #40 | 27a, #54, 27b | L | todo |
@@ -201,7 +201,7 @@ Build in this order, each as one file in `server/providers/` that must pass the 
 
 1. **27b OpenAI-compatible** (base URL plus key; also covers gateways and many local servers).
 2. **27c Azure OpenAI** (deployment name, endpoint, API version; key or token from the environment). Same wire shape as 27b, so it is a thin layer.
-3. **27d GitHub Models** (GitHub token). Also close to 27b. State plainly in the README what is and is not available for Copilot, and use no unofficial endpoints.
+3. **27d GitHub Models** (dropped: GitHub retired the service on 2026-07-30, so no provider can work; #73 is closed as not planned). The README says plainly that Copilot is not a general model API and that no unofficial endpoint is used.
 4. **27e Amazon Bedrock** (Converse API, region and model id configurable, AWS credentials from the standard environment). Request signing is the hard part: see decision D1.
 
 **Needs.** 27a. 27c and 27d need 27b. 27e is independent of them.
@@ -271,7 +271,7 @@ Do these in order in one stream, because they share the gate and policy code.
 | ID | Decision | Recommendation | Blocks |
 |---|---|---|---|
 | D1 | Bedrock request signing: a small tested SigV4 module, or the AWS SDK loaded only for that provider | Decide when 27e starts. A tested module keeps the project dependency-free; the SDK is less code to maintain. Record the choice in the issue. | 27e |
-| D2 | Copilot scope | Treat GitHub Models as the supported path. Say plainly in the README that Copilot itself is not a general model API. Use no unofficial endpoints. | 27d |
+| D2 | Copilot scope | (GitHub Models, the supported path, was retired on 2026-07-30.) Say plainly in the README that Copilot itself is not a general model API. Use no unofficial endpoints. | 27d |
 | D3 | Does the server support separate settings per lane today? #43 assumes it. | Check `server/server.js` and `server/pipeline.js` before sizing #43. If not, add it as a small package before #43. | #43 |
 | D4 | External coding agents: build or not | Write the design document (27f) and decide afterwards. | 27f |
 
