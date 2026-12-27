@@ -108,3 +108,13 @@ test('the board HTML escapes item titles, labels each column, and marks empty co
   assert.equal((html.match(/class="board-col is-empty"/g) || []).length, 7, 'every column but Approval is empty');
   assert.match(html, /<ul class="board-list" aria-label="[^"]+"/);
 });
+
+test('a card says when the price of a model it used is unknown, and the board shows the words instead of a number', () => {
+  const view = (model) => ({ title: 'Item', state: run(stage('planner', 'running'), { type: 'usage', at: 1, stage: 'planner', model, inputTokens: 1000, outputTokens: 100 }), events: [] });
+  assert.equal(cardOf(view('claude-haiku-5-5'), 0).priceUnknown, false);
+  const card = cardOf(view('some-other-model'), 0);
+  assert.equal(card.priceUnknown, true);
+  const html = boardHtml(boardOf([view('some-other-model')]), new Set());
+  assert.match(html, /price unknown/);
+  assert.doesNotMatch(html, /\$0\.0/);
+});

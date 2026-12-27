@@ -1,8 +1,9 @@
 import { laneActiveMs, corrections } from './state.js';
 import { MODELS } from './settings.js';
+import { t } from './i18n.js';
 
 // Illustrative rates in US dollars per million tokens. They are an assumption, not a quote:
-// replace them with the rates on your own contract for the model in server/llm.js.
+// replace them with the rates on your own contract for the models in MODELS (web/settings.js).
 export const PRICES = { input: 3, output: 15 };
 
 // Rough hours of manual work for one item like these (plan, code, test, review). An assumption the
@@ -24,6 +25,13 @@ export function costOf(usage, prices = PRICES) {
   }
   return total + costUsd({ inputTokens: usage.inputTokens - named.inputTokens, outputTokens: usage.outputTokens - named.outputTokens }, prices);
 }
+
+// True when any model in the usage has no price in MODELS. costOf still falls back to the default rates so totals never
+// break, but a number built on a guessed rate should not be shown as a cost: the page says "price unknown" instead.
+export const hasUnknownPrice = (usage) => Object.keys(usage?.byModel ?? {}).some((id) => !MODELS.some((m) => m.id === id && m.prices));
+
+// The text for a cost: the amount, a dash when nothing ran, or "price unknown".
+export const costText = (value, priceUnknown) => (priceUnknown ? t('cost.priceUnknown') : formatUsd(value));
 
 export const costUsd = (usage, prices = PRICES) =>
   ((usage?.inputTokens ?? 0) * prices.input + (usage?.outputTokens ?? 0) * prices.output) / 1_000_000;
@@ -63,6 +71,7 @@ export function deliveryMetrics(batch) {
     approvalWaitSeconds: secs(mean(waits)),
     tokens: usage.inputTokens + usage.outputTokens,
     costUsd: usage.calls ? cost : null,
+    priceUnknown: batch.lanes.some((l) => hasUnknownPrice(l.state.usage)),
   };
 }
 
@@ -74,6 +83,7 @@ export function itemCosts(batch) {
       title: l.title,
       tokens: (u?.inputTokens ?? 0) + (u?.outputTokens ?? 0),
       costUsd: u?.calls ? costOf(u) : null,
+      priceUnknown: hasUnknownPrice(u),
       seconds: Math.round(laneActiveMs(l.events) / 100) / 10,
       outcome: l.state.outcome ?? null,
     };

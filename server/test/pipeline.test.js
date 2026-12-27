@@ -386,3 +386,37 @@ test('clarifier: a broken reply never blocks the run, and at most two questions 
   const many = await withClarifier({ replies: [JSON.stringify({ questions: ['a?', 'b?', 'c?', ''] }), ...happy()], ask: async (qs) => qs.map(() => 'ok') });
   assert.deepEqual(many.events.find((e) => e.status === 'asking').questions, ['a?', 'b?']);
 });
+
+test('usage events carry the provider when the model client names one, and stay as they were when it does not', async () => {
+  const run = async (id) => {
+    const events = [];
+    const replies = happy();
+    const llm = { ...(id ? { id } : {}), complete: async (s, u, opts) => { opts?.onUsage?.({ inputTokens: 100, outputTokens: 10 }); return replies.shift(); } };
+    await runPipeline({ llm, requirement: 'x', srcDir: SRC, emit: (e) => events.push(e), waitForApproval: async () => true });
+    return events.filter((e) => e.type === 'usage');
+  };
+  assert.ok((await run('anthropic')).every((e) => e.provider === 'anthropic'));
+  assert.ok((await run(undefined)).every((e) => !('provider' in e)));
+});
+
+import http from 'node:http';
+import { createAnthropicProvider } from '../providers/anthropic.js';
+
+test('a failing provider call stops the run with a message, and nothing emitted contains the key', async () => {
+  const KEY = 'sk-test-pipeline-leak-check-123456';
+  const server = http.createServer((req, res) => { res.writeHead(500, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: `echo ${KEY}` })); });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const events = [];
+  const logged = [];
+  const origError = console.error; const origLog = console.log;
+  console.error = (...a) => logged.push(a.join(' ')); console.log = (...a) => logged.push(a.join(' '));
+  try {
+    const llm = createAnthropicProvider({ apiKey: KEY, baseUrl: `http://127.0.0.1:${server.address().port}` });
+    await runPipeline({ llm, requirement: 'x', srcDir: SRC, emit: (e) => events.push(e), waitForApproval: async () => true });
+  } finally { console.error = origError; console.log = origLog; server.closeAllConnections(); await new Promise((r) => server.close(r)); }
+  const err = events.find((e) => e.type === 'error');
+  assert.ok(err, 'the run reports an error');
+  assert.match(JSON.stringify(err), /Model API error \(HTTP 500\)/);
+  assert.ok(!JSON.stringify(events).includes(KEY), 'no event contains the key');
+  assert.ok(!logged.join('\n').includes(KEY), 'no log line contains the key');
+});

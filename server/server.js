@@ -2,9 +2,10 @@ import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createLlm } from './llm.js';
+import { describeProvider, createProvider, DEFAULT_PROVIDER } from './providers/index.js';
+import { ProviderConfigError } from './providers/common.js';
 import { runPipeline, diffFile } from './pipeline.js';
-import { DEFAULT_POLICY, loadSettings, writeSettings } from './config.js';
+import { DEFAULT_POLICY, loadSettings, loadProviderConfig, writeSettings } from './config.js';
 import { DEFAULT_SETTINGS, validateSettings } from '../web/settings.js';
 import { merge, fix, compare, intake } from './agents.js';
 import { createSandbox, assertSafePath } from './sandbox.js';
@@ -74,7 +75,7 @@ const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 const HOST_OK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/;
 const clip = (text, n) => (text.length > n ? `${text.slice(0, n)}…` : text);
 
-export function createServer({ llmFactory, srcDir, project: projectIn, webDir, policy: policyIn, agents: agentsIn, pullRequest: pullRequestIn, githubToken, githubFetch, configFile }) {
+export function createServer({ providerInfo: providerInfoIn, llmFactory, srcDir, project: projectIn, webDir, policy: policyIn, agents: agentsIn, pullRequest: pullRequestIn, githubToken, githubFetch, configFile }) {
   const project = projectIn ?? sampleProject(srcDir); // chosen when the server starts; nothing in a request can change it
   // Changed only by a saved settings request, which is refused while a run is in progress,
   // so a run always finishes under the settings it started with.
@@ -85,6 +86,8 @@ export function createServer({ llmFactory, srcDir, project: projectIn, webDir, p
   const deliverFor = () => (pullRequest.enabled
     ? (d) => openPullRequest({ ...d, allow: project.writable, repo: pullRequest.repo, base: pullRequest.base, token: githubToken, fetchFn: githubFetch })
     : undefined);
+  // What the page may know about the provider: its name, model and capabilities, and the NAME of the key variable.
+  const providerInfo = providerInfoIn ?? describeProvider(DEFAULT_PROVIDER, {});
   let agents = agentsIn ? validateSettings({ agents: agentsIn }).settings.agents : validateSettings({}).settings.agents;
   let active = null; // { closed, controller, gates: Map<lane, (approved:boolean)=>void> }
 
@@ -111,6 +114,7 @@ export function createServer({ llmFactory, srcDir, project: projectIn, webDir, p
     run.write = write;
 
     const guardedLlm = {
+      id: llm.id, // the provider's name, so usage events can carry it
       complete: (system, user, opts) => (run.closed
         ? Promise.reject(new Error('Run cancelled'))
         : llm.complete(system, user, { ...opts, signal: opts?.signal ?? run.controller.signal })),
@@ -149,7 +153,7 @@ export function createServer({ llmFactory, srcDir, project: projectIn, webDir, p
         for (const entry of run.shipped.values()) Object.assign(baseline, entry.changes);
         lane.builtOn = new Set(run.shipped.keys());
         const laneSignal = AbortSignal.any([run.controller.signal, lane.controller.signal]);
-        const laneLlm = { complete: (system, user, opts) => guardedLlm.complete(system, user, { ...opts, signal: laneSignal }) };
+        const laneLlm = { id: guardedLlm.id, complete: (system, user, opts) => guardedLlm.complete(system, user, { ...opts, signal: laneSignal }) };
         try { await runPipeline({
         policy,
         agents,
@@ -195,7 +199,7 @@ export function createServer({ llmFactory, srcDir, project: projectIn, webDir, p
   async function handleRun(req, res) {
     if (!isJson(req)) return sendJson(res, 415, { error: 'Content-Type must be application/json' });
     const llm = llmFactory();
-    if (!llm) return sendJson(res, 503, { error: 'ANTHROPIC_API_KEY not set' });
+    if (!llm) return sendJson(res, 503, { error: `${providerInfo.keyEnv} not set` });
     if (prNotReady()) return sendJson(res, 503, { error: prNotReady() });
     if (active) return sendJson(res, 409, { error: 'A run is already in progress' });
     let body;
@@ -233,7 +237,7 @@ export function createServer({ llmFactory, srcDir, project: projectIn, webDir, p
   async function handleIntake(req, res) {
     if (!isJson(req)) return sendJson(res, 415, { error: 'Content-Type must be application/json' });
     const llm = llmFactory();
-    if (!llm) return sendJson(res, 503, { error: 'ANTHROPIC_API_KEY not set' });
+    if (!llm) return sendJson(res, 503, { error: `${providerInfo.keyEnv} not set` });
     let body;
     try { body = await readJson(req); } catch (err) { return sendJson(res, 400, { error: err.message }); }
     if (typeof body.ticket !== 'string' || !body.ticket.trim() || body.ticket.length > 6000) return sendJson(res, 400, { error: 'Ticket must be 1-6000 characters' });
@@ -247,7 +251,7 @@ export function createServer({ llmFactory, srcDir, project: projectIn, webDir, p
   async function handleBatch(req, res) {
     if (!isJson(req)) return sendJson(res, 415, { error: 'Content-Type must be application/json' });
     const llm = llmFactory();
-    if (!llm) return sendJson(res, 503, { error: 'ANTHROPIC_API_KEY not set' });
+    if (!llm) return sendJson(res, 503, { error: `${providerInfo.keyEnv} not set` });
     if (prNotReady()) return sendJson(res, 503, { error: prNotReady() });
     if (active) return sendJson(res, 409, { error: 'A run is already in progress' });
     let body;
@@ -450,7 +454,7 @@ export function createServer({ llmFactory, srcDir, project: projectIn, webDir, p
   return http.createServer((req, res) => {
     const { pathname } = new URL(req.url, 'http://localhost');
     const route =
-      req.method === 'GET' && pathname === '/api/status' ? async () => sendJson(res, 200, { live: Boolean(llmFactory()), project: project.summary(), policy, pullRequest: { ...pullRequest, ready: Boolean(githubToken) }, agents: Object.fromEntries(Object.entries(agents).map(([n, a]) => [n, { ...a, instructions: clip(a.instructions, 200) }])) })
+      req.method === 'GET' && pathname === '/api/status' ? async () => sendJson(res, 200, { live: Boolean(llmFactory()), provider: { type: providerInfo.type, model: providerInfo.model, capabilities: providerInfo.capabilities, keyEnv: providerInfo.keyEnv, ready: Boolean(llmFactory()) }, project: project.summary(), policy, pullRequest: { ...pullRequest, ready: Boolean(githubToken) }, agents: Object.fromEntries(Object.entries(agents).map(([n, a]) => [n, { ...a, instructions: clip(a.instructions, 200) }])) })
       : req.method === 'POST' && pathname === '/api/run' ? () => handleRun(req, res)
       : req.method === 'GET' && pathname === '/api/settings' ? async () => sendJson(res, 200, { settings: { policy, pullRequest, agents }, defaults: DEFAULT_SETTINGS, canEdit: Boolean(configFile) })
       : req.method === 'PUT' && pathname === '/api/settings' ? () => handleSettingsPut(req, res)
@@ -472,11 +476,11 @@ export function createServer({ llmFactory, srcDir, project: projectIn, webDir, p
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-  const key = process.env.ANTHROPIC_API_KEY;
   const port = Number(process.env.PORT) || 8787;
   const configFile = path.join(root, 'factory.config.json');
   let settings;
-  try { settings = loadSettings(configFile); } catch (err) {
+  let providerConfig;
+  try { settings = loadSettings(configFile); providerConfig = loadProviderConfig(configFile); } catch (err) {
     console.error(`Cannot start: ${err.message}`);
     process.exit(1);
   }
@@ -490,13 +494,20 @@ if (isMain) {
     console.error(`Cannot start: ${err.message}`);
     process.exit(1);
   }
+  const providerInfo = describeProvider(providerConfig, process.env);
   createServer({
+    providerInfo,
     policy: settings.policy,
     agents: settings.agents,
     pullRequest: settings.pullRequest,
     githubToken: process.env.FACTORY_GITHUB_TOKEN || undefined,
     configFile,
-    llmFactory: () => (key ? createLlm(key) : null),
+    llmFactory: () => {
+      try { return createProvider(providerConfig, process.env); } catch (err) {
+        if (err instanceof ProviderConfigError) return null; // live mode stays off; the message names the variable
+        throw err;
+      }
+    },
     srcDir: project ? project.dir : path.join(root, 'sample-app'),
     project,
     webDir: path.join(root, 'web'),
@@ -506,6 +517,6 @@ if (isMain) {
       console.log(`Project: ${project.dir}\n  tests run with: ${project.testCommand}\n  agents may write: ${project.writable.join(', ')}`);
       console.log('WARNING: live mode runs code written by a model, on this computer, with your user rights. Only use a project you can afford to break, on a computer with nothing private on it. See "Use your own project" in the README.');
     }
-    console.log(`Software factory demo: http://127.0.0.1:${port}  (live mode ${key ? 'ready' : 'off: set ANTHROPIC_API_KEY'})`);
+    console.log(`Software factory demo: http://127.0.0.1:${port}  (live mode ${providerInfo.ready ? `ready, provider ${providerInfo.type}, model ${providerInfo.model}` : `off: set ${providerInfo.keyEnv}`})`);
   });
 }

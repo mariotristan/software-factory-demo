@@ -158,6 +158,7 @@
  "cost.compare.one": "1 elemento publicado: unos {manual} a mano, frente a {seconds} segundos{cost} aquí. Es una estimación, no una medición.",
  "cost.compare.other": "{count} elementos publicados: unos {manual} a mano, frente a {seconds} segundos{cost} aquí. Es una estimación, no una medición.",
  "cost.andCost": " y {cost}",
+ "cost.priceUnknown": "precio desconocido",
  "err.wentWrong": "Algo salió mal: {message}",
  "err.wentWrongIn": "Algo salió mal en \"{title}\": {message}",
  "live.addOne": "Añade al menos una solicitud.",

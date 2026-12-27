@@ -195,6 +195,22 @@ npm start
 
 If the key is missing, the Live option explains what to do and Recorded keeps working.
 
+### Model providers
+
+The server talks to the model through a provider (`server/providers/`). Today there is one, Anthropic, and it is the default, so nothing changes unless you add a `provider` block to `factory.config.json`:
+
+| Provider `type` | Credential (environment variable, never a file) | Notes |
+|---|---|---|
+| `anthropic` | `ANTHROPIC_API_KEY`, or the variable you name in `apiKeyEnv` | The default. |
+
+```json
+{ "provider": { "type": "anthropic", "apiKeyEnv": "MY_TEAM_KEY" } }
+```
+
+`apiKeyEnv` is optional and holds the *name* of the variable, never the key. A key written into the file is refused and the message does not repeat it. A missing variable is named in the start-up line and in the answer to a Live run. `GET /api/status` reports the active `provider` (type, model, what it can do, whether it is ready and the variable name), never a credential. Every usage event records the provider, and a model with no price in the model list shows "price unknown" instead of a cost.
+
+Each provider says what it can do (`replyFormat`, `jsonMode`, `local`) and must pass the shared contract suite in `server/test/provider-contract.js`. More providers (Ollama, OpenAI-compatible, Azure OpenAI, GitHub Models, Amazon Bedrock) are planned in `docs/development-strategy.md`.
+
 **Good to know:** in Live mode the agents write code and tests, and the demo runs those tests on your machine with your user's permissions. The tests run in a throwaway folder with a minimal environment (the API key is not passed to them), but they are not isolated in a container. Use it for your own requests on a laptop you trust, not with untrusted input.
 
 ### Start from a ticket (Live mode)

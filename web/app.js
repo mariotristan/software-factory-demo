@@ -16,7 +16,7 @@ import { shareUrl, decodeRun, runFromHash } from './share.js';
 import { PRESETS, compare } from './whatif.js';
 import { auditEntries, auditCsv, auditBundle } from './audit.js';
 import { shippedSummary, rollbackRows } from './summary.js';
-import { deliveryMetrics, PRICES, itemCosts, manualComparison, formatUsd } from './metrics.js';
+import { deliveryMetrics, PRICES, itemCosts, manualComparison, formatUsd, costText } from './metrics.js';
 import { laneRecording, scenarioBundle, findSecrets, parseBundle, saveRun, listRuns } from './export.js';
 import { clampVolume, isMuteKey, createNotifier, soundDefault, announcementFor, cueFor, notificationFor, titleFor, createSound, canNotify, showNotification } from './alerts.js';
 import { typedSlice, parseTestSummary, progressFraction } from './motion.js';
@@ -529,7 +529,7 @@ function renderSummary() {
   $('m-lead').textContent = secs(dm.leadSeconds);
   $('m-fail').textContent = dm.failureRate === null ? '—' : `${Math.round(dm.failureRate * 100)}%`;
   $('m-wait').textContent = secs(dm.approvalWaitSeconds);
-  $('m-cost').textContent = dm.costUsd === null ? '—' : `$${dm.costUsd < 0.1 ? dm.costUsd.toFixed(3) : dm.costUsd.toFixed(2)}`;
+  $('m-cost').textContent = dm.priceUnknown ? t('cost.priceUnknown') : dm.costUsd === null ? '—' : `$${dm.costUsd < 0.1 ? dm.costUsd.toFixed(3) : dm.costUsd.toFixed(2)}`;
   $('m-cost-note').textContent = dm.costUsd === null ? t('sum.costNote') : t('sum.costNoteTokens', { tokens: dm.tokens.toLocaleString(localeTag()) });
   $('metrics-note').hidden = dm.ended === 0;
   $('metrics-note').textContent = runMode === 'live'
@@ -600,14 +600,14 @@ const outcomeLabel = (o) => (['deployed', 'merged', 'rejected', 'failed', 'stopp
 function renderItemCosts() {
   const rows = itemCosts(batch);
   $('item-costs').querySelector('tbody').innerHTML = rows.length
-    ? rows.map((r) => `<tr><th scope="row">${esc(r.title)}</th><td>${esc(r.outcome ? outcomeLabel(r.outcome) : t('out.notFinished'))}</td><td>${r.seconds}s</td><td>${r.tokens ? r.tokens.toLocaleString(localeTag()) : '—'}</td><td>${formatUsd(r.costUsd)}</td></tr>`).join('')
+    ? rows.map((r) => `<tr><th scope="row">${esc(r.title)}</th><td>${esc(r.outcome ? outcomeLabel(r.outcome) : t('out.notFinished'))}</td><td>${r.seconds}s</td><td>${r.tokens ? r.tokens.toLocaleString(localeTag()) : '—'}</td><td>${costText(r.costUsd, r.priceUnknown)}</td></tr>`).join('')
     : `<tr><td colspan="5">${esc(t('cost.nothingRun'))}</td></tr>`;
   const m = manualComparison(batch, $('manual-minutes').value);
   const dm = deliveryMetrics(batch);
   const hours = (min) => (min >= 90 ? t('cost.hours', { value: (Math.round(min / 6) / 10).toLocaleString(localeTag()) }) : t('cost.minutesN', { value: Math.round(min) }));
   $('manual-note').textContent = !m.shipped
     ? t('cost.noneShipped')
-    : t(m.shipped === 1 ? 'cost.compare.one' : 'cost.compare.other', { count: m.shipped, manual: hours(m.manualMinutes), seconds: m.factorySeconds, cost: dm.costUsd === null ? '' : t('cost.andCost', { cost: formatUsd(dm.costUsd) }) });
+    : t(m.shipped === 1 ? 'cost.compare.one' : 'cost.compare.other', { count: m.shipped, manual: hours(m.manualMinutes), seconds: m.factorySeconds, cost: dm.costUsd === null || dm.priceUnknown ? '' : t('cost.andCost', { cost: formatUsd(dm.costUsd) }) });
 }
 
 function render() {

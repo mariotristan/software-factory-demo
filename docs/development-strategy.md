@@ -16,7 +16,7 @@ Status values: `todo`, `doing`, `done`, `blocked`. Update this table when you st
 |---|---|---|---|---|---|
 | W0 | Live smoke test with a real key (human) | #1 (part) | none | S | todo |
 | W0 | Split #27 into sub-issues, fix cross-links | #27, #54, #40, #42, #46, #52, #22, #51 | none | S | done (2026-12-24) |
-| 1A | 27a: provider interface, Anthropic provider, config, usage and errors, contract tests | #70 | W0 | L | todo |
+| 1A | 27a: provider interface, Anthropic provider, config, usage and errors, contract tests | #70 | W0 | L | doing (branch `provider-interface-27a`; the live smoke test in W0 is still to do, before and after) |
 | 1B | Audit trail hash chain and verify command | #44 | none | M | todo |
 | 1C | Dependencies in the sandbox | #67 | none | M | todo |
 | 1C | Write approved changes back (patch or branch) | #68 | #67 | M | todo |

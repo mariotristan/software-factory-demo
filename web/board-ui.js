@@ -2,7 +2,7 @@
 // out from the items' state, and it hands every action back (approve, reject, open) so app.js runs the same
 // handlers the lanes and the approval queue use.
 import { boardOf, durationText, moves } from './board.js';
-import { formatUsd } from './metrics.js';
+import { costText } from './metrics.js';
 import { t, localeTag } from './i18n.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -11,7 +11,7 @@ const ANNOUNCED_ELSEWHERE = new Set(['approval', 'shipped', 'stopped', 'request'
 
 function cardHtml(c, blocked) {
   const meta = [t('board.time', { time: durationText(c.ms) })];
-  if (c.tokens > 0) meta.push(t('board.tokens', { tokens: c.tokens.toLocaleString(localeTag()), cost: formatUsd(c.costUsd) }));
+  if (c.tokens > 0) meta.push(t('board.tokens', { tokens: c.tokens.toLocaleString(localeTag()), cost: costText(c.costUsd, c.priceUnknown) }));
   const approve = c.canDecide
     ? `<button type="button" class="primary" data-act="approve" data-lane="${c.index}" ${blocked ? 'disabled' : ''} aria-label="${esc(t('board.approveLabel', { title: c.title }))}">${esc(t('queue.approve'))}</button>
        <button type="button" data-act="reject" data-lane="${c.index}" aria-label="${esc(t('board.rejectLabel', { title: c.title }))}">${esc(t('queue.reject'))}</button>` : '';

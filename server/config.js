@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync, renameSync, unlinkSync } from 'node:fs';
 import { validateSettings, toConfig } from '../web/settings.js';
 import { findSecrets } from '../web/export.js';
 import { DEFAULT_POLICY } from '../web/policy.js';
+import { validateProviderConfig } from './providers/index.js';
 
 export { DEFAULT_POLICY };
 
@@ -13,6 +14,7 @@ export function validatePolicy(cfg) {
   const known = Object.keys(DEFAULT_POLICY);
   cfg = { ...cfg };
   delete cfg.agents; // the agents block is checked by loadSettings
+  delete cfg.provider; // the provider block is checked by loadProviderConfig
   for (const key of Object.keys(cfg)) if (!known.includes(key)) throw new Error(`"${key}" is not a known setting. Known settings: ${known.join(', ')}.`);
   const p = { ...DEFAULT_POLICY, ...cfg };
   if (!intIn(p.maxFixes, 0, 5)) throw new Error('maxFixes must be a whole number from 0 to 5.');
@@ -43,15 +45,35 @@ export function loadSettings(file) {
   }
   let cfg;
   try { cfg = JSON.parse(text); } catch { throw new Error('factory.config.json is not valid JSON.'); }
+  if (cfg !== null && typeof cfg === 'object' && !Array.isArray(cfg)) { cfg = { ...cfg }; delete cfg.provider; } // checked by loadProviderConfig
   const { settings, errors } = validateSettings(cfg);
   if (errors.length) throw new Error(errors[0].message);
   return settings;
 }
 
+// The `provider` block of the config file: which model provider to use. A missing file or block means Anthropic.
+// A bad block stops the server at startup, and the message never repeats a value from the file.
+export function loadProviderConfig(file) {
+  let text;
+  try { text = readFileSync(file, 'utf8'); } catch (err) {
+    if (err.code === 'ENOENT') return validateProviderConfig(undefined);
+    throw err;
+  }
+  let cfg;
+  try { cfg = JSON.parse(text); } catch { throw new Error('factory.config.json is not valid JSON.'); }
+  return validateProviderConfig(cfg !== null && typeof cfg === 'object' ? cfg.provider : undefined);
+}
+
 // Writes the config file in one step: a temp file next to it, then a rename, so a failure leaves the old file as it was.
 // Refuses text that looks like a key or a home folder path, as saving a run does.
 export function writeSettings(file, settings) {
-  const text = `${JSON.stringify(toConfig(settings), null, 2)}\n`;
+  const config = toConfig(settings);
+  // The Settings tab does not edit the provider, so a provider block already in the file is kept as it was.
+  try {
+    const existing = JSON.parse(readFileSync(file, 'utf8'));
+    if (existing?.provider !== undefined) config.provider = existing.provider;
+  } catch { /* no file yet, or not readable: nothing to keep */ }
+  const text = `${JSON.stringify(config, null, 2)}\n`;
   const found = findSecrets(text);
   if (found.length) throw new Error(`The settings contain ${found[0]}, so they were not saved.`);
   const tmp = `${file}.${process.pid}.tmp`;
