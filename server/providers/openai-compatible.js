@@ -16,9 +16,16 @@ function textOf(content) {
 // address; redirects are refused so it cannot be forwarded elsewhere. `tokenLimitParam` exists because newer OpenAI
 // models want `max_completion_tokens` where most compatible servers only know `max_tokens`.
 export function createOpenAiCompatibleProvider({ apiKey, baseUrl, model, tokenLimitParam = 'max_tokens', fetchFn = fetch }) {
-  const url = `${baseUrl.replace(/\/+$/, '')}/chat/completions`;
+  return createChatCompletionsProvider({
+    id: 'openai-compatible', url: `${baseUrl.replace(/\/+$/, '')}/chat/completions`,
+    headers: { authorization: `Bearer ${apiKey}` }, model, tokenLimitParam, fetchFn,
+  });
+}
+
+// The shared core, also used by the Azure OpenAI provider, which differs only in the address and the credential header.
+export function createChatCompletionsProvider({ id, url, headers: authHeaders, model, tokenLimitParam = 'max_tokens', fetchFn = fetch }) {
   return {
-    id: 'openai-compatible',
+    id,
     defaultModel: model,
     capabilities: OPENAI_COMPATIBLE_CAPABILITIES,
     async complete(system, user, { signal, onUsage, model: askedModel, maxTokens, temperature } = {}) {
@@ -26,7 +33,7 @@ export function createOpenAiCompatibleProvider({ apiKey, baseUrl, model, tokenLi
         method: 'POST',
         signal,
         redirect: 'error',
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
+        headers: { 'content-type': 'application/json', ...authHeaders },
         body: JSON.stringify({
           model: askedModel ?? model,
           [tokenLimitParam]: maxTokens ?? 4096,

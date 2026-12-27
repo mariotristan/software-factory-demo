@@ -2,6 +2,7 @@
 // it must pass the shared contract suite in server/test/provider-contract.js.
 import { ProviderConfigError } from './common.js';
 import { createAnthropicProvider, ANTHROPIC_MODEL, ANTHROPIC_CAPABILITIES } from './anthropic.js';
+import { createAzureOpenAiProvider, AZURE_OPENAI_CAPABILITIES, AUTH_SCHEMES } from './azure-openai.js';
 import { createOpenAiCompatibleProvider, OPENAI_COMPATIBLE_CAPABILITIES, TOKEN_LIMIT_PARAMS } from './openai-compatible.js';
 
 export const PROVIDER_TYPES = {
@@ -19,6 +20,13 @@ export const PROVIDER_TYPES = {
     required: ['baseUrl', 'model'],
     create: ({ apiKey, fetchFn, config }) => createOpenAiCompatibleProvider({ apiKey, fetchFn, baseUrl: config.baseUrl, model: config.model, tokenLimitParam: config.tokenLimitParam }),
   },
+  'azure-openai': {
+    defaultKeyEnv: 'AZURE_OPENAI_API_KEY',
+    capabilities: AZURE_OPENAI_CAPABILITIES,
+    settings: ['endpoint', 'deployment', 'apiVersion', 'auth', 'tokenLimitParam'],
+    required: ['endpoint', 'deployment', 'apiVersion'],
+    create: ({ apiKey, fetchFn, config: c }) => createAzureOpenAiProvider({ apiKey, fetchFn, endpoint: c.endpoint, deployment: c.deployment, apiVersion: c.apiVersion, auth: c.auth, tokenLimitParam: c.tokenLimitParam }),
+  },
 };
 
 export const DEFAULT_PROVIDER = Object.freeze({ type: 'anthropic' });
@@ -32,14 +40,14 @@ const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 // The key is sent to this address, so it must be https (plain http only to this computer), carry no credentials of its
 // own, and have no query or fragment. Messages never repeat the value.
-function validateBaseUrl(value) {
+function validateBaseUrl(value, name = 'baseUrl') {
   let url;
   try { url = new URL(value); } catch { url = null; }
-  if (typeof value !== 'string' || !url) throw new Error('provider.baseUrl must be a web address such as https://api.openai.com/v1.');
-  if (url.username || url.password) throw new Error('provider.baseUrl must not contain a user name or password. Credentials are read only from environment variables.');
-  if (url.search || url.hash) throw new Error('provider.baseUrl must not contain a query or fragment.');
+  if (typeof value !== 'string' || !url) throw new Error(`provider.${name} must be a web address such as https://api.openai.com/v1.`);
+  if (url.username || url.password) throw new Error(`provider.${name} must not contain a user name or password. Credentials are read only from environment variables.`);
+  if (url.search || url.hash) throw new Error(`provider.${name} must not contain a query or fragment.`);
   const local = url.protocol === 'http:' && LOOPBACK.has(url.hostname);
-  if (url.protocol !== 'https:' && !local) throw new Error('provider.baseUrl must start with https:// (http:// is accepted only for localhost, 127.0.0.1 or [::1]), so the key is never sent unencrypted.');
+  if (url.protocol !== 'https:' && !local) throw new Error(`provider.${name} must start with https:// (http:// is accepted only for localhost, 127.0.0.1 or [::1]), so the key is never sent unencrypted.`);
   return value.replace(/\/+$/, '');
 }
 
@@ -63,6 +71,19 @@ export function validateProviderConfig(cfg) {
   }
   for (const k of def.required ?? []) if (cfg[k] === undefined) throw new Error(`provider.${k} is required for type "${cfg.type}".`);
   if (cfg.baseUrl !== undefined) out.baseUrl = validateBaseUrl(cfg.baseUrl);
+  if (cfg.endpoint !== undefined) out.endpoint = validateBaseUrl(cfg.endpoint, 'endpoint');
+  if (cfg.deployment !== undefined) {
+    if (typeof cfg.deployment !== 'string' || !/^[A-Za-z0-9._-]{1,64}$/.test(cfg.deployment)) throw new Error('provider.deployment must be the name of your Azure deployment (letters, digits, dot, dash and underscore).');
+    out.deployment = cfg.deployment;
+  }
+  if (cfg.apiVersion !== undefined) {
+    if (typeof cfg.apiVersion !== 'string' || !/^\d{4}-\d{2}-\d{2}(-preview)?$/.test(cfg.apiVersion)) throw new Error('provider.apiVersion must look like 2024-10-21 or 2025-01-01-preview.');
+    out.apiVersion = cfg.apiVersion;
+  }
+  if (cfg.auth !== undefined) {
+    if (!AUTH_SCHEMES.includes(cfg.auth)) throw new Error(`provider.auth must be one of: ${AUTH_SCHEMES.join(', ')}.`);
+    out.auth = cfg.auth;
+  }
   if (cfg.model !== undefined) {
     if (typeof cfg.model !== 'string' || !cfg.model.trim() || /\s/.test(cfg.model)) throw new Error('provider.model must be a model name such as "gpt-4o-mini", with no spaces.');
     out.model = cfg.model;
@@ -90,5 +111,5 @@ export function describeProvider(config, env = process.env) {
   const cfg = validateProviderConfig(config);
   const def = PROVIDER_TYPES[cfg.type];
   const keyEnv = keyEnvOf(cfg);
-  return { type: cfg.type, model: cfg.model ?? def.defaultModel, capabilities: { ...def.capabilities }, ready: Boolean(env[keyEnv]), keyEnv };
+  return { type: cfg.type, model: cfg.model ?? cfg.deployment ?? def.defaultModel, capabilities: { ...def.capabilities }, ready: Boolean(env[keyEnv]), keyEnv };
 }
