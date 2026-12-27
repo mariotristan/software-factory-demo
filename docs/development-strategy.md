@@ -25,7 +25,7 @@ Status values: `todo`, `doing`, `done`, `blocked`. Update this table when you st
 | 2A | Local-only mode with a proving test | #56 | #54 | M | todo |
 | 2A | File-block reply format for code agents | #52 | 27a, #54 | M | todo |
 | 2B | 27b OpenAI-compatible provider | #71 | 27a | M | done (#78) |
-| 2B | 27c Azure OpenAI provider | #72 | 27b | S | doing (branch `azure-openai-provider-27c`) |
+| 2B | 27c Azure OpenAI provider | #72 | 27b | S | done (#79) |
 | 2B | 27d GitHub Models provider | #73 | 27b | S | todo |
 | 2B | 27e Amazon Bedrock provider | #74 | 27a, decision D1 | M | todo |
 | 2C | Container isolation: design, then build | #6 | #67 | L | todo |

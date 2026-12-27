@@ -1,7 +1,7 @@
 // The Settings tab's logic with no DOM in it: which fields exist and where they sit, what differs from the
 // defaults, and what a search matches. settings-ui.js draws it; the tests in web/test/settings-view.test.js cover it.
 import { t } from './i18n.js';
-import { AGENT_NAMES, AGENT_LABELS, OPTIONAL_AGENTS, MODELS, MAX_INSTRUCTIONS, TOKEN_RANGE, modelLabel } from './settings.js';
+import { AGENT_NAMES, AGENT_LABELS, OPTIONAL_AGENTS, MODELS, DEFAULT_MODEL, MAX_INSTRUCTIONS, TOKEN_RANGE, modelLabel, providerModel } from './settings.js';
 
 // Every visible string of the Settings tab that the logic below produces. The wording lives in i18n/*.json (sv.*);
 // STRINGS reads it when asked, so it follows the language.
@@ -51,8 +51,17 @@ export const PULL_REQUEST = [
   field({ path: 'pullRequest.base', kind: 'line' }, 'sv.pr.base'),
 ];
 
+// With a provider other than Anthropic, the only choice is the provider's own model: the Claude names in MODELS would be
+// refused by it. Choosing models per agent for other providers is not available yet.
+const modelField = (name) => {
+  const own = providerModel();
+  return own
+    ? { path: `agents.${name}.model`, label: t('sv.agent.model.label'), kind: 'select', options: [[DEFAULT_MODEL, own]], help: t('sv.agent.model.providerHelp', { model: own }) }
+    : { path: `agents.${name}.model`, label: t('sv.agent.model.label'), kind: 'select', options: MODELS.map((m) => [m.id, m.label]), help: '' };
+};
+
 export const agentFields = (name) => [
-  { path: `agents.${name}.model`, label: t('sv.agent.model.label'), kind: 'select', options: MODELS.map((m) => [m.id, m.label]), help: '' },
+  modelField(name),
   { path: `agents.${name}.instructions`, label: t('sv.agent.instructions.label'), kind: 'text', help: t('sv.agent.instructions.help', { max: MAX_INSTRUCTIONS }) },
   { path: `agents.${name}.maxTokens`, label: t('sv.agent.maxTokens.label'), kind: 'number', min: TOKEN_RANGE[0], max: TOKEN_RANGE[1], step: 128, help: t('sv.agent.maxTokens.help', { min: TOKEN_RANGE[0], max: TOKEN_RANGE[1] }) },
   ...(OPTIONAL_AGENTS.includes(name) ? [{ path: `agents.${name}.enabled`, label: t('sv.agent.enabled.label'), kind: 'check', checkLabel: t('sv.agent.enabled.check'), help: t(`sv.agent.enabled.${name === 'comparer' || name === 'clarifier' ? name : 'reviewer'}`) }] : []),

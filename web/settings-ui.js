@@ -1,5 +1,5 @@
 import { t, onLangChange } from './i18n.js';
-import { AGENT_NAMES, MAX_INSTRUCTIONS, DEFAULT_SETTINGS, validateSettings, toConfig } from './settings.js';
+import { AGENT_NAMES, MAX_INSTRUCTIONS, DEFAULT_SETTINGS, validateSettings, toConfig, setActiveProvider } from './settings.js';
 import { STRINGS, sections, allFields, getValue as get, setValue as set, differs, customisedSummary, summaryText, matchingPaths, visibleSections, filterMessage } from './settings-view.js';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -265,6 +265,9 @@ export function initSettings({ announce = () => {}, onSettings = () => {}, saveF
       defaults = clone(body.defaults);
       readOnly = !body.canEdit;
       const status = await fetchFn('/api/status').then((r) => (r.ok ? r.json() : null)).catch(() => null);
+      setActiveProvider(status?.provider);
+      secs = sections(); // the model field depends on the provider
+      FIELDS = allFields();
       if (status?.pullRequest) tokenState = status.pullRequest.ready ? 'found' : 'missing';
       reason = readOnly ? 'set.reasonReadOnlyServer' : 'set.reasonEditable';
     } catch {

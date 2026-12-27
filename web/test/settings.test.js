@@ -68,7 +68,7 @@ test('changedFields lists what differs from the defaults, by path', () => {
   assert.deepEqual(changedFields(settings).sort(), ['agents.coder.model', 'agents.comparer.enabled', 'maxFixes']);
 });
 
-import { describeAgents, teamNote, modelLabel } from '../settings.js';
+import { describeAgents, teamNote, modelLabel, setActiveProvider, providerModel } from '../settings.js';
 
 test('modelLabel gives a friendly name and falls back to the id', () => {
   assert.equal(modelLabel('claude-haiku-5-5'), 'Claude Haiku 5.5');
@@ -138,4 +138,22 @@ test('the clarifier is off by default, can be switched on, and is described only
   assert.deepEqual(toConfig(on.settings), { agents: { clarifier: { enabled: true } } });
   assert.ok(describeAgents(on.settings.agents).some((l) => /clarifier/i.test(l) && /question/i.test(l)));
   assert.ok(!describeAgents(DEFAULT_SETTINGS.agents).some((l) => /clarifier/i.test(l)), 'off is the default, so nothing to say');
+});
+
+test('with a provider other than Anthropic, the default model reads as the provider\'s own model', () => {
+  try {
+    setActiveProvider({ type: 'azure-openai', model: 'gpt-5.4-mini' });
+    assert.equal(providerModel(), 'gpt-5.4-mini');
+    assert.equal(modelLabel(DEFAULT_MODEL), 'gpt-5.4-mini');
+    assert.equal(modelLabel('claude-haiku-5-5'), 'Claude Haiku 5.5', 'a model named on purpose keeps its own label');
+    assert.deepEqual(describeAgents(DEFAULT_SETTINGS.agents), ['Every agent uses gpt-5.4-mini with no extra instructions.']);
+    assert.match(teamNote('coder', DEFAULT_SETTINGS.agents), /gpt-5\.4-mini/);
+    setActiveProvider({ type: 'anthropic', model: 'claude-sonnet-5-5' });
+    assert.equal(providerModel(), null, 'Anthropic keeps the Claude list and labels');
+    assert.equal(modelLabel(DEFAULT_MODEL), 'Claude Sonnet 5.5');
+    setActiveProvider({ type: 'azure-openai' });
+    assert.equal(providerModel(), null, 'a status without a model changes nothing');
+    setActiveProvider(undefined);
+    assert.equal(modelLabel(DEFAULT_MODEL), 'Claude Sonnet 5.5');
+  } finally { setActiveProvider(undefined); }
 });
