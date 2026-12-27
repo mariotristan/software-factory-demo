@@ -399,6 +399,16 @@ test('usage events carry the provider when the model client names one, and stay 
   assert.ok((await run(undefined)).every((e) => !('provider' in e)));
 });
 
+test('usage events and calls use the model the provider was configured with when the agent settings are at their default', async () => {
+  const events = [];
+  const replies = happy();
+  const asked = [];
+  const llm = { id: 'openai-compatible', defaultModel: 'gpt-4o-mini', complete: async (s, u, opts) => { asked.push(opts.model); opts?.onUsage?.({ inputTokens: 1, outputTokens: 1 }); return replies.shift(); } };
+  await runPipeline({ llm, requirement: 'x', srcDir: SRC, emit: (e) => events.push(e), waitForApproval: async () => true });
+  assert.ok(events.filter((e) => e.type === 'usage').every((e) => e.model === 'gpt-4o-mini'));
+  assert.ok(asked.length > 0 && asked.every((m) => m === 'gpt-4o-mini'), 'the default Claude model name is never sent to another provider');
+});
+
 import http from 'node:http';
 import { createAnthropicProvider } from '../providers/anthropic.js';
 

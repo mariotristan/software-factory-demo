@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createProvider, validateProviderConfig, describeProvider, DEFAULT_PROVIDER, PROVIDER_TYPES } from '../providers/index.js';
 import { ProviderConfigError } from '../providers/common.js';
 import { createAnthropicProvider } from '../providers/anthropic.js';
+import { createOpenAiCompatibleProvider } from '../providers/openai-compatible.js';
 import { runProviderContract } from './provider-contract.js';
 
 runProviderContract({
@@ -10,6 +11,75 @@ runProviderContract({
   create: ({ baseUrl, apiKey }) => createAnthropicProvider({ apiKey, baseUrl }),
   reply: ({ text, usage }) => ({ content: [{ type: 'text', text }], ...(usage ? { usage: { input_tokens: usage.inputTokens, output_tokens: usage.outputTokens } } : {}) }),
   readRequest: (e) => ({ model: e.body.model, maxTokens: e.body.max_tokens, temperature: e.body.temperature, system: e.body.system, user: e.body.messages[0].content }),
+});
+
+const oaiReply = ({ text, usage }) => ({ choices: [{ message: { role: 'assistant', content: text } }], ...(usage ? { usage: { prompt_tokens: usage.inputTokens, completion_tokens: usage.outputTokens } } : {}) });
+const oaiRead = (param) => (e) => ({ model: e.body.model, maxTokens: e.body[param], temperature: e.body.temperature, system: e.body.messages[0].content, user: e.body.messages[1].content });
+
+runProviderContract({
+  name: 'openai-compatible',
+  create: ({ baseUrl, apiKey }) => createOpenAiCompatibleProvider({ apiKey, baseUrl: `${baseUrl}/v1/`, model: 'my-model' }),
+  reply: oaiReply,
+  readRequest: oaiRead('max_tokens'),
+});
+
+runProviderContract({
+  name: 'openai-compatible (max_completion_tokens)',
+  create: ({ baseUrl, apiKey }) => createOpenAiCompatibleProvider({ apiKey, baseUrl, model: 'my-model', tokenLimitParam: 'max_completion_tokens' }),
+  reply: oaiReply,
+  readRequest: oaiRead('max_completion_tokens'),
+});
+
+test('openai-compatible: sends to /chat/completions with a bearer key and refuses redirects', async () => {
+  const calls = [];
+  const fetchFn = async (url, init) => { calls.push({ url, init }); return { ok: true, json: async () => oaiReply({ text: 'hi' }) }; };
+  const p = createOpenAiCompatibleProvider({ apiKey: 'k-123', baseUrl: 'https://gw.example.test/v1/', model: 'm', fetchFn });
+  assert.equal(await p.complete('s', 'u'), 'hi');
+  assert.equal(calls[0].url, 'https://gw.example.test/v1/chat/completions');
+  assert.equal(calls[0].init.headers.authorization, 'Bearer k-123');
+  assert.equal(calls[0].init.redirect, 'error');
+  assert.equal(p.id, 'openai-compatible');
+  assert.equal(p.defaultModel, 'm');
+});
+
+test('openai-compatible: accepts a reply made of text parts, rejects one with no text', async () => {
+  const reply = (content) => async () => ({ ok: true, json: async () => ({ choices: [{ message: { content } }] }) });
+  const make = (content) => createOpenAiCompatibleProvider({ apiKey: 'k', baseUrl: 'https://x.test', model: 'm', fetchFn: reply(content) });
+  assert.equal(await make([{ type: 'text', text: 'a' }, { type: 'text', text: 'b' }]).complete('s', 'u'), 'ab');
+  for (const bad of [null, undefined, 42]) await assert.rejects(make(bad).complete('s', 'u'), /unreadable reply/);
+  const noChoices = createOpenAiCompatibleProvider({ apiKey: 'k', baseUrl: 'https://x.test', model: 'm', fetchFn: async () => ({ ok: true, json: async () => ({}) }) });
+  await assert.rejects(noChoices.complete('s', 'u'), /unreadable reply/);
+});
+
+const OAI = { type: 'openai-compatible', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' };
+
+test('openai-compatible config: needs baseUrl and model, reads OPENAI_API_KEY, and reports the configured model', () => {
+  assert.deepEqual(validateProviderConfig({ ...OAI, baseUrl: 'https://api.openai.com/v1/', apiKeyEnv: 'GATEWAY_KEY', tokenLimitParam: 'max_completion_tokens' }),
+    { type: 'openai-compatible', apiKeyEnv: 'GATEWAY_KEY', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini', tokenLimitParam: 'max_completion_tokens' });
+  assert.throws(() => validateProviderConfig({ type: 'openai-compatible', model: 'm' }), /provider\.baseUrl is required/);
+  assert.throws(() => validateProviderConfig({ type: 'openai-compatible', baseUrl: OAI.baseUrl }), /provider\.model is required/);
+  assert.throws(() => validateProviderConfig({ ...OAI, model: 'two words' }), /provider\.model must be a model name/);
+  assert.throws(() => validateProviderConfig({ ...OAI, model: 7 }), /provider\.model must be a model name/);
+  assert.throws(() => validateProviderConfig({ ...OAI, tokenLimitParam: 'nope' }), /provider\.tokenLimitParam must be one of/);
+  assert.throws(() => validateProviderConfig({ ...OAI, extra: 1 }), /provider\.extra is not a known setting/);
+  assert.throws(() => createProvider(OAI, {}), (err) => err instanceof ProviderConfigError && err.missingEnv === 'OPENAI_API_KEY');
+  assert.equal(createProvider(OAI, { OPENAI_API_KEY: 'k' }).defaultModel, 'gpt-4o-mini');
+  assert.deepEqual(describeProvider(OAI, { OPENAI_API_KEY: 'sk-secret-value' }),
+    { type: 'openai-compatible', model: 'gpt-4o-mini', capabilities: { replyFormat: 'json', jsonMode: false, local: false }, ready: true, keyEnv: 'OPENAI_API_KEY' });
+  assert.throws(() => validateProviderConfig({ type: 'anthropic', model: 'm' }), /provider\.model is not a known setting/);
+});
+
+test('openai-compatible config: the base URL is https, or http to this computer only, with no credentials in it', () => {
+  for (const ok of ['https://gw.example.test/v1', 'http://localhost:11434/v1', 'http://127.0.0.1:8080/v1', 'http://[::1]:8080/v1']) {
+    assert.equal(validateProviderConfig({ ...OAI, baseUrl: ok }).baseUrl, ok);
+  }
+  for (const bad of ['http://gw.example.test/v1', 'ftp://gw.example.test', 'gw.example.test/v1', 'https://user:pass-SECRET@gw.example.test/v1', 'https://gw.example.test/v1?api-key=SECRET', 'https://gw.example.test/v1#SECRET', 42]) {
+    assert.throws(() => validateProviderConfig({ ...OAI, baseUrl: bad }), (err) => {
+      assert.match(err.message, /^provider\.baseUrl /);
+      assert.ok(!err.message.includes('SECRET') && !err.message.includes(String(bad)), 'the message must not repeat the value');
+      return true;
+    });
+  }
 });
 
 test('the default provider is Anthropic, read from ANTHROPIC_API_KEY', () => {
