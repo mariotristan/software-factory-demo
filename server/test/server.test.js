@@ -990,3 +990,37 @@ test('answer: with no question waiting it returns 409, and a disconnect frees th
     next.res.body.cancel().catch(() => {});
   } finally { await s.close(); }
 });
+
+test('status reports the active provider and model, never a credential', async () => {
+  const providerInfo = { type: 'anthropic', model: 'claude-sonnet-5-5', capabilities: { replyFormat: 'json', jsonMode: false, local: false }, keyEnv: 'ANTHROPIC_API_KEY' };
+  const server = createServer({ llmFactory: happyLlm, srcDir: SRC, webDir: WEB, providerInfo });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  try {
+    const body = await (await fetch(`http://127.0.0.1:${server.address().port}/api/status`)).json();
+    assert.deepEqual(body.provider, { ...providerInfo, ready: true });
+    assert.ok(!/sk-|apiKey"/.test(JSON.stringify(body.provider)));
+  } finally { await new Promise((r) => { server.closeAllConnections?.(); server.close(r); }); }
+});
+
+test('status describes the default Anthropic provider when none is given, and says it is not ready without a key', async () => {
+  const s = await start(() => null);
+  try {
+    const { provider } = await (await fetch(`${s.base}/api/status`)).json();
+    assert.equal(provider.type, 'anthropic');
+    assert.equal(provider.model, 'claude-sonnet-5-5');
+    assert.equal(provider.ready, false);
+    assert.equal(provider.keyEnv, 'ANTHROPIC_API_KEY');
+    assert.deepEqual(provider.capabilities, { replyFormat: 'json', jsonMode: false, local: false });
+  } finally { await s.close(); }
+});
+
+test('a run without a key names the variable of the chosen provider', async () => {
+  const providerInfo = { type: 'anthropic', model: 'claude-sonnet-5-5', capabilities: { replyFormat: 'json', jsonMode: false, local: false }, keyEnv: 'MY_TEAM_KEY' };
+  const server = createServer({ llmFactory: () => null, srcDir: SRC, webDir: WEB, providerInfo });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  try {
+    const { res } = await openRun(`http://127.0.0.1:${server.address().port}`);
+    assert.equal(res.status, 503);
+    assert.match((await res.json()).error, /MY_TEAM_KEY not set/);
+  } finally { await new Promise((r) => { server.closeAllConnections?.(); server.close(r); }); }
+});

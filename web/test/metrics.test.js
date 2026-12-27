@@ -123,3 +123,34 @@ test('deliveryMetrics and itemCosts use the per-model price', () => {
   assert.equal(deliveryMetrics(b).costUsd, 1);
   assert.equal(itemCosts(b)[0].costUsd, 1);
 });
+
+import { hasUnknownPrice, costText } from '../metrics.js';
+
+test('a model with no price is flagged, so the page can say "price unknown" instead of showing a made-up number', () => {
+  assert.equal(hasUnknownPrice(undefined), false);
+  assert.equal(hasUnknownPrice({ inputTokens: 5, outputTokens: 5, calls: 1 }), false, 'calls with no model use the default rates');
+  const known = reduce(initialState(), { at: 1, type: 'usage', model: 'claude-haiku-5-5', inputTokens: 10, outputTokens: 1 });
+  assert.equal(hasUnknownPrice(known.usage), false);
+  const mixed = reduce(known, { at: 2, type: 'usage', model: 'some-other-model', inputTokens: 10, outputTokens: 1 });
+  assert.equal(hasUnknownPrice(mixed.usage), true, 'one unpriced model makes the total unreliable');
+});
+
+test('deliveryMetrics and itemCosts say when a price is unknown', () => {
+  const unknown = build(lane(0, [
+    { at: 0, type: 'usage', stage: 'planner', model: 'some-other-model', inputTokens: 1000, outputTokens: 100 },
+    { at: 5, type: 'end', outcome: 'deployed' }]));
+  assert.equal(deliveryMetrics(unknown).priceUnknown, true);
+  assert.equal(itemCosts(unknown)[0].priceUnknown, true);
+  const known = build(lane(0, [
+    { at: 0, type: 'usage', stage: 'planner', model: 'claude-haiku-5-5', inputTokens: 1000, outputTokens: 100 },
+    { at: 5, type: 'end', outcome: 'deployed' }]));
+  assert.equal(deliveryMetrics(known).priceUnknown, false);
+  assert.equal(itemCosts(known)[0].priceUnknown, false);
+});
+
+test('costText shows the amount, a dash for no usage, or "price unknown"', () => {
+  assert.equal(costText(1.234, false), '$1.23');
+  assert.equal(costText(null, false), '—');
+  assert.equal(costText(1.234, true), 'price unknown');
+  assert.equal(costText(null, true), 'price unknown');
+});

@@ -158,6 +158,7 @@
  "cost.compare.one": "1 shipped item: about {manual} by hand, against {seconds} seconds{cost} here. This is an estimate, not a measurement.",
  "cost.compare.other": "{count} shipped items: about {manual} by hand, against {seconds} seconds{cost} here. This is an estimate, not a measurement.",
  "cost.andCost": " and {cost}",
+ "cost.priceUnknown": "price unknown",
  "err.wentWrong": "Something went wrong: {message}",
  "err.wentWrongIn": "Something went wrong in \"{title}\": {message}",
  "live.addOne": "Add at least one request.",

@@ -88,3 +88,34 @@ test('writeSettings refuses text that looks like a key or a home folder path', (
   assert.throws(() => writeSettings(file, settings), /API key/);
   assert.equal(existsSync(file), false);
 });
+
+import { loadProviderConfig } from '../config.js';
+
+test('loadProviderConfig: Anthropic without a file or a provider block; a bad block stops startup with a clear message', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'factory-config-'));
+  const write = (name, text) => { const f = path.join(dir, name); writeFileSync(f, text); return f; };
+  assert.deepEqual(loadProviderConfig(path.join(dir, 'none.json')), { type: 'anthropic' });
+  assert.deepEqual(loadProviderConfig(write('none-block.json', '{"maxFixes":1}')), { type: 'anthropic' });
+  assert.deepEqual(loadProviderConfig(write('named.json', '{"provider":{"type":"anthropic","apiKeyEnv":"MY_TEAM_KEY"}}')), { type: 'anthropic', apiKeyEnv: 'MY_TEAM_KEY' });
+  assert.throws(() => loadProviderConfig(write('bad.json', '{"provider":{"type":"nope"}}')), /provider\.type must be one of: anthropic/);
+  assert.throws(() => loadProviderConfig(write('key.json', '{"provider":{"type":"anthropic","apiKey":"sk-ant-abcdefghij"}}')), (e) => /environment variable/.test(e.message) && !e.message.includes('sk-ant'));
+  assert.throws(() => loadProviderConfig(write('broken.json', '{nope')), /not valid JSON/);
+});
+
+test('the provider block does not disturb the rules and agents, and is checked by loadSettings only as far as it is a known key', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'factory-config-'));
+  const file = path.join(dir, 'factory.config.json');
+  writeFileSync(file, '{"maxFixes":1,"provider":{"type":"anthropic"}}');
+  assert.equal(loadSettings(file).policy.maxFixes, 1);
+  assert.equal(validatePolicy({ provider: { type: 'anthropic' } }).maxFixes, DEFAULT_POLICY.maxFixes);
+});
+
+test('saving the settings keeps the provider block that is already in the file', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'factory-config-'));
+  const file = path.join(dir, 'factory.config.json');
+  writeFileSync(file, '{"maxFixes":1,"provider":{"type":"anthropic","apiKeyEnv":"MY_TEAM_KEY"}}');
+  const { settings } = validateSettings({ approvals: 2 });
+  writeSettings(file, settings);
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { approvals: 2, provider: { type: 'anthropic', apiKeyEnv: 'MY_TEAM_KEY' } });
+  assert.deepEqual(loadProviderConfig(file), { type: 'anthropic', apiKeyEnv: 'MY_TEAM_KEY' });
+});
