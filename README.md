@@ -202,6 +202,7 @@ The server talks to the model through a provider (`server/providers/`). Anthropi
 | Provider `type` | Credential (environment variable, never a file) | Notes |
 |---|---|---|
 | `anthropic` | `ANTHROPIC_API_KEY`, or the variable you name in `apiKeyEnv` | The default. |
+| `azure-openai` | `AZURE_OPENAI_API_KEY`, or the variable you name in `apiKeyEnv` | Azure OpenAI deployments. Needs `endpoint`, `deployment` and `apiVersion`. |
 | `openai-compatible` | `OPENAI_API_KEY`, or the variable you name in `apiKeyEnv` | OpenAI, gateways and many local servers that speak the OpenAI chat completions format. Needs `baseUrl` and `model`. |
 
 ```json
@@ -216,11 +217,19 @@ An OpenAI-compatible server needs the address (without `/chat/completions`) and 
 
 `baseUrl` must be `https://`; plain `http://` is accepted only for `localhost`, `127.0.0.1` and `[::1]`, so a key is never sent unencrypted. It may not contain a user name, password, query or fragment, and redirects are refused so the key cannot be forwarded elsewhere. `model` is used by every agent whose model is left at the default. The model list in the agent settings is still Claude-only, so leave it at the default while this provider is active (choosing a different provider per agent is #40). Newer OpenAI models reject `max_tokens`; set `"tokenLimitParam": "max_completion_tokens"` for those. The key is always required: a local server that needs none can be given any placeholder value. Models without a price in the model list show "price unknown" instead of a cost.
 
+An Azure OpenAI deployment needs the resource address, the deployment name (it stands in for the model) and the API version:
+
+```json
+{ "provider": { "type": "azure-openai", "endpoint": "https://my-resource.openai.azure.com", "deployment": "my-gpt-deployment", "apiVersion": "2024-10-21" } }
+```
+
+The same address rules apply (`https://`, no credentials, no query, no redirects), and `tokenLimitParam` works the same way. By default the key from `AZURE_OPENAI_API_KEY` is sent in the `api-key` header. To use a Microsoft Entra access token instead, add `"auth": "bearer"` and put the token in the variable named by `apiKeyEnv`. The server does not fetch or refresh tokens: you supply a current one, for example from `az account get-access-token --resource https://cognitiveservices.azure.com`. Use a deployment whose API version supports chat completions; a wrong deployment or version comes back as an HTTP 404 in the run, with no further detail by design.
+
 To smoke-test by hand, export the key, start the server, open Live mode and run the sample request, then check that `GET /api/status` shows `ready: true` and the usage events name your provider and model.
 
 `apiKeyEnv` is optional and holds the *name* of the variable, never the key. A key written into the file is refused and the message does not repeat it. A missing variable is named in the start-up line and in the answer to a Live run. `GET /api/status` reports the active `provider` (type, model, what it can do, whether it is ready and the variable name), never a credential. Every usage event records the provider, and a model with no price in the model list shows "price unknown" instead of a cost.
 
-Each provider says what it can do (`replyFormat`, `jsonMode`, `local`) and must pass the shared contract suite in `server/test/provider-contract.js`. More providers (Ollama, Azure OpenAI, GitHub Models, Amazon Bedrock) are planned in `docs/development-strategy.md`.
+Each provider says what it can do (`replyFormat`, `jsonMode`, `local`) and must pass the shared contract suite in `server/test/provider-contract.js`. More providers (Ollama, GitHub Models, Amazon Bedrock) are planned in `docs/development-strategy.md`.
 
 **Good to know:** in Live mode the agents write code and tests, and the demo runs those tests on your machine with your user's permissions. The tests run in a throwaway folder with a minimal environment (the API key is not passed to them), but they are not isolated in a container. Use it for your own requests on a laptop you trust, not with untrusted input.
 
