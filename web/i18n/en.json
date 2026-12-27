@@ -600,6 +600,7 @@
  "sv.pr.base.label": "Base branch",
  "sv.pr.base.help": "The branch the pull request is opened against, for example main.",
  "sv.agent.model.label": "Model",
+ "sv.agent.model.providerHelp": "Set by the model provider in factory.config.json ({model}). Choosing a different model per agent is not available for this provider yet.",
  "sv.agent.instructions.label": "Extra instructions",
  "sv.agent.instructions.help": "Added after the built-in prompt. Up to {max} characters.",
  "sv.agent.maxTokens.label": "Longest reply (tokens)",

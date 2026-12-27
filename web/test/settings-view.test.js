@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_SETTINGS, validateSettings, changedFields, AGENT_NAMES } from '../settings.js';
-import { allFields, sections, getValue, setValue, differs, differingPaths, customisedSummary, summaryText, matchingPaths, visibleSections, filterMessage, formatValue, STRINGS } from '../settings-view.js';
+import { agentFields, allFields, sections, getValue, setValue, differs, differingPaths, customisedSummary, summaryText, matchingPaths, visibleSections, filterMessage, formatValue, STRINGS } from '../settings-view.js';
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const FIELDS = allFields();
@@ -90,4 +90,19 @@ test('visibleSections and filterMessage', () => {
   assert.equal(filterMessage('x', 0, 40), 'No settings match your search.');
   assert.equal(filterMessage('x', 1, 40), '1 of 40 settings matches your search.');
   assert.equal(filterMessage('x', 7, 40), '7 of 40 settings match your search.');
+});
+
+import { setActiveProvider } from '../settings.js';
+import { DEFAULT_MODEL } from '../settings.js';
+
+test('agent model field: the Claude list normally, only the provider\'s own model for another provider', () => {
+  const field = () => agentFields('coder').find((f) => f.path === 'agents.coder.model');
+  assert.ok(field().options.length > 1 && field().options.some(([id]) => id === 'claude-opus-5-5'));
+  try {
+    setActiveProvider({ type: 'azure-openai', model: 'gpt-5.4-mini' });
+    assert.deepEqual(field().options, [[DEFAULT_MODEL, 'gpt-5.4-mini']]);
+    assert.match(field().help, /factory\.config\.json/);
+    assert.match(field().help, /gpt-5\.4-mini/);
+  } finally { setActiveProvider(undefined); }
+  assert.equal(field().help, '');
 });

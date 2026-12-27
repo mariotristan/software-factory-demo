@@ -10,7 +10,7 @@ import { INJECTIONS, injectFailure } from './inject.js';
 import { canRollback, revertEvents, revertTitle } from './rollback.js';
 import { diffHtml } from './diff.js';
 import { initSettings } from './settings-ui.js';
-import { DEFAULT_SETTINGS, describeAgents, describePullRequest, teamNote } from './settings.js';
+import { DEFAULT_SETTINGS, describeAgents, describePullRequest, teamNote, setActiveProvider } from './settings.js';
 import { validateTheme, applyTheme, DEFAULT_THEME } from './theme.js';
 import { shareUrl, decodeRun, runFromHash } from './share.js';
 import { PRESETS, compare } from './whatif.js';
@@ -1277,7 +1277,10 @@ $('live-label').classList.add('disabled');
 paintLiveTitle();
 fetch('/api/status').then((r) => (r.ok ? r.json() : null)).then((s) => {
   if (!s) return;
-  if (s.policy) { policy = { ...DEFAULT_POLICY, ...s.policy }; renderPolicy(); }
+  setActiveProvider(s.provider);
+  if (s.policy) { policy = { ...DEFAULT_POLICY, ...s.policy }; }
+  renderPolicy();
+  render();
   if (s.project?.custom) {
     ownProject = s.project;
     applyMode();

@@ -130,7 +130,15 @@ export function toConfig(settings) {
   return cfg;
 }
 
-export const modelLabel = (id) => MODELS.find((m) => m.id === id)?.label ?? id;
+// The model provider the server runs with, from /api/status. While a provider other than Anthropic is active, an agent
+// left at the default model uses that provider's own model (set in factory.config.json), so that is what is shown.
+let activeProvider = null;
+export function setActiveProvider(provider) {
+  activeProvider = provider && provider.type !== 'anthropic' && typeof provider.model === 'string' && provider.model ? { type: provider.type, model: provider.model } : null;
+}
+export const providerModel = () => activeProvider?.model ?? null;
+
+export const modelLabel = (id) => (id === DEFAULT_MODEL && activeProvider ? activeProvider.model : MODELS.find((m) => m.id === id)?.label ?? id);
 
 // Plain sentences about the agents that are not on the defaults, for the rules panel.
 export function describeAgents(agents) {
