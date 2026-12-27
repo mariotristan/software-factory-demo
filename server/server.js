@@ -6,7 +6,7 @@ import { describeProvider, createProvider, DEFAULT_PROVIDER } from './providers/
 import { ProviderConfigError } from './providers/common.js';
 import { runPipeline, diffFile } from './pipeline.js';
 import { DEFAULT_POLICY, loadSettings, loadProviderConfig, writeSettings } from './config.js';
-import { DEFAULT_SETTINGS, validateSettings } from '../web/settings.js';
+import { DEFAULT_SETTINGS, DEFAULT_MODEL, validateSettings } from '../web/settings.js';
 import { merge, fix, compare, intake } from './agents.js';
 import { createSandbox, assertSafePath } from './sandbox.js';
 import { sampleProject, isTestPath, loadProject, projectOptions, ProjectError } from './project.js';
@@ -92,7 +92,13 @@ export function createServer({ providerInfo: providerInfoIn, llmFactory, srcDir,
   let active = null; // { closed, controller, gates: Map<lane, (approved:boolean)=>void> }
 
   // Starts every requirement at once. `tag` adds the lane index as `run` on each event (batch mode).
-  async function startRuns(res, llm, requirements, tag) {
+  // The agent settings name the default Claude model when nothing else is chosen; that means "the provider's own model".
+  // Done here, for every call the server makes (the pipeline, intake, merge and fix), so a provider with another model
+  // is never sent a Claude name.
+  const ownModel = (llm) => (llm.defaultModel ? { ...llm, complete: (system, user, opts) => llm.complete(system, user, opts?.model === DEFAULT_MODEL ? { ...opts, model: llm.defaultModel } : opts) } : llm);
+
+  async function startRuns(res, llmIn, requirements, tag) {
+    const llm = ownModel(llmIn);
     const run = { closed: false, controller: new AbortController(), gates: new Map(), questions: new Map(), asked: new Map(), changes: new Map(), conflicts: [], shipped: new Map(), lanes: new Map(), tag, t0: Date.now(), write: null, llm: null, requirements };
     active = run;
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
@@ -115,6 +121,7 @@ export function createServer({ providerInfo: providerInfoIn, llmFactory, srcDir,
 
     const guardedLlm = {
       id: llm.id, // the provider's name, so usage events can carry it
+      defaultModel: llm.defaultModel, // so the default agent model means the provider's own model
       complete: (system, user, opts) => (run.closed
         ? Promise.reject(new Error('Run cancelled'))
         : llm.complete(system, user, { ...opts, signal: opts?.signal ?? run.controller.signal })),
@@ -153,7 +160,7 @@ export function createServer({ providerInfo: providerInfoIn, llmFactory, srcDir,
         for (const entry of run.shipped.values()) Object.assign(baseline, entry.changes);
         lane.builtOn = new Set(run.shipped.keys());
         const laneSignal = AbortSignal.any([run.controller.signal, lane.controller.signal]);
-        const laneLlm = { id: guardedLlm.id, complete: (system, user, opts) => guardedLlm.complete(system, user, { ...opts, signal: laneSignal }) };
+        const laneLlm = { id: guardedLlm.id, defaultModel: guardedLlm.defaultModel, complete: (system, user, opts) => guardedLlm.complete(system, user, { ...opts, signal: laneSignal }) };
         try { await runPipeline({
         policy,
         agents,
@@ -249,7 +256,7 @@ export function createServer({ providerInfo: providerInfoIn, llmFactory, srcDir,
     try { body = await readJson(req); } catch (err) { return sendJson(res, 400, { error: err.message }); }
     if (typeof body.ticket !== 'string' || !body.ticket.trim() || body.ticket.length > 6000) return sendJson(res, 400, { error: 'Ticket must be 1-6000 characters' });
     try {
-      sendJson(res, 200, await intake(llm, body.ticket.trim(), agents.intake, project));
+      sendJson(res, 200, await intake(ownModel(llm), body.ticket.trim(), agents.intake, project));
     } catch (err) {
       sendJson(res, 502, { error: err.message });
     }
