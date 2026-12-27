@@ -1,7 +1,7 @@
 // The Settings tab's logic with no DOM in it: which fields exist and where they sit, what differs from the
 // defaults, and what a search matches. settings-ui.js draws it; the tests in web/test/settings-view.test.js cover it.
 import { t } from './i18n.js';
-import { AGENT_NAMES, AGENT_LABELS, OPTIONAL_AGENTS, MODELS, DEFAULT_MODEL, MAX_INSTRUCTIONS, TOKEN_RANGE, modelLabel, providerModel } from './settings.js';
+import { AGENT_NAMES, AGENT_LABELS, OPTIONAL_AGENTS, MODELS, DEFAULT_MODEL, MAX_INSTRUCTIONS, TOKEN_RANGE, modelLabel, providerModel, installedModels } from './settings.js';
 
 // Every visible string of the Settings tab that the logic below produces. The wording lives in i18n/*.json (sv.*);
 // STRINGS reads it when asked, so it follows the language.
@@ -55,8 +55,9 @@ export const PULL_REQUEST = [
 // refused by it. Choosing models per agent for other providers is not available yet.
 const modelField = (name) => {
   const own = providerModel();
+  const list = installedModels();
   return own
-    ? { path: `agents.${name}.model`, label: t('sv.agent.model.label'), kind: 'select', options: [[DEFAULT_MODEL, own]], help: t('sv.agent.model.providerHelp', { model: own }) }
+    ? { path: `agents.${name}.model`, label: t('sv.agent.model.label'), kind: 'select', options: [[DEFAULT_MODEL, own]], help: `${t('sv.agent.model.providerHelp', { model: own })}${list.length ? ` ${t('sv.agent.model.installed', { models: list.join(', ') })}` : ''}` }
     : { path: `agents.${name}.model`, label: t('sv.agent.model.label'), kind: 'select', options: MODELS.map((m) => [m.id, m.label]), help: '' };
 };
 

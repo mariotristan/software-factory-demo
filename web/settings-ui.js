@@ -265,7 +265,10 @@ export function initSettings({ announce = () => {}, onSettings = () => {}, saveF
       defaults = clone(body.defaults);
       readOnly = !body.canEdit;
       const status = await fetchFn('/api/status').then((r) => (r.ok ? r.json() : null)).catch(() => null);
-      setActiveProvider(status?.provider);
+      const installed = status?.provider && status.provider.type !== 'anthropic'
+        ? await fetchFn('/api/provider/models').then((r) => (r.ok ? r.json() : null)).then((b) => b?.models).catch(() => [])
+        : [];
+      setActiveProvider(status?.provider, installed);
       secs = sections(); // the model field depends on the provider
       FIELDS = allFields();
       if (status?.pullRequest) tokenState = status.pullRequest.ready ? 'found' : 'missing';

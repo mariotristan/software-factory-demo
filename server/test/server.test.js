@@ -1024,3 +1024,56 @@ test('a run without a key names the variable of the chosen provider', async () =
     assert.match((await res.json()).error, /MY_TEAM_KEY not set/);
   } finally { await new Promise((r) => { server.closeAllConnections?.(); server.close(r); }); }
 });
+
+test('GET /api/provider/models lists what the provider says is installed, and a problem is a plain message', async () => {
+  const get = async (llmFactory) => {
+    const s = await start(llmFactory);
+    try { return await (await fetch(`${s.base}/api/provider/models`)).json(); } finally { await s.close(); }
+  };
+  assert.deepEqual(await get(() => ({ listModels: async () => ['a:1', 'b:2'] })), { models: ['a:1', 'b:2'] });
+  assert.deepEqual(await get(() => ({ listModels: async () => { throw new Error('Ollama is not running. Start it with: ollama serve'); } })), { models: [], problem: 'Ollama is not running. Start it with: ollama serve' });
+  assert.deepEqual(await get(happyLlm), { models: [] }, 'a provider that cannot say gives an empty list');
+  assert.deepEqual(await get(() => null), { models: [] });
+});
+
+test('a provider with a problem (not a missing key) says so when Live is refused', async () => {
+  const providerInfo = { type: 'ollama', model: 'm', capabilities: { replyFormat: 'json', jsonMode: true, local: true }, keyEnv: null, ready: false, problem: 'OLLAMA_HOST must be a local address such as 127.0.0.1:11434' };
+  const server = createServer({ llmFactory: () => null, srcDir: SRC, webDir: WEB, providerInfo });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  try {
+    const res = await fetch(`http://127.0.0.1:${server.address().port}/api/run`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ requirement: 'x' }) });
+    assert.equal(res.status, 503);
+    assert.match((await res.json()).error, /^OLLAMA_HOST must be a local address/);
+    const status = await (await fetch(`http://127.0.0.1:${server.address().port}/api/status`)).json();
+    assert.equal(status.provider.keyEnv, null);
+    assert.ok(!('problem' in status.provider));
+  } finally { server.closeAllConnections?.(); await new Promise((r) => server.close(r)); }
+});
+
+test('a real run asks a provider that names its own model for that model, never the default Claude name', async () => {
+  const asked = [];
+  const replies = [
+    '1. add tests',
+    JSON.stringify({ files: [{ path: 'test/d.test.js', content: "import { test } from 'node:test'; test('d', () => {});" }] }),
+    JSON.stringify({ findings: [] }),
+  ];
+  const llm = { id: 'ollama', defaultModel: 'local-model:1b', complete: async (s, u, opts) => { asked.push(opts.model); opts.onUsage?.({ inputTokens: 1, outputTokens: 1 }); return replies.shift(); } };
+  const s = await start(() => llm);
+  const ac = new AbortController();
+  try {
+    const run = await openRun(s.base, ac.signal);
+    const events = await run.until(isGateWaiting);
+    assert.ok(asked.length >= 2 && asked.every((m) => m === 'local-model:1b'), `asked: ${asked}`);
+    assert.ok(events.filter((e) => e.type === 'usage').every((e) => e.model === 'local-model:1b' && e.provider === 'ollama'));
+  } finally { ac.abort(); await s.close(); }
+});
+
+test('intake also asks the provider for its own model, not the default Claude name', async () => {
+  const asked = [];
+  const llm = { id: 'ollama', defaultModel: 'local-model:1b', complete: async (s, u, opts) => { asked.push(opts.model); return JSON.stringify({ title: 't', requirement: 'r', questions: [] }); } };
+  const s = await start(() => llm);
+  try {
+    await fetch(`${s.base}/api/intake`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ticket: 'Please add refunds' }) });
+    assert.ok(asked.length >= 1 && asked.every((m) => m === 'local-model:1b'), `asked: ${asked}`); // more than one call is the retry on a reply that did not parse
+  } finally { await s.close(); }
+});
