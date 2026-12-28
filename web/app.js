@@ -15,6 +15,7 @@ import { validateTheme, applyTheme, DEFAULT_THEME } from './theme.js';
 import { shareUrl, decodeRun, runFromHash } from './share.js';
 import { PRESETS, compare } from './whatif.js';
 import { auditEntries, auditCsv, auditBundle } from './audit.js';
+import { sealAudit } from './chain.js';
 import { shippedSummary, rollbackRows } from './summary.js';
 import { deliveryMetrics, PRICES, itemCosts, manualComparison, formatUsd, costText } from './metrics.js';
 import { laneRecording, scenarioBundle, findSecrets, parseBundle, saveRun, listRuns } from './export.js';
@@ -1030,7 +1031,7 @@ $('compare-a').addEventListener('change', renderCompare);
 $('compare-b').addEventListener('change', renderCompare);
 $('tab-audit').addEventListener('click', renderAudit);
 for (const tab of document.querySelectorAll('[role=tab]')) tab.addEventListener('click', renderSummary); // the banner hides on Results
-$('audit-json').addEventListener('click', () => saveFile('software-factory-audit.json', auditBundle(batch, policy)));
+$('audit-json').addEventListener('click', async () => saveFile('software-factory-audit.json', await sealAudit(auditBundle(batch, policy))));
 $('audit-csv').addEventListener('click', () => {
   const csv = auditCsv(auditEntries(batch));
   const found = findSecrets(csv);

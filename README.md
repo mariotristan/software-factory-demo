@@ -121,6 +121,10 @@ The **Scenario** menu includes *One request the tester cannot fix*: a loyalty-di
 
 The **Audit trail** tab (after Results) lists every action item by item: which agent did what, when a person approved or rejected, conflicts and early warnings, and the rules in force. Download it as JSON (with the rules) or CSV. Like saved runs, a download is refused if it contains a key or a home-folder path.
 
+**Tamper-evident download.** Each entry in the JSON carries `prev` (the hash of the entry before it) and `hash`, and the file ends with a `finalHash`. Check a file with `npm run verify-audit <file>`: it prints `ok`, or the first entry that was changed, added, removed or reordered, or says entries were cut from the end. For a signature, set `AUDIT_SIGNING_KEY` in your shell and run `npm run sign-audit <file>`; `verify-audit` then checks it when the same variable is set. The key is read only from the environment, never from a file. The hashes use SHA-256 and the signature is HMAC-SHA-256, both from Web Crypto (browser) and Node's built-in `crypto`.
+
+*What this proves:* that the entries in the file are the ones that were exported, in that order, with none edited, added or removed since. With a signature, it also proves the file was sealed by someone holding the key. *What it does not prove:* that the recorded events really happened (a run can be made up before export), who exported the file, or when. Without a signature anyone can rewrite the whole file and recompute every hash, and the shared key means any holder can sign. The CSV download is not chained. This is not a legal record or a compliance certificate.
+
 **Compare two sets of rules** (on Results) replays the run under two presets, Strict, Balanced and Fast, and shows, per item, whether it would still ship and how many approvals and fixes it would need. It reuses the events the run recorded, so it is an estimate: the agents are not run again, and the number of items run at once is not compared.
 
 ## Languages (English and Spanish)
