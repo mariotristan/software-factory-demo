@@ -41,7 +41,11 @@ export function reduce(state, e) {
       const u = state.usage ?? { inputTokens: 0, outputTokens: 0, calls: 0 };
       const next = { inputTokens: u.inputTokens + e.inputTokens, outputTokens: u.outputTokens + e.outputTokens, calls: u.calls + 1 };
       if (u.byModel) next.byModel = u.byModel;
-      if (typeof e.model === 'string' && e.model) { // kept per model so each model's own price can be used
+      if (u.local) next.local = u.local;
+      if (e.local === true) { // a local call has no per-token price: kept apart so it never reaches a price table
+        const l = u.local ?? { inputTokens: 0, outputTokens: 0, calls: 0 };
+        next.local = { inputTokens: l.inputTokens + e.inputTokens, outputTokens: l.outputTokens + e.outputTokens, calls: l.calls + 1 };
+      } else if (typeof e.model === 'string' && e.model) { // kept per model so each model's own price can be used
         const m = u.byModel?.[e.model] ?? { inputTokens: 0, outputTokens: 0 };
         next.byModel = { ...u.byModel, [e.model]: { inputTokens: m.inputTokens + e.inputTokens, outputTokens: m.outputTokens + e.outputTokens } };
       }

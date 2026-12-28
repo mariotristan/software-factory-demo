@@ -3,7 +3,7 @@
 // run looks the same in both views, at every point of the scrubber. Pure functions, tested.
 import { STAGE_IDS, corrections, laneActiveMs, reduce, initialState } from './state.js';
 import { laneStatus } from './status.js';
-import { costOf, hasUnknownPrice } from './metrics.js';
+import { costOf, hasUnknownPrice, localKind } from './metrics.js';
 
 export const COLUMNS = ['request', 'planner', 'coder', 'tester', 'security', 'approval', 'shipped', 'stopped'];
 
@@ -70,6 +70,7 @@ export function cardOf(lane, index) {
     tokens,
     costUsd: tokens > 0 ? costOf(usage) : null,
     priceUnknown: hasUnknownPrice(usage),
+    local: localKind(usage),
     fixes: corrections(state.metrics),
     activeMs: laneActiveMs(events),
   };

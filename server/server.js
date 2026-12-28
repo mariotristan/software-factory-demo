@@ -121,6 +121,7 @@ export function createServer({ providerInfo: providerInfoIn, llmFactory, srcDir,
 
     const guardedLlm = {
       id: llm.id, // the provider's name, so usage events can carry it
+      capabilities: llm.capabilities, // so usage events say whether the calls were local
       defaultModel: llm.defaultModel, // so the default agent model means the provider's own model
       complete: (system, user, opts) => (run.closed
         ? Promise.reject(new Error('Run cancelled'))

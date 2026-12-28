@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { initialBatch, reduceBatch, reduce, initialState } from '../state.js';
 import { costUsd, deliveryMetrics, approvalWaitMs, PRICES, itemCosts, manualComparison, formatUsd } from '../metrics.js';
+import { auditEntries } from '../audit.js';
 
 test('usage events add up per lane', () => {
   let s = initialState();
@@ -153,4 +154,48 @@ test('costText shows the amount, a dash for no usage, or "price unknown"', () =>
   assert.equal(costText(null, false), '—');
   assert.equal(costText(1.234, true), 'price unknown');
   assert.equal(costText(null, true), 'price unknown');
+});
+
+// Local models (#55): no per-token price, so never a made-up dollar amount.
+const usageRun = (calls) => calls.reduce((s, c) => reduce(s, { at: 1, type: 'usage', stage: 'coder', inputTokens: 1_000_000, outputTokens: 0, ...c }), initialState());
+
+test('an all-local run has no cost and says local', () => {
+  const s = usageRun([{ provider: 'ollama', local: true, model: 'qwen' }, { provider: 'ollama', local: true, model: 'qwen' }]);
+  assert.equal(s.usage.inputTokens, 2_000_000);
+  assert.equal(costOf(s.usage), null);
+  const batch = { lanes: [{ title: 'A', state: s, events: [] }] };
+  const dm = deliveryMetrics(batch);
+  assert.equal(dm.costUsd, null);
+  assert.equal(dm.local, 'only');
+  assert.equal(itemCosts(batch)[0].local, 'only');
+  assert.equal(costText(null, false, 'only'), 'local, no per-token cost');
+  assert.ok(!/\$/.test(costText(null, false, 'only')));
+});
+
+test('an all-hosted run is priced as before', () => {
+  const s = usageRun([{ provider: 'anthropic' }, { provider: 'anthropic' }]);
+  assert.equal(costOf(s.usage), 6);
+  const dm = deliveryMetrics({ lanes: [{ title: 'A', state: s, events: [] }] });
+  assert.equal(dm.costUsd, 6);
+  assert.equal(dm.local, null);
+});
+
+test('a mixed run adds up only the hosted calls', () => {
+  const s = usageRun([{ provider: 'anthropic' }, { provider: 'ollama', local: true, model: 'qwen' }]);
+  assert.equal(s.usage.calls, 2);
+  assert.equal(costOf(s.usage), 3, 'only the hosted million tokens are priced');
+  const batch = { lanes: [{ title: 'A', state: s, events: [] }, { title: 'B', state: usageRun([{ provider: 'ollama', local: true }]), events: [] }] };
+  const dm = deliveryMetrics(batch);
+  assert.equal(dm.costUsd, 3);
+  assert.equal(dm.local, 'some');
+  assert.equal(itemCosts(batch)[1].local, 'only');
+  assert.match(costText(3, false, 'some'), /\$3\.00 hosted, plus local calls/);
+});
+
+test('the audit trail says local instead of $0.00', () => {
+  const ev = [{ at: 5, type: 'usage', stage: 'coder', provider: 'ollama', local: true, inputTokens: 10, outputTokens: 5 }];
+  const rows = auditEntries({ lanes: [{ title: 'A', events: ev }] });
+  assert.equal(rows.length, 1);
+  assert.match(rows[0].action, /15 tokens, local, no per-token cost/);
+  assert.ok(!rows[0].action.includes('$'));
 });

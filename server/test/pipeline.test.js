@@ -430,3 +430,15 @@ test('a failing provider call stops the run with a message, and nothing emitted 
   assert.ok(!JSON.stringify(events).includes(KEY), 'no event contains the key');
   assert.ok(!logged.join('\n').includes(KEY), 'no log line contains the key');
 });
+
+test('usage events carry the provider, and say local only for a local provider', async () => {
+  for (const [id, capabilities, local] of [['ollama', { local: true }, true], ['anthropic', { local: false }, false]]) {
+    const events = [];
+    const replies = happy();
+    const llm = { id, capabilities, complete: async (s, u, o) => { o.onUsage?.({ inputTokens: 3, outputTokens: 2 }); return replies.shift(); } };
+    await runPipeline({ llm, requirement: 'Add a discount code endpoint', srcDir: SRC, emit: (e) => events.push(e), waitForApproval: async () => true });
+    const usage = events.filter((e) => e.type === 'usage');
+    assert.ok(usage.length > 0);
+    assert.ok(usage.every((e) => e.provider === id && (e.local === true) === local));
+  }
+});
