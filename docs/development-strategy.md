@@ -27,7 +27,7 @@ Status values: `todo`, `doing`, `done`, `blocked`. Update this table when you st
 | 2B | 27b OpenAI-compatible provider | #71 | 27a | M | done (#78) |
 | 2B | 27c Azure OpenAI provider | #72 | 27b | S | done (#79) |
 | 2B | 27d GitHub Models provider | #73 | 27b | S | dropped: GitHub retired GitHub Models on 2026-07-30 (issue closed as not planned) |
-| 2B | 27e Amazon Bedrock provider | #74 | 27a, decision D1 | M | todo |
+| 2B | 27e Amazon Bedrock provider | #74 | 27a, decision D1 | M | doing (branch `bedrock-provider-27e`; D1 decided 2026-12-27: small tested SigV4 module) |
 | 2C | Container isolation: design, then build | #6 | #67 | L | todo |
 | 3A | Different providers for different agents | #40 | 27a, #54, 27b | L | todo |
 | 3B | Budget gate (introduces typed gates) | #42 | #55 | M | todo |
@@ -270,7 +270,7 @@ Do these in order in one stream, because they share the gate and policy code.
 
 | ID | Decision | Recommendation | Blocks |
 |---|---|---|---|
-| D1 | Bedrock request signing: a small tested SigV4 module, or the AWS SDK loaded only for that provider | Decide when 27e starts. A tested module keeps the project dependency-free; the SDK is less code to maintain. Record the choice in the issue. | 27e |
+| D1 | Bedrock request signing: a small tested SigV4 module, or the AWS SDK loaded only for that provider | **Decided 2026-12-27: the small tested SigV4 module** (`server/providers/sigv4.js`, checked against AWS's test suite), credentials from the standard AWS environment variables, plus an optional Bedrock API key. No runtime dependency added. Originally: decide when 27e starts. A tested module keeps the project dependency-free; the SDK is less code to maintain. Record the choice in the issue. | 27e |
 | D2 | Copilot scope | (GitHub Models, the supported path, was retired on 2026-07-30.) Say plainly in the README that Copilot itself is not a general model API. Use no unofficial endpoints. | 27d |
 | D3 | Does the server support separate settings per lane today? #43 assumes it. | Check `server/server.js` and `server/pipeline.js` before sizing #43. If not, add it as a small package before #43. | #43 |
 | D4 | External coding agents: build or not | Write the design document (27f) and decide afterwards. | 27f |
