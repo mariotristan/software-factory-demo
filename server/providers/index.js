@@ -1,6 +1,7 @@
 // Chooses the model provider. Add a provider by adding one entry to PROVIDER_TYPES and one file next to this one;
 // it must pass the shared contract suite in server/test/provider-contract.js.
 import { ProviderConfigError } from './common.js';
+import { createBedrockProvider, credentialsFromEnv, AUTH_MODES, REGION, MODEL_ID, BEDROCK_CAPABILITIES } from './bedrock.js';
 import { createOllamaProvider, ollamaBase, OLLAMA_CAPABILITIES, NUM_CTX_RANGE } from './ollama.js';
 import { createAnthropicProvider, ANTHROPIC_MODEL, ANTHROPIC_CAPABILITIES } from './anthropic.js';
 import { createAzureOpenAiProvider, AZURE_OPENAI_CAPABILITIES, AUTH_SCHEMES } from './azure-openai.js';
@@ -30,11 +31,23 @@ export const PROVIDER_TYPES = {
   },
   // Runs on this computer: no key, and the address comes from OLLAMA_HOST (loopback only), never from the config file.
   ollama: {
-    keyless: true,
+    readsOwnEnv: true,
+    apiKeyEnvNote: 'it runs on this computer and needs no key',
+    keyEnvLabel: () => null,
     capabilities: OLLAMA_CAPABILITIES,
     settings: ['model', 'numCtx'],
     required: ['model'],
     create: ({ fetchFn, config: c, env }) => createOllamaProvider({ base: ollamaBase(env), model: c.model, numCtx: c.numCtx, fetchFn }),
+  },
+  // Amazon Bedrock (Converse API). Credentials are the standard AWS variables, read here rather than through apiKeyEnv.
+  bedrock: {
+    readsOwnEnv: true,
+    apiKeyEnvNote: 'Bedrock reads the standard AWS variables (AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY, or AWS_BEARER_TOKEN_BEDROCK with auth "api-key")',
+    keyEnvLabel: (cfg) => (cfg.auth === 'api-key' ? 'AWS_BEARER_TOKEN_BEDROCK' : 'AWS_ACCESS_KEY_ID'),
+    capabilities: BEDROCK_CAPABILITIES,
+    settings: ['region', 'model', 'auth'],
+    required: ['region', 'model'],
+    create: ({ fetchFn, config: c, env }) => createBedrockProvider({ region: c.region, model: c.model, credentials: credentialsFromEnv(c.auth, env), fetchFn }),
   },
 };
 
@@ -66,10 +79,10 @@ export function validateProviderConfig(cfg) {
   if (cfg === undefined) return { ...DEFAULT_PROVIDER };
   if (cfg === null || typeof cfg !== 'object' || Array.isArray(cfg)) throw new Error('provider must be an object such as {"type":"anthropic"}.');
   const def = typeof cfg.type === 'string' && Object.hasOwn(PROVIDER_TYPES, cfg.type) ? PROVIDER_TYPES[cfg.type] : null;
-  const known = [...(def?.keyless ? ['type'] : COMMON_KEYS), ...(def?.settings ?? [])];
+  const known = [...(def?.readsOwnEnv ? ['type'] : COMMON_KEYS), ...(def?.settings ?? [])];
   for (const k of Object.keys(cfg)) {
     if (known.includes(k)) continue;
-    if (def?.keyless && k === 'apiKeyEnv') throw new Error(`provider.apiKeyEnv is not used by type "${cfg.type}": it runs on this computer and needs no key.`);
+    if (def?.readsOwnEnv && k === 'apiKeyEnv') throw new Error(`provider.apiKeyEnv is not used by type "${cfg.type}": ${def.apiKeyEnvNote}.`);
     if (CREDENTIAL_KEY.test(k)) throw new Error(`provider.${k} is not accepted here. Credentials are read only from environment variables: set apiKeyEnv to the name of the variable that holds the key.`);
     throw new Error(`provider.${k} is not a known setting. Known settings: ${known.join(', ')}.`);
   }
@@ -91,12 +104,17 @@ export function validateProviderConfig(cfg) {
     out.apiVersion = cfg.apiVersion;
   }
   if (cfg.auth !== undefined) {
-    if (!AUTH_SCHEMES.includes(cfg.auth)) throw new Error(`provider.auth must be one of: ${AUTH_SCHEMES.join(', ')}.`);
+    const modes = cfg.type === 'bedrock' ? AUTH_MODES : AUTH_SCHEMES;
+    if (!modes.includes(cfg.auth)) throw new Error(`provider.auth must be one of: ${modes.join(', ')}.`);
     out.auth = cfg.auth;
   }
   if (cfg.model !== undefined) {
-    if (typeof cfg.model !== 'string' || !cfg.model.trim() || /\s/.test(cfg.model)) throw new Error('provider.model must be a model name such as "gpt-4o-mini" or "qwen2.5-coder:7b", with no spaces.');
+    if (typeof cfg.model !== 'string' || !cfg.model.trim() || /\s/.test(cfg.model) || (cfg.type === 'bedrock' && !MODEL_ID.test(cfg.model))) throw new Error('provider.model must be a model name such as "gpt-4o-mini" or "qwen2.5-coder:7b", with no spaces.');
     out.model = cfg.model;
+  }
+  if (cfg.region !== undefined) {
+    if (typeof cfg.region !== 'string' || !REGION.test(cfg.region)) throw new Error('provider.region must be an AWS region such as us-east-1 or eu-central-1.');
+    out.region = cfg.region;
   }
   if (cfg.numCtx !== undefined) {
     if (!Number.isInteger(cfg.numCtx) || cfg.numCtx < NUM_CTX_RANGE[0] || cfg.numCtx > NUM_CTX_RANGE[1]) throw new Error(`provider.numCtx must be a whole number from ${NUM_CTX_RANGE[0]} to ${NUM_CTX_RANGE[1]}.`);
@@ -109,12 +127,12 @@ export function validateProviderConfig(cfg) {
   return out;
 }
 
-const keyEnvOf = (config) => (PROVIDER_TYPES[config.type].keyless ? null : config.apiKeyEnv ?? PROVIDER_TYPES[config.type].defaultKeyEnv);
+const keyEnvOf = (config) => (PROVIDER_TYPES[config.type].readsOwnEnv ? PROVIDER_TYPES[config.type].keyEnvLabel(config) : config.apiKeyEnv ?? PROVIDER_TYPES[config.type].defaultKeyEnv);
 
 // Builds the provider, or throws a ProviderConfigError that names the environment variable that is not set.
 export function createProvider(config, env = process.env, fetchFn = fetch) {
   const cfg = validateProviderConfig(config);
-  if (PROVIDER_TYPES[cfg.type].keyless) return PROVIDER_TYPES[cfg.type].create({ fetchFn, config: cfg, env });
+  if (PROVIDER_TYPES[cfg.type].readsOwnEnv) return PROVIDER_TYPES[cfg.type].create({ fetchFn, config: cfg, env });
   const keyEnv = keyEnvOf(cfg);
   const apiKey = env[keyEnv];
   if (!apiKey) throw new ProviderConfigError(`Live mode needs the environment variable ${keyEnv} (provider "${cfg.type}").`, { missingEnv: keyEnv });
@@ -127,7 +145,7 @@ export function describeProvider(config, env = process.env) {
   const def = PROVIDER_TYPES[cfg.type];
   const keyEnv = keyEnvOf(cfg);
   const info = { type: cfg.type, model: cfg.model ?? cfg.deployment ?? def.defaultModel, capabilities: { ...def.capabilities }, ready: Boolean(env[keyEnv]), keyEnv };
-  if (!def.keyless) return info;
+  if (!def.readsOwnEnv) return info;
   // No key to look for: it is ready when the address in OLLAMA_HOST is acceptable, and `problem` says what is wrong if not.
   try { def.create({ config: cfg, env }); return { ...info, ready: true }; } catch (err) {
     if (!(err instanceof ProviderConfigError)) throw err;

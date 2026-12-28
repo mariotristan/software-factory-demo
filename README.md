@@ -203,6 +203,7 @@ The server talks to the model through a provider (`server/providers/`). Anthropi
 |---|---|---|
 | `anthropic` | `ANTHROPIC_API_KEY`, or the variable you name in `apiKeyEnv` | The default. |
 | `ollama` | none (runs on this computer; address from `OLLAMA_HOST`, default `127.0.0.1:11434`) | Local models through Ollama. Needs `model`. Calls never leave the machine. |
+| `bedrock` | Standard AWS variables: `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` (plus `AWS_SESSION_TOKEN` if you have one), or `AWS_BEARER_TOKEN_BEDROCK` with `"auth": "api-key"` | Amazon Bedrock through the Converse API. Needs `region` and `model`. |
 | `azure-openai` | `AZURE_OPENAI_API_KEY`, or the variable you name in `apiKeyEnv` | Azure OpenAI deployments. Needs `endpoint`, `deployment` and `apiVersion`. |
 | `openai-compatible` | `OPENAI_API_KEY`, or the variable you name in `apiKeyEnv` | OpenAI, gateways and many local servers that speak the OpenAI chat completions format. Needs `baseUrl` and `model`. |
 
@@ -236,11 +237,25 @@ There is no key and no `apiKeyEnv`. The address is read from the `OLLAMA_HOST` e
 
 Read `docs/local-models.md` before choosing a model: the four small models measured there handled the light agents (reviewer, comparer, intake, planner) but none could write code that passes the tests, so a fully local pipeline is not recommended yet. Choosing a provider per agent comes with #40.
 
+Amazon Bedrock needs the region and a model id (or inference profile id) that your account has been given access to in the Bedrock console:
+
+```json
+{ "provider": { "type": "bedrock", "region": "us-east-1", "model": "us.anthropic.claude-3-5-haiku-20241022-v1:0" } }
+```
+
+Requests go to `https://bedrock-runtime.{region}.amazonaws.com/model/{model}/converse`; the address is built only from the region, so credentials can only go to Bedrock. By default each request is signed with AWS Signature Version 4 using the variables above. The signing is a small module in this repository, `server/providers/sigv4.js`, tested against AWS's published signing test suite, so the project needs no AWS SDK (decision D1 in #74). The consequence: **profiles, SSO and `aws login` are not read directly.** Turn them into variables first, in the terminal that starts the server:
+
+```
+eval "$(aws configure export-credentials --profile my-profile --format env)"
+```
+
+These credentials expire, so repeat this and restart the server when they do. Alternatively create a Bedrock API key in the console, export it as `AWS_BEARER_TOKEN_BEDROCK` and add `"auth": "api-key"`: it is sent as a bearer token and nothing is signed. The config file never holds a credential, `apiKeyEnv` is not used for this provider, and a missing variable is named at start-up. Errors show only the HTTP status: 403 usually means the credentials, the model access or the region are wrong, 400 or 404 a model id that is not available in that region, and 429 a quota.
+
 To smoke-test a hosted provider by hand, export the key, start the server, open Live mode and run the sample request, then check that `GET /api/status` shows `ready: true` and the usage events name your provider and model.
 
 `apiKeyEnv` is optional and holds the *name* of the variable, never the key. A key written into the file is refused and the message does not repeat it. A missing variable is named in the start-up line and in the answer to a Live run. `GET /api/status` reports the active `provider` (type, model, what it can do, whether it is ready and the variable name), never a credential. Every usage event records the provider, and a model with no price in the model list shows "price unknown" instead of a cost.
 
-Each provider says what it can do (`replyFormat`, `jsonMode`, `local`) and must pass the shared contract suite in `server/test/provider-contract.js`. Amazon Bedrock is planned (see `docs/development-strategy.md`). GitHub Models is not offered: GitHub retired it on July 30, 2026. GitHub Copilot is a separate service and is not a general model API, so there is no Copilot provider and no unofficial endpoint is used.
+Each provider says what it can do (`replyFormat`, `jsonMode`, `local`) and must pass the shared contract suite in `server/test/provider-contract.js`. GitHub Models is not offered: GitHub retired it on July 30, 2026. GitHub Copilot is a separate service and is not a general model API, so there is no Copilot provider and no unofficial endpoint is used.
 
 **Good to know:** in Live mode the agents write code and tests, and the demo runs those tests on your machine with your user's permissions. The tests run in a throwaway folder with a minimal environment (the API key is not passed to them), but they are not isolated in a container. Use it for your own requests on a laptop you trust, not with untrusted input.
 

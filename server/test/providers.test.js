@@ -4,6 +4,8 @@ import http from 'node:http';
 import { createProvider, validateProviderConfig, describeProvider, DEFAULT_PROVIDER, PROVIDER_TYPES } from '../providers/index.js';
 import { ProviderConfigError } from '../providers/common.js';
 import { createAnthropicProvider } from '../providers/anthropic.js';
+import { createBedrockProvider, credentialsFromEnv } from '../providers/bedrock.js';
+import { signRequest } from '../providers/sigv4.js';
 import { createOllamaProvider, ollamaBase } from '../providers/ollama.js';
 import { createAzureOpenAiProvider } from '../providers/azure-openai.js';
 import { createOpenAiCompatibleProvider } from '../providers/openai-compatible.js';
@@ -152,7 +154,7 @@ async function fakeOllama(handler) {
   const server = http.createServer((req, res) => {
     let body = '';
     req.on('data', (c) => { body += c; });
-    req.on('end', () => { const e = { method: req.method, url: req.url, body: body ? JSON.parse(body) : null }; seen.push(e); handler(e, res); });
+    req.on('end', () => { const e = { method: req.method, url: req.url, headers: req.headers, body: body ? JSON.parse(body) : null }; seen.push(e); handler(e, res); });
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   return { seen, base: `http://127.0.0.1:${server.address().port}`, close: () => { server.closeAllConnections(); return new Promise((r) => server.close(r)); } };
@@ -243,6 +245,99 @@ test('ollama config: needs a model, takes no key, reads OLLAMA_HOST, and says pl
   assert.throws(() => createProvider(OLL, { OLLAMA_HOST: 'evil.example.test:1' }), ProviderConfigError);
 });
 
+const bedrockReply = ({ text, usage }) => ({ output: { message: { role: 'assistant', content: [{ text }] } }, stopReason: 'end_turn', ...(usage ? { usage: { inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, totalTokens: usage.inputTokens + usage.outputTokens } } : {}) });
+const bedrockRead = (e) => ({ model: decodeURIComponent(e.url.match(/^\/model\/([^/]+)\/converse$/)[1]), maxTokens: e.body.inferenceConfig.maxTokens, temperature: e.body.inferenceConfig.temperature, system: e.body.system[0].text, user: e.body.messages[0].content[0].text });
+const SIGV4 = (key) => ({ mode: 'sigv4', accessKeyId: 'AKIDEXAMPLE', secretAccessKey: key });
+runProviderContract({
+  name: 'bedrock (signed)',
+  create: ({ baseUrl, apiKey }) => createBedrockProvider({ region: 'us-east-1', model: 'my.model-v1:0', credentials: SIGV4(apiKey), baseUrl }),
+  reply: bedrockReply,
+  readRequest: bedrockRead,
+});
+runProviderContract({
+  name: 'bedrock (API key)',
+  create: ({ baseUrl, apiKey }) => createBedrockProvider({ region: 'us-east-1', model: 'my.model-v1:0', credentials: { mode: 'api-key', token: apiKey }, baseUrl }),
+  reply: bedrockReply,
+  readRequest: bedrockRead,
+});
+
+test('bedrock: the request is the Converse shape and its signature is the one the signer gives for those exact bytes', async () => {
+  const srv = await fakeOllama(json(200, bedrockReply({ text: 'hi' }))); // a plain loopback fake, though not Ollama
+  try {
+    const when = new Date('2026-12-27T12:00:00Z');
+    const p = createBedrockProvider({ region: 'eu-central-1', model: 'anthropic.claude-3-5-haiku-20241022-v1:0', credentials: { ...SIGV4('SECRET-ACCESS-KEY'), sessionToken: 'SESSION-TOKEN' }, baseUrl: srv.base, now: () => when });
+    await p.complete('sys', 'usr', { maxTokens: 50, temperature: 0.2 });
+    const [seen] = srv.seen;
+    assert.equal(seen.method, 'POST');
+    assert.equal(seen.url, '/model/anthropic.claude-3-5-haiku-20241022-v1%3A0/converse', 'the model id is one encoded path segment');
+    assert.deepEqual(seen.body, { system: [{ text: 'sys' }], messages: [{ role: 'user', content: [{ text: 'usr' }] }], inferenceConfig: { maxTokens: 50, temperature: 0.2 } });
+    // Re-sign the same request independently and compare what the server received.
+    const want = signRequest({ method: 'POST', url: `${srv.base}${seen.url}`, headers: { 'content-type': 'application/json' }, body: JSON.stringify(seen.body), region: 'eu-central-1', service: 'bedrock', accessKeyId: 'AKIDEXAMPLE', secretAccessKey: 'SECRET-ACCESS-KEY', sessionToken: 'SESSION-TOKEN', now: when }).headers;
+    assert.equal(seen.headers.authorization, want.authorization);
+    assert.match(seen.headers.authorization, /^AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE\/20261227\/eu-central-1\/bedrock\/aws4_request, SignedHeaders=content-type;host;x-amz-date;x-amz-security-token, Signature=[0-9a-f]{64}$/);
+    assert.equal(seen.headers['x-amz-date'], '20261227T120000Z');
+    assert.equal(seen.headers['x-amz-security-token'], 'SESSION-TOKEN');
+    assert.ok(!seen.headers.authorization.includes('SECRET-ACCESS-KEY'));
+  } finally { await srv.close(); }
+});
+
+test('bedrock: an API key goes as a bearer token with no signature', async () => {
+  const srv = await fakeOllama(json(200, bedrockReply({ text: 'hi' })));
+  try {
+    await createBedrockProvider({ region: 'us-east-1', model: 'm', credentials: { mode: 'api-key', token: 'BEDROCK-KEY' }, baseUrl: srv.base }).complete('s', 'u');
+    const [{ headers }] = srv.seen;
+    assert.equal(headers.authorization, 'Bearer BEDROCK-KEY');
+    assert.equal(headers['x-amz-date'], undefined);
+  } finally { await srv.close(); }
+});
+
+test('bedrock: the real address is built from the region only', async () => {
+  const calls = [];
+  const fetchFn = async (url, init) => { calls.push({ url, init }); return { ok: true, json: async () => bedrockReply({ text: 'x' }) }; };
+  await createBedrockProvider({ region: 'us-west-2', model: 'amazon.nova-lite-v1:0', credentials: SIGV4('k'), fetchFn }).complete('s', 'u');
+  assert.equal(calls[0].url, 'https://bedrock-runtime.us-west-2.amazonaws.com/model/amazon.nova-lite-v1%3A0/converse');
+  assert.equal(calls[0].init.redirect, 'error');
+});
+
+test('bedrock: the reply text is every text block, and a reply without blocks is unreadable', async () => {
+  const make = (data) => createBedrockProvider({ region: 'us-east-1', model: 'm', credentials: SIGV4('k'), fetchFn: async () => ({ ok: true, json: async () => data }) });
+  assert.equal(await make({ output: { message: { content: [{ text: 'a' }, { toolUse: {} }, { text: 'b' }] } } }).complete('s', 'u'), 'ab');
+  await assert.rejects(make({ output: {} }).complete('s', 'u'), /unreadable reply/);
+});
+
+const BR = { type: 'bedrock', region: 'us-east-1', model: 'anthropic.claude-3-5-haiku-20241022-v1:0' };
+const AWS_ENV = { AWS_ACCESS_KEY_ID: 'AKIDEXAMPLE', AWS_SECRET_ACCESS_KEY: 'SECRET-VALUE' };
+
+test('bedrock config: needs region and model, takes no apiKeyEnv, and checks the region and model id', () => {
+  assert.deepEqual(validateProviderConfig({ ...BR, auth: 'api-key' }), { ...BR, auth: 'api-key' });
+  assert.throws(() => validateProviderConfig({ type: 'bedrock', model: 'm' }), /provider\.region is required/);
+  assert.throws(() => validateProviderConfig({ type: 'bedrock', region: 'us-east-1' }), /provider\.model is required/);
+  for (const bad of ['us-east', 'US-EAST-1', 'evil.example.test/x', 'us-east-1.evil.test', 'cn-north-1', 'us-east-1\n', '', 7]) assert.throws(() => validateProviderConfig({ ...BR, region: bad }), /provider\.region must be an AWS region/, String(bad));
+  for (const bad of ['a b', 'a/../b?x=1', 'm'.repeat(2049), 'm;rm']) assert.throws(() => validateProviderConfig({ ...BR, model: bad }), /provider\.model must be a model name/);
+  assert.equal(validateProviderConfig({ ...BR, model: 'arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-x-v1:0' }).type, 'bedrock');
+  assert.throws(() => validateProviderConfig({ ...BR, auth: 'basic' }), /provider\.auth must be one of: sigv4, api-key/);
+  assert.throws(() => validateProviderConfig({ ...BR, apiKeyEnv: 'X' }), /provider\.apiKeyEnv is not used.*standard AWS variables/);
+  assert.throws(() => validateProviderConfig({ ...BR, secretAccessKey: 'SECRET' }), (e) => /environment variable/.test(e.message) && !e.message.includes('SECRET'));
+  assert.throws(() => validateProviderConfig({ ...BR, baseUrl: 'http://evil.test' }), /provider\.baseUrl is not a known setting/);
+  assert.throws(() => validateProviderConfig({ ...OAI, region: 'us-east-1' }), /provider\.region is not a known setting/);
+});
+
+test('bedrock credentials: from the standard AWS variables, named in the message when missing, never repeated', () => {
+  assert.equal(createProvider(BR, AWS_ENV).id, 'bedrock');
+  assert.deepEqual(credentialsFromEnv('sigv4', { ...AWS_ENV, AWS_SESSION_TOKEN: 'T' }), { mode: 'sigv4', accessKeyId: 'AKIDEXAMPLE', secretAccessKey: 'SECRET-VALUE', sessionToken: 'T' });
+  assert.throws(() => createProvider(BR, {}), (e) => e instanceof ProviderConfigError && e.missingEnv === 'AWS_ACCESS_KEY_ID' && /AWS_SECRET_ACCESS_KEY/.test(e.message));
+  assert.throws(() => createProvider(BR, { AWS_ACCESS_KEY_ID: 'AKIDEXAMPLE' }), (e) => e.missingEnv === 'AWS_SECRET_ACCESS_KEY');
+  assert.throws(() => createProvider({ ...BR, auth: 'api-key' }, AWS_ENV), (e) => e.missingEnv === 'AWS_BEARER_TOKEN_BEDROCK');
+  assert.equal(createProvider({ ...BR, auth: 'api-key' }, { AWS_BEARER_TOKEN_BEDROCK: 'k' }).id, 'bedrock');
+  const ready = describeProvider(BR, AWS_ENV);
+  assert.deepEqual(ready, { type: 'bedrock', model: BR.model, capabilities: { replyFormat: 'json', jsonMode: false, local: false }, ready: true, keyEnv: 'AWS_ACCESS_KEY_ID' });
+  assert.ok(!JSON.stringify(ready).includes('SECRET-VALUE'));
+  const missing = describeProvider(BR, {});
+  assert.equal(missing.ready, false);
+  assert.match(missing.problem, /AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY/);
+  assert.equal(describeProvider({ ...BR, auth: 'api-key' }, {}).keyEnv, 'AWS_BEARER_TOKEN_BEDROCK');
+});
+
 test('the default provider is Anthropic, read from ANTHROPIC_API_KEY', () => {
   assert.deepEqual(DEFAULT_PROVIDER, { type: 'anthropic' });
   assert.deepEqual(validateProviderConfig(undefined), { type: 'anthropic' });
@@ -294,7 +389,7 @@ test('describeProvider reports type, model, capabilities and readiness, never a 
 
 test('every registered provider type has what the contract needs', () => {
   for (const [type, def] of Object.entries(PROVIDER_TYPES)) {
-    if (!def.keyless) assert.equal(typeof def.defaultKeyEnv, 'string', type);
+    if (!def.readsOwnEnv) assert.equal(typeof def.defaultKeyEnv, 'string', type);
     assert.equal(typeof def.create, 'function', type);
     assert.ok(['json', 'blocks'].includes(def.capabilities.replyFormat), type);
   }
