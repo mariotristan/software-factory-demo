@@ -1,6 +1,7 @@
 import { changedFiles } from './summary.js';
 import { describePolicy } from './policy.js';
 import { t } from './i18n.js';
+import { usageOfEvents, formatUsd } from './metrics.js';
 
 const agent = (stage) => (['requirement', 'planner', 'coder', 'tester', 'security', 'deployer'].includes(stage) ? t(`agent.long.${stage}`) : t('agent.factory'));
 const OUTCOMES = { deployed: 1, merged: 1, rejected: 1, failed: 1, stopped: 1 };
@@ -36,6 +37,11 @@ function laneRows(title, events) {
       else if (e.status === 'skipped') add(e, t('agent.person'), t('audit.skipped'));
     } else if (e.type === 'error') add(e, t('agent.factory'), t('audit.error', { message: e.message }));
     else if (e.type === 'end') add(e, t('agent.factory'), t('audit.ended', { outcome: e.outcome in OUTCOMES ? t(`audit.outcome.${e.outcome}`) : e.outcome }));
+  }
+  const use = usageOfEvents(events);
+  if (use) { // one line of model use per item: tokens, and "local" instead of a dollar amount for local calls
+    const cost = use.local === 'only' ? t('cost.local') : use.priceUnknown ? t('cost.priceUnknown') : use.local === 'some' ? t('cost.hostedPlusLocal', { cost: formatUsd(use.cost) }) : formatUsd(use.cost);
+    rows.push({ item: title, seconds: secs(events.at(-1)?.at ?? 0), actor: t('agent.factory'), action: t('audit.usage', { tokens: use.tokens.toLocaleString(), cost }) });
   }
   return rows;
 }

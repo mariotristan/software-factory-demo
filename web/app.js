@@ -529,8 +529,8 @@ function renderSummary() {
   $('m-lead').textContent = secs(dm.leadSeconds);
   $('m-fail').textContent = dm.failureRate === null ? '—' : `${Math.round(dm.failureRate * 100)}%`;
   $('m-wait').textContent = secs(dm.approvalWaitSeconds);
-  $('m-cost').textContent = dm.priceUnknown ? t('cost.priceUnknown') : dm.costUsd === null ? '—' : `$${dm.costUsd < 0.1 ? dm.costUsd.toFixed(3) : dm.costUsd.toFixed(2)}`;
-  $('m-cost-note').textContent = dm.costUsd === null ? t('sum.costNote') : t('sum.costNoteTokens', { tokens: dm.tokens.toLocaleString(localeTag()) });
+  $('m-cost').textContent = dm.local === 'only' ? t('cost.local') : dm.priceUnknown ? t('cost.priceUnknown') : dm.costUsd === null ? '—' : `$${dm.costUsd < 0.1 ? dm.costUsd.toFixed(3) : dm.costUsd.toFixed(2)}`;
+  $('m-cost-note').textContent = dm.local === 'some' ? t('sum.costNoteMixed', { tokens: dm.tokens.toLocaleString(localeTag()) }) : dm.costUsd === null && dm.local !== 'only' ? t('sum.costNote') : t('sum.costNoteTokens', { tokens: dm.tokens.toLocaleString(localeTag()) });
   $('metrics-note').hidden = dm.ended === 0;
   $('metrics-note').textContent = runMode === 'live'
     ? t('sum.noteLive', { input: PRICES.input, output: PRICES.output })
@@ -600,14 +600,14 @@ const outcomeLabel = (o) => (['deployed', 'merged', 'rejected', 'failed', 'stopp
 function renderItemCosts() {
   const rows = itemCosts(batch);
   $('item-costs').querySelector('tbody').innerHTML = rows.length
-    ? rows.map((r) => `<tr><th scope="row">${esc(r.title)}</th><td>${esc(r.outcome ? outcomeLabel(r.outcome) : t('out.notFinished'))}</td><td>${r.seconds}s</td><td>${r.tokens ? r.tokens.toLocaleString(localeTag()) : '—'}</td><td>${costText(r.costUsd, r.priceUnknown)}</td></tr>`).join('')
+    ? rows.map((r) => `<tr><th scope="row">${esc(r.title)}</th><td>${esc(r.outcome ? outcomeLabel(r.outcome) : t('out.notFinished'))}</td><td>${r.seconds}s</td><td>${r.tokens ? r.tokens.toLocaleString(localeTag()) : '—'}</td><td>${costText(r.costUsd, r.priceUnknown, r.local)}</td></tr>`).join('')
     : `<tr><td colspan="5">${esc(t('cost.nothingRun'))}</td></tr>`;
   const m = manualComparison(batch, $('manual-minutes').value);
   const dm = deliveryMetrics(batch);
   const hours = (min) => (min >= 90 ? t('cost.hours', { value: (Math.round(min / 6) / 10).toLocaleString(localeTag()) }) : t('cost.minutesN', { value: Math.round(min) }));
   $('manual-note').textContent = !m.shipped
     ? t('cost.noneShipped')
-    : t(m.shipped === 1 ? 'cost.compare.one' : 'cost.compare.other', { count: m.shipped, manual: hours(m.manualMinutes), seconds: m.factorySeconds, cost: dm.costUsd === null || dm.priceUnknown ? '' : t('cost.andCost', { cost: formatUsd(dm.costUsd) }) });
+    : t(m.shipped === 1 ? 'cost.compare.one' : 'cost.compare.other', { count: m.shipped, manual: hours(m.manualMinutes), seconds: m.factorySeconds, cost: dm.costUsd === null || dm.priceUnknown || dm.local === 'only' ? '' : t('cost.andCost', { cost: formatUsd(dm.costUsd) }) });
 }
 
 function render() {
