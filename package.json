@@ -6,6 +6,8 @@
   "scripts": {
     "test": "node --test \"web/test/*.test.js\" \"server/test/*.test.js\"",
     "sample:test": "node --test \"sample-app/test/*.test.js\"",
+    "verify-audit": "node scripts/verify-audit.js",
+    "sign-audit": "node scripts/verify-audit.js --sign",
     "start": "node server/server.js",
     "test:e2e": "playwright test",
     "test:visual": "playwright test e2e/visual.spec.js",
