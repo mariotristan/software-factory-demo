@@ -1,7 +1,7 @@
 // The project the agents work on. The sample orders API by default; an operator can point the server at their own
 // directory with a test command. Everything here is decided by the person who starts the server (flags or
 // factory.project.json), never by the browser. Live mode runs model-written code: see the README caveat.
-import { readdir, lstat, readFile, copyFile, mkdir, realpath } from 'node:fs/promises';
+import { readdir, lstat, readFile, copyFile, mkdir, realpath, stat } from 'node:fs/promises';
 import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { findSecrets } from '../web/export.js';
@@ -60,6 +60,30 @@ export function assertWritable(p, allow = DEFAULT_WRITABLE) {
 
 // Test files, in any common layout: test/, tests/, __tests__/, spec/, test_x.py, x_test.go, x.test.js, x.spec.ts.
 export const isTestPath = (p) => /(^|\/)(tests?|__tests__|specs?)\//i.test(p) || /(^|\/)(test_[^/]*|[^/]*[._](test|spec)\.[^/]+)$/i.test(p);
+
+// ---------- dependencies and environment passed to the tests ----------
+
+// Names of environment variables that may never be passed, whatever the operator lists: anything that looks like a key, token or password.
+const SECRET_ENV = /(key|token|secret|passw|credential|auth|cookie|session|private|^aws_|^anthropic|^openai|^azure|^github|^gh_|^factory_)/i;
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+
+export function validatePassEnv(list) {
+  if (!Array.isArray(list) || list.length > 20) throw new ProjectError('passEnv must be a list of up to 20 environment variable names.');
+  return list.map((name) => {
+    if (typeof name !== 'string' || !ENV_NAME.test(name)) throw new ProjectError(`Not an environment variable name: ${JSON.stringify(name)}`);
+    if (SECRET_ENV.test(name)) throw new ProjectError(`${name} looks like a key or token, so it is never passed to the tests. Only pass settings such as LANG or TZ.`);
+    return name;
+  });
+}
+
+// The dependency folder: one relative folder inside the project, such as node_modules or .venv.
+export function validateDepsDir(p) {
+  const norm = checkRelative(p, 'The dependency folder').replace(/\/+$/, '');
+  if (isSecretPath(`${norm}/x`) || norm.split('/').some((seg) => seg === '.git')) throw new ProjectError(`The dependency folder cannot be ${JSON.stringify(p)}.`);
+  return norm;
+}
+
+export const DEPS_MODES = ['link', 'copy'];
 
 // ---------- the test command: split into words, never run through a shell ----------
 
@@ -135,7 +159,7 @@ export function parseIgnore(text) {
 
 // Lists the files a sandbox gets. Skips .git, node_modules, symlinks, ignored files and anything that looks like a
 // credential, and refuses a project that is too big (so a mistyped folder like your home directory fails fast).
-export async function scanProject(dir, limits = LIMITS) {
+export async function scanProject(dir, limits = LIMITS, skip = []) {
   let root;
   try {
     root = await realpath(dir);
@@ -154,6 +178,7 @@ export async function scanProject(dir, limits = LIMITS) {
     for (const e of entries) {
       const r = rel ? `${rel}/${e.name}` : e.name;
       if (e.isSymbolicLink()) { skipped++; continue; }
+      if (skip.includes(r)) { skipped++; continue; } // the dependency folder is added separately
       if (e.isDirectory()) {
         if (SKIP_DIRS.has(e.name) || ignored(r, true) || isSecretPath(`${r}/x`)) { skipped++; continue; }
         await walk(r);
@@ -227,29 +252,42 @@ export async function buildContext(scan, { keyFiles = [], writable = DEFAULT_WRI
 // The sample orders API: the behavior this demo always had.
 export function sampleProject(dir) {
   return {
-    custom: false, dir, name: 'sample-app', testCommand: DEFAULT_TEST_COMMAND, argv: null, writable: DEFAULT_WRITABLE, keyFiles: ['src/orders.js'], moduleShim: true,
+    custom: false, dir, name: 'sample-app', testCommand: DEFAULT_TEST_COMMAND, argv: null, writable: DEFAULT_WRITABLE, keyFiles: ['src/orders.js'], moduleShim: true, depsDir: null, depsMode: 'link', passEnv: [],
     async context(baseline = {}) { return baseline['src/orders.js'] ?? readFile(path.join(dir, 'src/orders.js'), 'utf8'); },
     summary() { return { name: this.name, custom: false, testCommand: this.testCommand, writable: this.writable }; },
   };
 }
 
-export async function loadProject({ dir, testCommand, writable = DEFAULT_WRITABLE, keyFiles = [], limits = LIMITS }) {
+export async function loadProject({ dir, testCommand, writable = DEFAULT_WRITABLE, keyFiles = [], deps, depsMode = 'link', passEnv = [], limits = LIMITS }) {
   if (typeof dir !== 'string' || !dir) throw new ProjectError('The project folder is missing.');
   const argv = parseCommand(testCommand ?? '');
   const allow = validateWritable(writable);
   if (!Array.isArray(keyFiles) || keyFiles.length > 8) throw new ProjectError('keyFiles must be a list of up to 8 files.');
   const keys = keyFiles.map((k) => checkRelative(k, 'A key file'));
-  const scan = await scanProject(dir, limits);
+  if (!DEPS_MODES.includes(depsMode)) throw new ProjectError(`The dependency mode must be one of: ${DEPS_MODES.join(', ')}.`);
+  const env = validatePassEnv(passEnv);
+  const depsDir = deps ? validateDepsDir(deps) : null;
+  if (depsDir && allow.some((w) => (w.endsWith('/') ? `${depsDir}/`.startsWith(w) || w.startsWith(`${depsDir}/`) : w === depsDir || w.startsWith(`${depsDir}/`)))) {
+    throw new ProjectError(`The dependency folder ${depsDir} cannot also be writable.`);
+  }
+  const skip = depsDir ? [depsDir] : [];
+  const scan = await scanProject(dir, limits, skip);
+  if (depsDir) {
+    const real = await realpath(path.join(scan.root, depsDir)).catch(() => null);
+    const isDir = real && (await stat(real)).isDirectory();
+    if (!isDir || !real.startsWith(scan.root + path.sep)) throw new ProjectError(`The dependency folder ${depsDir} does not exist inside the project. Install the dependencies first (for example npm install).`);
+  }
   return {
     custom: true, dir: scan.root, name: path.basename(scan.root), testCommand: testCommand.trim(), argv, writable: allow, keyFiles: keys, moduleShim: false, limits,
-    context: async (baseline = {}) => buildContext(await scanProject(scan.root, limits), { keyFiles: keys, writable: allow, baseline, limits }),
-    summary() { return { name: this.name, custom: true, testCommand: this.testCommand, writable: this.writable, files: scan.files.length }; },
+    depsDir, depsMode, passEnv: env,
+    context: async (baseline = {}) => buildContext(await scanProject(scan.root, limits, skip), { keyFiles: keys, writable: allow, baseline, limits }),
+    summary() { return { name: this.name, custom: true, testCommand: this.testCommand, writable: this.writable, files: scan.files.length, ...(depsDir ? { deps: depsDir, depsMode } : {}), ...(env.length ? { passEnv: env } : {}) }; },
   };
 }
 
 // ---------- start-up options: flags, then an optional factory.project.json next to the server ----------
 
-const FLAGS = { '--app': 'app', '--test-command': 'testCommand', '--writable': 'writable', '--key-files': 'keyFiles' };
+const FLAGS = { '--app': 'app', '--test-command': 'testCommand', '--writable': 'writable', '--key-files': 'keyFiles', '--deps': 'deps', '--deps-mode': 'depsMode', '--pass-env': 'passEnv' };
 
 export function parseCliArgs(argv) {
   const out = {};
@@ -258,7 +296,7 @@ export function parseCliArgs(argv) {
     if (!(flag in FLAGS)) throw new ProjectError(`Unknown option ${flag}. Options: ${Object.keys(FLAGS).join(', ')}.`);
     if (value === undefined) value = argv[++i];
     if (value === undefined || value.startsWith('--')) throw new ProjectError(`${flag} needs a value.`);
-    out[FLAGS[flag]] = ['writable', 'keyFiles'].includes(FLAGS[flag]) ? value.split(',').map((s) => s.trim()).filter(Boolean) : value;
+    out[FLAGS[flag]] = ['writable', 'keyFiles', 'passEnv'].includes(FLAGS[flag]) ? value.split(',').map((s) => s.trim()).filter(Boolean) : value;
   }
   return out;
 }
@@ -277,9 +315,9 @@ export function projectOptions({ argv = [], file, cwd = process.cwd() } = {}) {
   if (flags.app) flags.app = path.resolve(cwd, flags.app);
   const merged = { ...given, ...flags };
   if (!merged.app) {
-    if (merged.testCommand || merged.writable || merged.keyFiles) throw new ProjectError('--test-command, --writable and --key-files only apply together with --app <folder>.');
+    if (merged.testCommand || merged.writable || merged.keyFiles || merged.deps || merged.depsMode || merged.passEnv) throw new ProjectError('--test-command, --writable, --key-files, --deps, --deps-mode and --pass-env only apply together with --app <folder>.');
     return null;
   }
   if (!merged.testCommand) throw new ProjectError('--app needs --test-command too, for example --test-command "pytest -q". The factory does not guess how to run your tests.');
-  return { dir: merged.app, testCommand: merged.testCommand, ...(merged.writable ? { writable: merged.writable } : {}), ...(merged.keyFiles ? { keyFiles: merged.keyFiles } : {}) };
+  return { dir: merged.app, testCommand: merged.testCommand, ...(merged.writable ? { writable: merged.writable } : {}), ...(merged.keyFiles ? { keyFiles: merged.keyFiles } : {}), ...(merged.deps ? { deps: merged.deps } : {}), ...(merged.depsMode ? { depsMode: merged.depsMode } : {}), ...(merged.passEnv ? { passEnv: merged.passEnv } : {}) };
 }

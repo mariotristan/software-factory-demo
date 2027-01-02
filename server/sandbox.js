@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile, symlink, cp } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { assertWritable, scanProject, copyScan, parseCounts, sampleProject, DEFAULT_WRITABLE } from './project.js';
@@ -7,13 +7,41 @@ const DEFAULT_TMP_ROOT = new URL('../.tmp/', import.meta.url).pathname;
 // Paths the agents may write: src/ and test/ unless the project says otherwise.
 export const assertSafePath = (p, allow = DEFAULT_WRITABLE) => assertWritable(p, allow);
 
+// Makes the installed packages available: a symbolic link (fast; the folder itself is never writable by the agents,
+// but a test could still write through the link, so use "copy" for code you do not trust) or a full copy.
+async function addDependencies(root, dir, project) {
+  const from = path.join(root, project.depsDir);
+  const to = path.join(dir, project.depsDir);
+  await mkdir(path.dirname(to), { recursive: true });
+  if (project.depsMode === 'copy') await cp(from, to, { recursive: true, verbatimSymlinks: true });
+  else await symlink(from, to, 'dir');
+}
+
+// Only these variables reach the tests: PATH and HOME, plus the names the operator listed (never keys or tokens: loadProject refuses those).
+export function testEnv(project, source = process.env) {
+  const env = { PATH: source.PATH, HOME: source.HOME, PYTHONDONTWRITEBYTECODE: '1' };
+  for (const name of project.passEnv ?? []) if (source[name] !== undefined) env[name] = source[name];
+  return env;
+}
+
+// Runs the tests once on the untouched copy, so a project that already fails is reported as such before any agent runs.
+export async function checkBaseline(srcDir, project, { timeoutMs = 60_000 } = {}) {
+  const sb = await createSandbox(srcDir, project);
+  try {
+    const r = await sb.runTests({ timeoutMs });
+    return { ok: r.failed === 0, passed: r.passed, failed: r.failed, output: r.output };
+  } finally { await sb.cleanup(); }
+}
+
 // `project` says how to run the tests and which paths may be written; without one it is the sample app.
 export async function createSandbox(srcDir, project = sampleProject(srcDir)) {
   const tmpRoot = process.env.SANDBOX_TMP || DEFAULT_TMP_ROOT; // override lets tests isolate their sandboxes
   await mkdir(tmpRoot, { recursive: true });
   const dir = await mkdtemp(path.join(tmpRoot, 'run-'));
   try {
-    await copyScan(await scanProject(srcDir, project.limits), dir); // no .git, node_modules, symlinks, ignored files or credentials
+    const scan = await scanProject(srcDir, project.limits, project.depsDir ? [project.depsDir] : []);
+    await copyScan(scan, dir);
+    if (project.depsDir) await addDependencies(scan.root, dir, project); // no .git, node_modules, symlinks, ignored files or credentials
     if (project.moduleShim) await writeFile(path.join(dir, 'package.json'), '{"type":"module"}\n');
   } catch (err) {
     await rm(dir, { recursive: true, force: true });
@@ -44,7 +72,7 @@ export async function createSandbox(srcDir, project = sampleProject(srcDir)) {
         // Minimal environment: model-written tests must never see the API key, and a parent
         // `node --test` leaks NODE_TEST_CONTEXT, which switches the child to a machine-readable reporter.
         // PYTHONDONTWRITEBYTECODE: a file rewritten within the same second as the last run would otherwise be shadowed by stale bytecode.
-        const env = { PATH: process.env.PATH, HOME: process.env.HOME, PYTHONDONTWRITEBYTECODE: '1' };
+        const env = testEnv(project);
         // The sample app runs node's own test runner. A custom command is split into words and run directly, never through a shell.
         const [cmd, ...args] = project.argv ?? [process.execPath, '--test', '--test-reporter=tap', 'test/*.test.js'];
         const child = spawn(cmd, args, { cwd: dir, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });

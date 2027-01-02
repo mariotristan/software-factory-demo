@@ -8,7 +8,7 @@ import { runPipeline, diffFile } from './pipeline.js';
 import { DEFAULT_POLICY, loadSettings, loadProviderConfig, writeSettings } from './config.js';
 import { DEFAULT_SETTINGS, DEFAULT_MODEL, validateSettings } from '../web/settings.js';
 import { merge, fix, compare, intake } from './agents.js';
-import { createSandbox, assertSafePath } from './sandbox.js';
+import { createSandbox, assertSafePath, checkBaseline } from './sandbox.js';
 import { sampleProject, isTestPath, loadProject, projectOptions, ProjectError } from './project.js';
 import { findConflicts } from './conflicts.js';
 import { openPullRequest } from './github.js';
@@ -531,6 +531,11 @@ if (isMain) {
     if (settings.pullRequest.enabled) console.log(`Pull requests: on, for ${settings.pullRequest.repo} (${process.env.FACTORY_GITHUB_TOKEN ? 'token found' : 'FACTORY_GITHUB_TOKEN is NOT set, so runs will be refused'}). Nothing is merged automatically.`);
     if (project) {
       console.log(`Project: ${project.dir}\n  tests run with: ${project.testCommand}\n  agents may write: ${project.writable.join(', ')}`);
+      if (project.depsDir) console.log(`  dependencies: ${project.depsDir} (${project.depsMode === 'copy' ? 'copied' : 'linked'} into each sandbox)`);
+      if (project.passEnv?.length) console.log(`  environment variables passed to the tests (besides PATH and HOME): ${project.passEnv.join(', ')}`);
+      checkBaseline(project.dir, project).then((b) => {
+        console.log(b.ok ? `  baseline: the tests pass on the untouched copy (${b.passed} passed)` : `BASELINE FAILS: the tests already fail on the untouched copy of your project (${b.failed} failed), before any agent changed anything. Fix this first, or every run will fail. Output:\n${b.output.slice(-1500)}`);
+      }, (err) => console.log(`  baseline: could not run the tests (${err.message})`));
       console.log('WARNING: live mode runs code written by a model, on this computer, with your user rights. Only use a project you can afford to break, on a computer with nothing private on it. See "Use your own project" in the README.');
     }
     console.log(`Software factory demo: http://127.0.0.1:${port}  (live mode ${providerInfo.ready ? `ready, provider ${providerInfo.type}, model ${providerInfo.model}` : `off: ${providerInfo.problem ?? `set ${providerInfo.keyEnv}`}`})`);
