@@ -1,6 +1,7 @@
 // Chooses the model provider. Add a provider by adding one entry to PROVIDER_TYPES and one file next to this one;
 // it must pass the shared contract suite in server/test/provider-contract.js.
 import { ProviderConfigError } from './common.js';
+import { loopbackFetch, refusedHosted } from './local-only.js';
 import { createBedrockProvider, credentialsFromEnv, AUTH_MODES, REGION, MODEL_ID, BEDROCK_CAPABILITIES } from './bedrock.js';
 import { createOllamaProvider, ollamaBase, OLLAMA_CAPABILITIES, NUM_CTX_RANGE } from './ollama.js';
 import { createAnthropicProvider, ANTHROPIC_MODEL, ANTHROPIC_CAPABILITIES } from './anthropic.js';
@@ -130,8 +131,14 @@ export function validateProviderConfig(cfg) {
 const keyEnvOf = (config) => (PROVIDER_TYPES[config.type].readsOwnEnv ? PROVIDER_TYPES[config.type].keyEnvLabel(config) : config.apiKeyEnv ?? PROVIDER_TYPES[config.type].defaultKeyEnv);
 
 // Builds the provider, or throws a ProviderConfigError that names the environment variable that is not set.
-export function createProvider(config, env = process.env, fetchFn = fetch) {
+// With `localOnly`, a provider that is not local is refused before any key is read, and every request it makes must go to
+// this computer. There is no fallback: a refused or failing local provider is an error, never a hosted call.
+export function createProvider(config, env = process.env, fetchFn = fetch, { localOnly = false } = {}) {
   const cfg = validateProviderConfig(config);
+  if (localOnly) {
+    if (!PROVIDER_TYPES[cfg.type].capabilities.local) throw refusedHosted();
+    return PROVIDER_TYPES[cfg.type].create({ fetchFn: loopbackFetch(fetchFn), config: cfg, env: { OLLAMA_HOST: env.OLLAMA_HOST } });
+  }
   if (PROVIDER_TYPES[cfg.type].readsOwnEnv) return PROVIDER_TYPES[cfg.type].create({ fetchFn, config: cfg, env });
   const keyEnv = keyEnvOf(cfg);
   const apiKey = env[keyEnv];
@@ -140,9 +147,10 @@ export function createProvider(config, env = process.env, fetchFn = fetch) {
 }
 
 // What /api/status and the start-up message may say about the provider. Only the name of the key variable, never a value.
-export function describeProvider(config, env = process.env) {
+export function describeProvider(config, env = process.env, { localOnly = false } = {}) {
   const cfg = validateProviderConfig(config);
   const def = PROVIDER_TYPES[cfg.type];
+  if (localOnly && !def.capabilities.local) return { type: cfg.type, model: cfg.model ?? cfg.deployment ?? def.defaultModel, capabilities: { ...def.capabilities }, ready: false, keyEnv: keyEnvOf(cfg), problem: refusedHosted().message };
   const keyEnv = keyEnvOf(cfg);
   const info = { type: cfg.type, model: cfg.model ?? cfg.deployment ?? def.defaultModel, capabilities: { ...def.capabilities }, ready: Boolean(env[keyEnv]), keyEnv };
   if (!def.readsOwnEnv) return info;

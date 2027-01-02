@@ -1,0 +1,9 @@
+{
+  "rules": [
+    { "id": "no-network", "check": "noNetwork", "onViolation": "fix", "description": "Generated code does not call the network." },
+    { "id": "tests-needed", "check": "testsRequired", "onViolation": "fix" },
+    { "id": "keep-out", "check": "forbiddenPaths", "paths": ["**/.env*", "config/*.json"], "onViolation": "block" },
+    { "id": "no-eval", "check": "forbiddenText", "text": ["eval(", "child_process"], "onViolation": "block" },
+    { "id": "small-change", "check": "maxChangedFiles", "max": 8, "onViolation": "fix" }
+  ]
+}

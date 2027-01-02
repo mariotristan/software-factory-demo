@@ -1195,3 +1195,43 @@ test('a finished item can be stepped through with the keyboard and shows the sta
   await expect(slider).toBeFocused();
   expect(errors).toEqual([]);
 });
+
+test('an approved live item can be downloaded as a patch, and a branch asks first (mocked server)', async ({ page }) => {
+  const ev = (o) => `data: ${JSON.stringify(o)}\n\n`;
+  const STAGES = ['planner', 'coder', 'tester', 'security'];
+  const body = STAGES.flatMap((stage, i) => [ev({ at: i * 10, type: 'stage', stage, status: 'running' }), ev({ at: i * 10 + 5, type: 'stage', stage, status: 'done' })]).join('')
+    + ev({ at: 60, type: 'gate', stage: 'deployer', status: 'waiting' }) + ev({ at: 70, type: 'gate', stage: 'deployer', status: 'approved' }) + ev({ at: 80, type: 'end', outcome: 'deployed' });
+  await page.route('**/api/status', (r) => r.fulfill({ json: { live: true, project: { name: 'x', custom: false, targets: ['patch', 'branch'] } } }));
+  const sent = [];
+  await page.route('**/api/ship', (r) => {
+    const req = r.request().postDataJSON();
+    sent.push(req);
+    r.fulfill({ json: req.target === 'patch' ? { target: 'patch', filename: 'factory-change.patch', patch: 'diff --git a/src/a.js b/src/a.js\n', files: ['src/a.js'] } : { target: 'branch', branch: 'factory/add-x-1', commit: 'abc', files: ['src/a.js'] } });
+  });
+  await page.route('**/api/run', (r) => r.fulfill({ status: 200, contentType: 'text/event-stream', body }));
+  await page.goto('/');
+  await page.getByRole('tab', { name: 'Set up' }).click();
+  await page.selectOption('#speed', '4');
+  await page.check('#live-radio');
+  await page.fill('#requirement', 'Add x');
+  await page.click('#run');
+  await page.getByRole('tab', { name: 'Results' }).click();
+  const patch = page.getByRole('button', { name: /Download a patch for/ });
+  await expect(patch).toBeVisible();
+  const [download] = await Promise.all([page.waitForEvent('download'), patch.click()]);
+  expect(download.suggestedFilename()).toBe('factory-change.patch');
+  await expect(page.locator('[data-ship-note]')).toContainText('Patch downloaded');
+  // The branch option asks first: dismissing the question sends nothing.
+  page.once('dialog', (d) => d.dismiss());
+  await page.getByRole('button', { name: /to a new git branch/ }).click();
+  expect(sent.map((s) => s.target)).toEqual(['patch']);
+  page.once('dialog', (d) => d.accept());
+  await page.getByRole('button', { name: /to a new git branch/ }).click();
+  await expect(page.locator('[data-ship-note]')).toContainText('factory/add-x-1');
+  expect(sent[1]).toEqual({ target: 'branch', confirm: true });
+  // Spanish, and no sideways scrolling at 320px.
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.getByLabel('Language').selectOption('es');
+  await expect(page.getByRole('button', { name: /Descargar un parche para/ })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});

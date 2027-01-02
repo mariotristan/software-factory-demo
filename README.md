@@ -53,6 +53,36 @@ The rules live in an optional `factory.config.json` next to `package.json` (copy
 | `securityBlocksOn` | `"high"` or `"medium"` | `high`: a serious finding stops the item and a medium one goes back to the coder once. `medium`: any medium finding stops it. |
 | `approvals` | `1`, `2` or `"auto"` | One approval, two separate approvals, or automatic when the checks pass with no findings (items that clash with other work still wait for a person). |
 | `maxParallel` | 1 to 4 | How many items work at once; the others wait for a free slot. |
+| `budgetPerRequest`, `budgetPerRun` | an amount in US dollars above 0, or `null` (the default) for no cap | A spending cap for one item and for the whole run. Before a model call that would take the spend past a cap, the item pauses at a **budget gate** showing the spend so far and an estimate of what is left. You can continue (no further question about that cap for the item), raise the cap for this run (`POST /api/approve {approved: true, raiseCap: 1.5}`), or stop the item. Prices are illustrative, and local-model calls count as free. Results, the audit trail and the scrubber record the pause and what was decided. |
+
+Gates are typed: a gate event carries a `kind` (`approval` for the deploy gate, `budget` for a spending pause, `policy` for a broken policy rule). A new kind is one entry in `web/gates.js` plus its texts in `web/i18n/*.json`; the lane status, board, queue, audit trail, scrubber, narrator and alerts read the kind from there.
+
+### Policy as code
+
+Your own standards go in an optional `factory.rules.json` next to `package.json` (copy `factory.rules.example.json`; it is git-ignored). The server checks it at startup and refuses to start, naming the rule, if it is wrong: an unknown check, a repeated id, a bad option, a file over 100 KB or more than 30 rules. Without the file there are no rules and nothing changes. The rules are read once, so restart the server after editing them. Settings and "The rules this factory follows" list them; the audit trail records every check and every decision.
+
+```json
+{ "rules": [
+  { "id": "no-network", "check": "noNetwork", "onViolation": "fix" },
+  { "id": "tests-needed", "check": "testsRequired", "onViolation": "fix" },
+  { "id": "keep-out", "check": "forbiddenPaths", "paths": ["**/.env*", "config/*.json"], "onViolation": "block" }
+] }
+```
+
+| Check | Options | Fails when |
+|---|---|---|
+| `noNetwork` | none | a line the agents added calls `fetch(`, `XMLHttpRequest`, `WebSocket`, or loads `http`, `https`, `http2`, `net`, `tls`, `dgram` or a known HTTP client library (JavaScript and TypeScript files). |
+| `testsRequired` | none | a new function has no changed test file that mentions its name, or code changed and no test file did. |
+| `forbiddenPaths` | `paths`: 1 to 20 globs | a changed file matches one. `*` and `?` stay inside a folder, `**` spans folders, a name with no `/` matches at any depth. |
+| `forbiddenText` | `text`: 1 to 20 plain strings | a line the agents added contains one (plain text, never a pattern). |
+| `maxChangedFiles` | `max`: 1 to 200 | more files changed than `max`. |
+
+Every rule has an `id` (lowercase letters, digits and dashes), a `check`, an optional `description`, and `onViolation`: `"fix"` (the default) or `"block"`. The checks run after the tester passes and before the security review and the gate, over the files the item changed, and report the rule, the file and the line. They are deterministic: the same files always give the same answer, and a model never decides. The rules file is treated as untrusted input: there are no regular expressions or code in it, every size is bounded, and the checks only read files the agents already wrote inside the allowed paths.
+
+- `fix`: the violation goes back to the coder as a fix attempt, counted with the test fix attempts against `maxFixes`; the tests, the rules and the review then run again. A `fix` rule still broken when the attempts run out escalates to a policy pause.
+- `block`: the item stops at a **policy pause** (a gate of kind `policy`) without asking the coder. It lists the rule, file and line. **Override** lets it go on to the review and the usual approval gate, and **Stop** ends the item as rejected. Either choice is recorded in the audit trail; the `A` shortcut never answers it, and the `auto` approvals setting does not skip it.
+
+The check is a `policy` event (`status` `passed` or `violated`, the number of rules, and the violations); recordings made before it existed replay unchanged. Limits: the rules apply to the items the pipeline builds, not to the merge of two conflicting items, and the checks read text, so they are a guard rail and not a proof (a call built from pieces of text will not be seen by `noNetwork`).
 
 The page explains the active rules in "The rules this factory follows" (recorded runs show the defaults). Not configurable yet: the list of stages itself. Adding or removing a stage also needs an avatar, a caption and test hooks, so it is a follow-up on issue #17.
 
@@ -199,6 +229,12 @@ npm start
 
 If the key is missing, the Live option explains what to do and Recorded keeps working.
 
+### Local-only mode
+
+Start the server with `npm start -- --local-only` (or set `FACTORY_LOCAL_ONLY=1`) and use the `ollama` provider. In this mode the server ignores `ANTHROPIC_API_KEY` and every other hosted credential, refuses any provider that is not local (Anthropic, Bedrock, Azure OpenAI, OpenAI-compatible) with a clear message instead of falling back to it, turns pull request output off whatever the settings say (`FACTORY_GITHUB_TOKEN` is ignored and the Settings tab cannot switch it on), and checks every model request against a loopback-only rule (`127.0.0.1`, `localhost`, `[::1]`). If the local model fails, the run fails; it never tries a hosted provider. The page shows a notice while the mode is on.
+
+What is proven: `server/test/local-only.test.js` runs a full pipeline with a fake fetch that records every URL, with hosted keys and pull requests switched on, and fails on any non-loopback URL; it also checks that each hosted provider is refused without any request being made. What is not proven: that your browser loads nothing from outside, that Ollama itself never downloads anything, and that code the model writes cannot use the network (live mode is not container isolation, see #6).
+
 ### Model providers
 
 The server talks to the model through a provider (`server/providers/`). Anthropic is the default, so nothing changes unless you add a `provider` block to `factory.config.json`:
@@ -287,12 +323,17 @@ npm start -- --app ~/code/greeter --test-command "node tests/run.mjs" --writable
 | `--test-command "<command>"` | Run inside the copy, from its top folder, split into words and started directly (**not through a shell**, so no pipes, `&&` or globbing by the shell). Exit code 0 means pass. TAP, pytest and Python unittest output is also read for counts. |
 | `--writable a/,b/,file.py` | The only paths the agents may create or change: folders (ending in `/`) or single files. Default `src/,test/`. The project root, `.git`, `node_modules`, `..` and absolute paths are never allowed, nor are files that look like credentials (`.env`, `*.pem`, `id_rsa`, and so on). |
 | `--key-files a.py,b.py` | Files shown to the model first. Up to 8. README and manifests such as `package.json` or `pyproject.toml` are added automatically, then writable files, smallest first. |
+| `--deps <folder>` | A dependency folder inside the project, such as `node_modules` or `.venv`, that the tests need. It is left out of the normal copy and made available in each sandbox, by default as a symbolic link to your folder. Agents can never write to it, but a test could write through the link, so use `--deps-mode copy` for code you do not trust. Install the packages first; the folder must exist. |
+| `--deps-mode link\|copy` | `link` (default) or `copy` the dependency folder into each sandbox. |
+| `--pass-env LANG,TZ` | Names of extra environment variables to pass to the tests (up to 20). Without this option the tests see only `PATH`, `HOME` and `PYTHONDONTWRITEBYTECODE`. Names that look like keys, tokens or passwords (`KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `AUTH`, `AWS_*`, `GITHUB_*`, `ANTHROPIC_*`, `OPENAI_*`, and so on) are refused at start-up. |
+| `--write-back patch\|branch` | What an approved item can be given back as. `patch` (default) offers a git-format patch to download; nothing is written to your folder. `branch` also allows a new `factory/...` branch in your git repository, after you confirm in the page. See below. |
 
-You can put the same settings in `factory.project.json` next to `factory.config.json` (`app`, `testCommand`, `writable`, `keyFiles`; it is not committed, and a flag wins over the file). The server prints the project, the command and the paths when it starts, and the page shows a "Your project" note in Live mode. The recorded demo always shows the sample app.
+You can put the same settings in `factory.project.json` next to `factory.config.json` (`app`, `testCommand`, `writable`, `keyFiles`, `deps`, `depsMode`, `passEnv`, `writeBack`; it is not committed, and a flag wins over the file). At start-up the server also runs your tests once on an untouched copy and prints `BASELINE FAILS` with the output if they already fail, because every run would then fail too. The server prints the project, the command and the paths when it starts, and the page shows a "Your project" note in Live mode. The recorded demo always shows the sample app.
 
 What the factory does with your folder:
 
-- **Copy.** Each run starts from a fresh copy that leaves out `.git`, `node_modules`, anything in the top-level `.gitignore`, symbolic links and credential-looking files. A project of more than 2000 files or 20 MB (after those exclusions) is refused at start-up and at every run, so a mistyped folder such as your home directory fails fast. Your original folder is never written to: approved changes are not applied to it (use the pull request output for that).
+- **Copy.** Each run starts from a fresh copy that leaves out `.git`, `node_modules`, anything in the top-level `.gitignore`, symbolic links and credential-looking files. A project of more than 2000 files or 20 MB (after those exclusions) is refused at start-up and at every run, so a mistyped folder such as your home directory fails fast. Your original folder is never written to by a run. Approved changes are not applied to it; give them back as a patch or a branch (next section), or use the pull request output.
+- **Writing back.** On Results, an approved item offers **Download patch**: a `git diff` that applies cleanly with `git apply` in your original folder (it is made against your files as they are now, so each item's patch stands alone). With `--write-back branch` it also offers **Write to a new branch**, which asks first and then creates `factory/<title>-<id>` from `HEAD` with git plumbing and a temporary index. Your working tree, current branch, index and uncommitted work are never touched, nothing is checked out or committed on an existing branch, and nothing is pushed. The branch holds only the approved files on top of `HEAD` (not your uncommitted edits). Both use the writable list and the secret check, and a branch needs a git repository with at least one commit.
 - **What the model sees.** A file list (up to 200 lines) and key files, at most 6000 characters each and 24,000 in total. Binary files, credential-looking files and any file in which the secret check finds a key are never included. The prompts name the project, the test command and the writable paths, so they no longer talk about the orders API.
 - **Checks.** Every path an agent returns must be inside the writable list, or the run stops as failed. The same list applies to the merge agent and to pull requests.
 

@@ -1,3 +1,5 @@
+import { gateKindOf } from './gates.js';
+
 export const STAGE_IDS = ['requirement', 'planner', 'coder', 'tester', 'security', 'deployer'];
 
 const emptyStage = () => ({ status: 'idle', logs: [], outputs: [] });
@@ -6,7 +8,10 @@ export function initialState() {
   return {
     stages: Object.fromEntries(STAGE_IDS.map((id) => [id, emptyStage()])),
     gate: 'none',
+    gateKind: null, // what the latest gate event was for: 'approval', 'budget', ... (see gates.js)
+    gateInfo: null, // the numbers a waiting gate shows (a budget gate: scope, cap, spent, estimateLeft)
     approvals: null,
+    policyCheck: null, // the latest rules check: { status: 'passed' | 'violated', rules, violations } (see rules.js)
     metrics: null,
     outcome: null,
     error: null,
@@ -31,9 +36,15 @@ export function reduce(state, e) {
     case 'output':
       return withStage(state, e.stage, (s) => ({ outputs: [...s.outputs, { kind: e.kind, content: e.content }] }));
     case 'gate': {
-      const next = { ...state, gate: e.status, approvals: e.status === 'waiting' && e.approvals ? { have: e.approvals.have, need: e.approvals.need } : null };
+      const waiting = e.status === 'waiting';
+      const carried = e.budget ?? e.policy;
+      const info = waiting && carried && typeof carried === 'object' ? { ...carried } : null;
+      const next = { ...state, gate: e.status, gateKind: gateKindOf(e), gateInfo: info, approvals: waiting && e.approvals ? { have: e.approvals.have, need: e.approvals.need } : null };
       return e.status === 'waiting' ? withStage(next, e.stage, () => ({ status: 'waiting' })) : next;
     }
+    case 'policy':
+      // The rules check after the tester. Older recordings have none, so policyCheck stays null for them.
+      return e.status === 'passed' || e.status === 'violated' ? { ...state, policyCheck: { status: e.status, rules: Number.isInteger(e.rules) ? e.rules : 0, violations: Array.isArray(e.violations) ? e.violations : [] } } : state;
     case 'metrics':
       return { ...state, metrics: { cycleSeconds: e.cycleSeconds, checksPassed: e.checksPassed, checksTotal: e.checksTotal, fixes: e.fixes ?? 0, securityFixes: e.securityFixes ?? 0 } };
     case 'usage': {
@@ -115,7 +126,7 @@ function reduceConflict(batch, e) {
 
 // Lanes that may not be approved yet: both sides of an open conflict still waiting at the gate.
 export function blockedLanes(batch) {
-  const waiting = (i) => batch.lanes[i].state.gate === 'waiting' && !batch.lanes[i].state.outcome;
+  const waiting = (i) => batch.lanes[i].state.gate === 'waiting' && batch.lanes[i].state.gateKind === 'approval' && !batch.lanes[i].state.outcome; // only an approval waits on a conflict
   const out = new Set();
   for (const c of batch.conflicts ?? []) {
     if (c.status !== 'open' && c.status !== 'merging') continue;

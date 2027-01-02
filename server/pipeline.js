@@ -5,6 +5,13 @@ import { sampleProject } from './project.js';
 import { plan, code, fix, fixSecurity, review, clarify } from './agents.js';
 import { DEFAULT_POLICY } from '../web/policy.js';
 import { DEFAULT_SETTINGS, DEFAULT_MODEL } from '../web/settings.js';
+import { reduce, initialState } from '../web/state.js';
+import { costOf } from '../web/metrics.js';
+import { checkRules } from './rules.js';
+
+class BudgetStop extends Error {} // the person chose Stop at a budget or policy gate
+
+const describeViolation = (v) => `- ${v.rule}: ${v.detail}${v.file ? ` (${v.file}${v.line ? `:${v.line}` : ''})` : ''}`;
 
 export const MAX_FIXES = 2;
 export const MAX_SECURITY_FIXES = 1; // medium findings go back to the coder this many times; high ones stop the run
@@ -25,21 +32,88 @@ export function diffFile(file, oldText) {
   ].join('\n');
 }
 
-export async function runPipeline({ llm: model, requirement, srcDir, project: projectIn, emit, waitForApproval, onPlan, hold, isStopped, askQuestions, policy = DEFAULT_POLICY, baseline = {}, agents = DEFAULT_SETTINGS.agents, deliver, now = Date.now, signal }) {
+export async function runPipeline({ llm: model, requirement, srcDir, project: projectIn, emit, waitForApproval, onPlan, hold, isStopped, askQuestions, policy = DEFAULT_POLICY, baseline = {}, agents = DEFAULT_SETTINGS.agents, deliver, now = Date.now, signal, budget, rules = [] }) {
   const t0 = now();
   const project = projectIn ?? sampleProject(srcDir); // the sample orders API unless the operator chose a project
-  const send = (e) => emit({ at: now() - t0, ...e });
+  const send = (e) => { if (e.type === 'usage') meter(e); emit({ at: now() - t0, ...e }); };
+  // Budget gate: `budget` is { limits: { perRequest, perRun }, run: { spent } }, shared by every item of a run, in US
+  // dollars at the illustrative prices. Local calls have no price and add nothing. Without a cap nothing here acts.
+  let laneUsage = initialState();
+  let laneSpent = 0;
+  const waived = new Set(); // scopes the person chose to continue past for this item
+  const meter = (e) => {
+    laneUsage = reduce(laneUsage, e);
+    const spent = costOf(laneUsage.usage) ?? 0;
+    if (budget?.run) budget.run.spent += spent - laneSpent;
+    laneSpent = spent;
+  };
   const stage = (id, status) => send({ type: 'stage', stage: id, status });
   let current = 'requirement';
   // Every model call reports its token usage, tagged with the stage that asked.
   // The agent settings name the default Claude model when nothing else is chosen. That means "the provider's own
   // model", so a provider with a different model (set in factory.config.json) is not sent a Claude name.
   const modelFor = (opts) => (opts?.model === DEFAULT_MODEL && model.defaultModel ? model.defaultModel : opts?.model ?? model.defaultModel ?? DEFAULT_MODEL);
+  const guard = async () => {
+    if (!budget) return;
+    for (;;) {
+      const trip = overCap();
+      if (!trip) return;
+      await budgetGate(trip);
+    }
+  };
   const llm = { replyFormat: model.capabilities?.replyFormat, // how the code-writing agents are asked to reply
-    complete: (system, user, opts) => model.complete(system, user, { ...opts, ...(opts?.model === DEFAULT_MODEL && model.defaultModel ? { model: model.defaultModel } : {}), onUsage: (u) => send({ type: 'usage', stage: current, model: modelFor(opts), ...(model.id ? { provider: model.id } : {}), ...(model.capabilities?.local === true ? { local: true } : {}), ...u }) }),
+    complete: async (system, user, opts) => { await guard(); return model.complete(system, user, { ...opts, ...(opts?.model === DEFAULT_MODEL && model.defaultModel ? { model: model.defaultModel } : {}), onUsage: (u) => send({ type: 'usage', stage: current, model: modelFor(opts), ...(model.id ? { provider: model.id } : {}), ...(model.capabilities?.local === true ? { local: true } : {}), ...u }) }); },
     // An agent whose reply did not parse is asked once more; say so in the log of the stage that asked.
     onRetry: ({ what, problem }) => send({ type: 'log', stage: current, text: `${what}'s reply could not be used (${problem.replace(/\.$/, '')}). Asking once more.` }) };
   let sandbox;
+
+  // The model calls still to come after this one: the stages that call a model and have not started.
+  const CALLING = ['planner', 'coder', 'security'];
+  const callsAhead = () => {
+    const i = CALLING.indexOf(current);
+    const later = i < 0 ? CALLING : CALLING.slice(i + 1);
+    return later.filter((s) => s !== 'security' || agents.reviewer?.enabled !== false).length;
+  };
+  // Which cap the next call would cross, if any. The next call is guessed at the average hosted call so far.
+  function overCap() {
+    const u = laneUsage.usage;
+    const hosted = u ? u.calls - (u.local?.calls ?? 0) : 0;
+    const next = hosted > 0 ? laneSpent / hosted : 0;
+    const estimateLeft = next > 0 ? next * (1 + callsAhead()) : null;
+    const lim = budget.limits ?? {};
+    if (Number.isFinite(lim.perRequest) && !waived.has('request') && laneSpent + next > lim.perRequest) return { scope: 'request', cap: lim.perRequest, spent: laneSpent, estimateLeft };
+    if (Number.isFinite(lim.perRun) && !waived.has('run') && budget.run.spent + next > lim.perRun) return { scope: 'run', cap: lim.perRun, spent: budget.run.spent, estimateLeft };
+    return null;
+  }
+  // Pauses before a call that would go over a cap. Continue waives that cap for this item; raising it sets the new cap
+  // for the whole run; stop ends the item as stopped by the person (BudgetStop is caught below).
+  async function budgetGate(info) {
+    const stageId = current;
+    send({ type: 'stage', stage: stageId, status: 'waiting' });
+    send({ type: 'gate', kind: 'budget', stage: stageId, status: 'waiting', budget: info });
+    const answer = await waitForApproval({ kind: 'budget', budget: info });
+    if (isStopped?.()) throw new Error('stopped');
+    const approved = answer === true || answer?.approved === true;
+    const raised = approved && Number.isFinite(answer?.cap) && answer.cap > info.cap ? answer.cap : null;
+    if (raised !== null) budget.limits[info.scope === 'run' ? 'perRun' : 'perRequest'] = raised;
+    else if (approved) waived.add(info.scope);
+    send({ type: 'gate', kind: 'budget', stage: stageId, status: approved ? 'approved' : 'rejected', decision: approved ? (raised !== null ? 'raise' : 'continue') : 'stop', budget: { scope: info.scope, cap: raised ?? info.cap } });
+    if (!approved) throw new BudgetStop();
+    send({ type: 'stage', stage: stageId, status: 'running' });
+  }
+
+  // The policy gate: the item stops here and a person chooses Override (go on to the approval gate, recorded in the
+  // audit trail) or Stop. The rules themselves are never changed from here.
+  async function policyGate(violations) {
+    send({ type: 'stage', stage: 'tester', status: 'waiting' });
+    send({ type: 'gate', kind: 'policy', stage: 'tester', status: 'waiting', policy: { violations } });
+    const answer = await waitForApproval({ kind: 'policy', policy: { violations } });
+    if (isStopped?.()) throw new Error('stopped');
+    const approved = answer === true;
+    send({ type: 'gate', kind: 'policy', stage: 'tester', status: approved ? 'approved' : 'rejected', decision: approved ? 'override' : 'stop', policy: { violations } });
+    if (!approved) throw new BudgetStop();
+    send({ type: 'stage', stage: 'tester', status: 'done' });
+  }
 
   // `hold` lets the presenter pause this lane before a stage starts; `isStopped` tells a stop from a failure.
   const begin = async (id) => { await hold?.(id, send); current = id; stage(id, 'running'); };
@@ -125,6 +199,31 @@ export async function runPipeline({ llm: model, requirement, srcDir, project: pr
       }
       stage('tester', 'done');
 
+      // Policy as code: the rules file's checks run after the tester and before the review and the gate. They are
+      // deterministic, so the same files always give the same answer; a model only explains, it never decides.
+      if (rules.length) {
+        const violations = checkRules(rules, { written, originals });
+        send({ type: 'policy', status: violations.length ? 'violated' : 'passed', rules: rules.length, violations });
+        if (violations.length) {
+          const summary = violations.map(describeViolation).join('\n');
+          send({ type: 'log', stage: 'tester', text: `Policy: ${violations.length} violation${violations.length === 1 ? '' : 's'}.\n${summary}` });
+          const fixable = violations.filter((v) => v.onViolation === 'fix');
+          const blocking = violations.filter((v) => v.onViolation === 'block');
+          if (!blocking.length && fixable.length && fixes < policy.maxFixes) {
+            stage('tester', 'failed');
+            fixes++;
+            await begin('coder');
+            send({ type: 'log', stage: 'coder', text: `A policy rule was broken. Fixing it (attempt ${fixes} of ${policy.maxFixes}).` });
+            const fixed = await fix(llm, planText, [...written].map(([p, content]) => ({ path: p, content })), `Policy rules broken (fix these, keep the tests passing):\n${summary}`, agents.fixer, project);
+            send({ type: 'output', stage: 'coder', kind: 'diff', content: await apply(fixed.files) });
+            stage('coder', 'done');
+            continue; // tests, the rules and the review run again on the fixed code
+          }
+          // A "block" rule, or a "fix" rule still broken after the fix attempts: only a person can let it through.
+          await policyGate(violations);
+        }
+      }
+
       const diffText = [...written].map(([p, content]) => diffFile({ path: p, content }, originals.get(p))).join('\n\n');
       await begin('security');
       if (agents.reviewer?.enabled === false) {
@@ -158,10 +257,10 @@ export async function runPipeline({ llm: model, requirement, srcDir, project: pr
     }
 
     current = 'deployer';
-    send({ type: 'gate', stage: 'deployer', status: 'waiting' });
+    send({ type: 'gate', kind: 'approval', stage: 'deployer', status: 'waiting' });
     const decision = await waitForApproval({ changes: Object.fromEntries(written), originals: Object.fromEntries(originals), clean: lastFindings.length === 0 });
     if (decision === 'merged') { // another lane's change absorbed this one: nothing of its own to deploy
-      send({ type: 'gate', stage: 'deployer', status: 'merged' });
+      send({ type: 'gate', kind: 'approval', stage: 'deployer', status: 'merged' });
       send({ type: 'end', outcome: 'merged' });
       return;
     }
@@ -170,7 +269,7 @@ export async function runPipeline({ llm: model, requirement, srcDir, project: pr
       return;
     }
     const approved = decision === true;
-    send({ type: 'gate', stage: 'deployer', status: approved ? 'approved' : 'rejected' });
+    send({ type: 'gate', kind: 'approval', stage: 'deployer', status: approved ? 'approved' : 'rejected' });
     if (!approved) {
       send({ type: 'end', outcome: 'rejected' });
       return;
@@ -196,6 +295,11 @@ export async function runPipeline({ llm: model, requirement, srcDir, project: pr
     });
     send({ type: 'end', outcome: 'deployed' });
   } catch (err) {
+    if (err instanceof BudgetStop) { // the person stopped the item at a budget gate
+      stage(current, 'idle');
+      send({ type: 'end', outcome: 'rejected' });
+      return;
+    }
     if (isStopped?.()) {
       send({ type: 'end', outcome: 'stopped' });
       return;

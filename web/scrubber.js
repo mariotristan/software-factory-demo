@@ -4,9 +4,11 @@
 import { initialState, reduce } from './state.js';
 import { STAGE_NAMES } from './avatars.js';
 import { t } from './i18n.js';
+import { gateKindOf, gateText } from './gates.js';
 
 // All visible text lives in i18n/*.json (scrub.*); TEXT reads it when asked, so it follows the language.
 const lazy = (prefix, ids) => { const o = {}; for (const id of ids) Object.defineProperty(o, id, { enumerable: true, get: () => t(`${prefix}.${id}`) }); return o; };
+const GATE_PART = { waiting: 'scrubWaiting', approved: 'scrubApproved', rejected: 'scrubRejected' };
 export const TEXT = {
   label: (title) => t('scrub.label', { title }),
   get start() { return t('scrub.start'); },
@@ -20,6 +22,7 @@ export const TEXT = {
   gate: lazy('scrub.gate', ['waiting', 'approved', 'rejected', 'none']),
   log: (stage) => t('scrub.log', { stage }),
   output: (stage, kind) => t('scrub.output', { stage, kind: kind || t('scrub.outputDefault') }),
+  policy: lazy('scrub.policy', ['passed', 'violated']),
   get metrics() { return t('scrub.metrics'); },
   get usage() { return t('scrub.usage'); },
   clarify: lazy('scrub.clarify', ['asking', 'answered', 'skipped']),
@@ -45,7 +48,8 @@ export function eventLabel(e) {
     case 'stage': return `${name(e.stage)} ${TEXT.stageWord[e.status] ?? e.status}`;
     case 'log': return TEXT.log(name(e.stage));
     case 'output': return TEXT.output(name(e.stage), e.kind);
-    case 'gate': return TEXT.gate[e.status] ?? TEXT.gate.none;
+    case 'gate': return GATE_PART[e.status] ? gateText(gateKindOf(e), GATE_PART[e.status]) : TEXT.gate.none;
+    case 'policy': return TEXT.policy[e.status] ?? TEXT.other('policy');
     case 'metrics': return TEXT.metrics;
     case 'usage': return TEXT.usage;
     case 'clarify': return TEXT.clarify[e.status] ?? TEXT.other('clarify');

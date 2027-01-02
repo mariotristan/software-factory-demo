@@ -47,6 +47,7 @@ p { text-wrap: pretty; }
 .top-inner { max-width: 1000px; margin: 0 auto; padding: 24px 32px 16px; display: grid; gap: 16px; }
 .brand { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between; }
 .sub { margin: 4px 0 0; font-weight: 300; max-width: 52ch; opacity: .92; }
+.local-only-note { margin: 8px 0 0; padding: 6px 10px; border: 1px solid currentColor; border-radius: 6px; max-width: 66ch; font-size: .9rem; line-height: 1.45; }
 .controls { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; justify-content: space-between; max-width: 100%; }
 .control-group { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
 .prefs { border-top: 1px solid rgba(255, 255, 255, .2); padding-top: 12px; font-size: .9rem; }
@@ -695,3 +696,15 @@ button:not(.primary), select { border-radius: 999px; }
   .tabs [role=tab][aria-selected=true] { color: Highlight; background: Canvas; box-shadow: inset 0 0 0 2px Highlight; }
   .factory-visual { filter: grayscale(1); }
 }
+
+/* A gate that is not an approval (for example a budget pause): text, an optional new-cap box, then two buttons. */
+.queue-list li.budget { display: block; }
+.queue-list li.budget .muted { margin: 6px 0; }
+.queue-list li.budget .field { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0; }
+.queue-list li.budget .field label { font-weight: 600; }
+.queue-list li.budget .field input { width: 8rem; max-width: 100%; font: inherit; color: var(--text); background: var(--surface); padding: 8px 10px; border: 1.5px solid var(--border-strong); border-radius: var(--radius-sm); }
+.queue-list li.budget .field-error { flex-basis: 100%; }
+.queue-list .policy-violations { margin: 6px 0; padding-left: 20px; overflow-wrap: anywhere; }
+.queue-list .policy-violations li { display: list-item; padding: 0; margin: 2px 0; background: none; border-radius: 0; }
+.settings-rules { margin-top: 24px; }
+.settings-rules li { overflow-wrap: anywhere; }

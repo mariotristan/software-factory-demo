@@ -109,13 +109,13 @@ test('status tells the page which project is in use', async () => {
   const s = await startServer(() => null);
   try {
     const { project: p } = await (await fetch(`${s.base}/api/status`)).json();
-    assert.deepEqual(p, { name: 'script-app', custom: true, testCommand: 'node tests/run.mjs', writable: ['lib/', 'tests/'], files: 3 });
+    assert.deepEqual(p, { name: 'script-app', custom: true, testCommand: 'node tests/run.mjs', writable: ['lib/', 'tests/'], writeBack: 'patch', files: 3, targets: ['patch'] });
   } finally { await s.close(); }
   const sample = createServer({ llmFactory: () => null, srcDir: new URL('../../sample-app', import.meta.url).pathname, webDir: WEB });
   await new Promise((r) => sample.listen(0, '127.0.0.1', r));
   try {
     const { project: p } = await (await fetch(`http://127.0.0.1:${sample.address().port}/api/status`)).json();
-    assert.deepEqual(p, { name: 'sample-app', custom: false, testCommand: 'node --test --test-reporter=tap test/*.test.js', writable: ['src/', 'test/'] });
+    assert.deepEqual(p, { name: 'sample-app', custom: false, testCommand: 'node --test --test-reporter=tap test/*.test.js', writable: ['src/', 'test/'], writeBack: 'patch', targets: ['patch'] });
   } finally { await new Promise((r) => { sample.closeAllConnections?.(); sample.close(r); }); }
 });
 

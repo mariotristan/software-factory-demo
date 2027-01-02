@@ -3,13 +3,16 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describeProvider, createProvider, DEFAULT_PROVIDER } from './providers/index.js';
+import { localOnlyRequested } from './providers/local-only.js';
 import { ProviderConfigError } from './providers/common.js';
 import { runPipeline, diffFile } from './pipeline.js';
 import { DEFAULT_POLICY, loadSettings, loadProviderConfig, writeSettings } from './config.js';
 import { DEFAULT_SETTINGS, DEFAULT_MODEL, validateSettings } from '../web/settings.js';
 import { merge, fix, compare, intake } from './agents.js';
-import { createSandbox, assertSafePath } from './sandbox.js';
+import { createSandbox, assertSafePath, checkBaseline } from './sandbox.js';
+import { writeBack, availableTargets, WriteBackError } from './writeback.js';
 import { sampleProject, isTestPath, loadProject, projectOptions, ProjectError } from './project.js';
+import { loadRules, validateRules } from './rules.js';
 import { findConflicts } from './conflicts.js';
 import { openPullRequest } from './github.js';
 
@@ -75,12 +78,16 @@ const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 const HOST_OK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/;
 const clip = (text, n) => (text.length > n ? `${text.slice(0, n)}…` : text);
 
-export function createServer({ providerInfo: providerInfoIn, llmFactory, srcDir, project: projectIn, webDir, policy: policyIn, agents: agentsIn, pullRequest: pullRequestIn, githubToken, githubFetch, configFile }) {
+export function createServer({ providerInfo: providerInfoIn, llmFactory, srcDir, project: projectIn, webDir, policy: policyIn, agents: agentsIn, pullRequest: pullRequestIn, githubToken: githubTokenIn, githubFetch, configFile, localOnly = false, rules: rulesIn = [] }) {
+  const rules = validateRules({ rules: rulesIn }); // the rules file, checked once more here so a caller cannot pass a bad rule
   const project = projectIn ?? sampleProject(srcDir); // chosen when the server starts; nothing in a request can change it
   // Changed only by a saved settings request, which is refused while a run is in progress,
   // so a run always finishes under the settings it started with.
   let policy = { ...DEFAULT_POLICY, ...policyIn };
-  let pullRequest = validateSettings({ pullRequest: pullRequestIn }).settings.pullRequest;
+  // Local-only mode: pull request output is always off and the GitHub token is ignored, whatever the settings say.
+  const githubToken = localOnly ? undefined : githubTokenIn;
+  const effectivePr = (pr) => (localOnly ? { ...pr, enabled: false } : pr);
+  let pullRequest = effectivePr(validateSettings({ pullRequest: pullRequestIn }).settings.pullRequest);
   const prNotReady = () => (pullRequest.enabled && !githubToken ? 'Pull requests are switched on in the settings, but FACTORY_GITHUB_TOKEN is not set.' : null);
   // Set only when pull requests are on: the deployer then opens a pull request instead of the simulated deploy.
   const deliverFor = () => (pullRequest.enabled
@@ -89,6 +96,7 @@ export function createServer({ providerInfo: providerInfoIn, llmFactory, srcDir,
   // What the page may know about the provider: its name, model and capabilities, and the NAME of the key variable.
   const providerInfo = providerInfoIn ?? describeProvider(DEFAULT_PROVIDER, {});
   let agents = agentsIn ? validateSettings({ agents: agentsIn }).settings.agents : validateSettings({}).settings.agents;
+  let lastRun = null; // the latest run, kept after it ends: its approved changes can still be given back
   let active = null; // { closed, controller, gates: Map<lane, (approved:boolean)=>void> }
 
   // Starts every requirement at once. `tag` adds the lane index as `run` on each event (batch mode).
@@ -99,8 +107,12 @@ export function createServer({ providerInfo: providerInfoIn, llmFactory, srcDir,
 
   async function startRuns(res, llmIn, requirements, tag) {
     const llm = ownModel(llmIn);
-    const run = { closed: false, controller: new AbortController(), gates: new Map(), questions: new Map(), asked: new Map(), changes: new Map(), conflicts: [], shipped: new Map(), lanes: new Map(), tag, t0: Date.now(), write: null, llm: null, requirements };
+    const run = { closed: false, controller: new AbortController(), gates: new Map(), questions: new Map(), asked: new Map(), changes: new Map(), conflicts: [], shipped: new Map(), lanes: new Map(), tag, t0: Date.now(), write: null, llm: null, requirements,
+      kinds: new Map(), // lane -> the kind of gate it waits at ('approval' or 'budget'), with its numbers for a budget gate
+      // Spending caps in US dollars at the illustrative prices, for this run only: raising one changes this copy, not the settings.
+      budget: { limits: { perRequest: policy.budgetPerRequest ?? null, perRun: policy.budgetPerRun ?? null }, run: { spent: 0 } } };
     active = run;
+    lastRun = run;
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
 
     // Disconnect (including the presenter's Reset): reject every waiting gate, cancel in-flight
@@ -161,12 +173,14 @@ export function createServer({ providerInfo: providerInfoIn, llmFactory, srcDir,
         for (const entry of run.shipped.values()) Object.assign(baseline, entry.changes);
         lane.builtOn = new Set(run.shipped.keys());
         const laneSignal = AbortSignal.any([run.controller.signal, lane.controller.signal]);
-        const laneLlm = { id: guardedLlm.id, defaultModel: guardedLlm.defaultModel, complete: (system, user, opts) => guardedLlm.complete(system, user, { ...opts, signal: laneSignal }) };
+        const laneLlm = { id: guardedLlm.id, capabilities: guardedLlm.capabilities, defaultModel: guardedLlm.defaultModel, complete: (system, user, opts) => guardedLlm.complete(system, user, { ...opts, signal: laneSignal }) };
         try { await runPipeline({
         policy,
         agents,
         deliver: deliverFor(),
         baseline,
+        rules,
+        budget: run.budget.limits.perRequest !== null || run.budget.limits.perRun !== null ? run.budget : undefined,
         llm: laneLlm,
         requirement,
         srcDir,
@@ -181,10 +195,12 @@ export function createServer({ providerInfo: providerInfoIn, llmFactory, srcDir,
         },
         onPlan: requirements.length > 1 ? onPlan(i) : undefined,
         emit: (e) => { if (e.type === 'end') lane.ended = true; write(tag ? { ...e, run: i } : e); },
-        waitForApproval: ({ changes, originals, clean } = {}) => (run.closed
+        waitForApproval: ({ changes, originals, clean, kind = 'approval', budget, policy: policyInfo } = {}) => (run.closed
           ? Promise.resolve(false)
           : new Promise((resolve) => {
             run.gates.set(i, resolve);
+            run.kinds.set(i, { kind, budget, policy: policyInfo });
+            if (kind !== 'approval') return; // only an approval has changes to compare, and only an approval can ship by itself
             run.changes.set(i, { changes: changes ?? {}, originals: originals ?? {} });
             announceConflicts(run);
             // Auto policy: a clean item ships by itself, unless it clashes with other work (a person decides that).
@@ -244,9 +260,9 @@ export function createServer({ providerInfo: providerInfoIn, llmFactory, srcDir,
       return sendJson(res, refused ? 400 : 500, { error: err.message, errors: refused ? [{ path: '', message: err.message }] : [] });
     }
     policy = settings.policy;
-    pullRequest = settings.pullRequest;
+    pullRequest = effectivePr(settings.pullRequest);
     agents = settings.agents;
-    sendJson(res, 200, { settings, defaults: DEFAULT_SETTINGS, canEdit: true });
+    sendJson(res, 200, { settings: { ...settings, pullRequest }, defaults: DEFAULT_SETTINGS, canEdit: true });
   }
 
   async function handleIntake(req, res) {
@@ -291,6 +307,27 @@ export function createServer({ providerInfo: providerInfoIn, llmFactory, srcDir,
       lane = body.run;
     }
     if (lane === undefined) return sendJson(res, 409, { error: 'No approval is waiting' });
+    const gate = active.kinds.get(lane) ?? { kind: 'approval' };
+    if (gate.kind === 'policy') { // override (approved) or stop (not approved); nothing else can be chosen
+      const resolvePolicy = gates.get(lane);
+      gates.delete(lane);
+      active.kinds.delete(lane);
+      resolvePolicy(body.approved === true);
+      return sendJson(res, 200, { ok: true });
+    }
+    if (gate.kind === 'budget') { // continue (approved), raise the cap for this run (approved with raiseCap) or stop (not approved)
+      let answer = body.approved === true;
+      if (answer && body.raiseCap !== undefined) {
+        const cap = body.raiseCap;
+        if (typeof cap !== 'number' || !Number.isFinite(cap) || cap <= gate.budget.cap || cap > 100000) return sendJson(res, 400, { error: `raiseCap must be an amount in US dollars above the current cap of ${gate.budget.cap}, up to 100000.` });
+        answer = { approved: true, cap };
+      }
+      const resolveBudget = gates.get(lane);
+      gates.delete(lane);
+      active.kinds.delete(lane);
+      resolveBudget(answer);
+      return sendJson(res, 200, { ok: true });
+    }
     if (body.approved === true && isBlocked(active, lane)) {
       return sendJson(res, 409, { error: 'This change conflicts with another one waiting for approval. Resolve the conflict first.' });
     }
@@ -307,6 +344,25 @@ export function createServer({ providerInfo: providerInfoIn, llmFactory, srcDir,
     if (body.approved === true && active.changes.has(lane)) active.shipped.set(lane, active.changes.get(lane)); // later changes are checked against it
     resolve(body.approved === true);
     sendJson(res, 200, { ok: true });
+  }
+
+  // Gives an approved item back to the person's project: a patch to download, or (when the operator allows it) a new branch.
+  async function handleShip(req, res) {
+    if (!isJson(req)) return sendJson(res, 415, { error: 'Content-Type must be application/json' });
+    let body;
+    try { body = await readJson(req); } catch (err) { return sendJson(res, 400, { error: err.message }); }
+    const shipped = lastRun?.shipped;
+    let lane;
+    if (body.run === undefined) { if (shipped?.size === 1) lane = [...shipped.keys()][0]; } else if (Number.isInteger(body.run) && shipped?.has(body.run)) lane = body.run;
+    if (lane === undefined) return sendJson(res, 409, { error: 'No approved change to write back' });
+    if (typeof body.target !== 'string') return sendJson(res, 400, { error: 'target must be a string' });
+    try {
+      const result = await writeBack({ project, target: body.target, changes: shipped.get(lane).changes, title: lastRun.requirements[lane] ?? 'change', confirmed: body.confirm === true });
+      sendJson(res, 200, result);
+    } catch (err) {
+      if (err instanceof WriteBackError) return sendJson(res, 400, { error: err.message });
+      throw err;
+    }
   }
 
   // Answers (or skips) the questions the clarifier asked. `answers` is one short text per question.
@@ -469,14 +525,15 @@ export function createServer({ providerInfo: providerInfoIn, llmFactory, srcDir,
   return http.createServer((req, res) => {
     const { pathname } = new URL(req.url, 'http://localhost');
     const route =
-      req.method === 'GET' && pathname === '/api/status' ? async () => sendJson(res, 200, { live: Boolean(llmFactory()), provider: { type: providerInfo.type, model: providerInfo.model, capabilities: providerInfo.capabilities, keyEnv: providerInfo.keyEnv, ready: Boolean(llmFactory()) }, project: project.summary(), policy, pullRequest: { ...pullRequest, ready: Boolean(githubToken) }, agents: Object.fromEntries(Object.entries(agents).map(([n, a]) => [n, { ...a, instructions: clip(a.instructions, 200) }])) })
+      req.method === 'GET' && pathname === '/api/status' ? async () => sendJson(res, 200, { live: Boolean(llmFactory()), localOnly, rules, provider: { type: providerInfo.type, model: providerInfo.model, capabilities: providerInfo.capabilities, keyEnv: providerInfo.keyEnv, ready: Boolean(llmFactory()) }, project: { ...project.summary(), targets: availableTargets(project) }, policy, pullRequest: { ...pullRequest, ready: Boolean(githubToken) }, agents: Object.fromEntries(Object.entries(agents).map(([n, a]) => [n, { ...a, instructions: clip(a.instructions, 200) }])) })
       : req.method === 'POST' && pathname === '/api/run' ? () => handleRun(req, res)
       : req.method === 'GET' && pathname === '/api/provider/models' ? () => handleProviderModels(res)
-      : req.method === 'GET' && pathname === '/api/settings' ? async () => sendJson(res, 200, { settings: { policy, pullRequest, agents }, defaults: DEFAULT_SETTINGS, canEdit: Boolean(configFile) })
+      : req.method === 'GET' && pathname === '/api/settings' ? async () => sendJson(res, 200, { settings: { policy, pullRequest, agents }, rules, defaults: DEFAULT_SETTINGS, canEdit: Boolean(configFile) })
       : req.method === 'PUT' && pathname === '/api/settings' ? () => handleSettingsPut(req, res)
       : req.method === 'POST' && pathname === '/api/intake' ? () => handleIntake(req, res)
       : req.method === 'POST' && pathname === '/api/batch' ? () => handleBatch(req, res)
       : req.method === 'POST' && pathname === '/api/approve' ? () => handleApprove(req, res)
+      : req.method === 'POST' && pathname === '/api/ship' ? () => handleShip(req, res)
       : req.method === 'POST' && pathname === '/api/answer' ? () => handleAnswer(req, res)
       : req.method === 'POST' && pathname === '/api/lane' ? () => handleLane(req, res)
       : req.method === 'POST' && pathname === '/api/resolve' ? () => handleResolve(req, res)
@@ -496,7 +553,8 @@ if (isMain) {
   const configFile = path.join(root, 'factory.config.json');
   let settings;
   let providerConfig;
-  try { settings = loadSettings(configFile); providerConfig = loadProviderConfig(configFile); } catch (err) {
+  let rules;
+  try { settings = loadSettings(configFile); providerConfig = loadProviderConfig(configFile); rules = loadRules(path.join(root, 'factory.rules.json')); } catch (err) {
     console.error(`Cannot start: ${err.message}`);
     process.exit(1);
   }
@@ -510,16 +568,19 @@ if (isMain) {
     console.error(`Cannot start: ${err.message}`);
     process.exit(1);
   }
-  const providerInfo = describeProvider(providerConfig, process.env);
+  const localOnly = localOnlyRequested(process.argv.slice(2), process.env);
+  const providerInfo = describeProvider(providerConfig, process.env, { localOnly });
   createServer({
+    localOnly,
     providerInfo,
     policy: settings.policy,
     agents: settings.agents,
     pullRequest: settings.pullRequest,
+    rules,
     githubToken: process.env.FACTORY_GITHUB_TOKEN || undefined,
     configFile,
     llmFactory: () => {
-      try { return createProvider(providerConfig, process.env); } catch (err) {
+      try { return createProvider(providerConfig, process.env, fetch, { localOnly }); } catch (err) {
         if (err instanceof ProviderConfigError) return null; // live mode stays off; the message names the variable
         throw err;
       }
@@ -528,9 +589,16 @@ if (isMain) {
     project,
     webDir: path.join(root, 'web'),
   }).listen(port, '127.0.0.1', () => {
-    if (settings.pullRequest.enabled) console.log(`Pull requests: on, for ${settings.pullRequest.repo} (${process.env.FACTORY_GITHUB_TOKEN ? 'token found' : 'FACTORY_GITHUB_TOKEN is NOT set, so runs will be refused'}). Nothing is merged automatically.`);
+    if (localOnly) console.log(`Local-only mode: on. Hosted providers and pull requests are refused${settings.pullRequest.enabled ? ' (pull requests in the settings are ignored)' : ''}.`);
+    else if (settings.pullRequest.enabled) console.log(`Pull requests: on, for ${settings.pullRequest.repo} (${process.env.FACTORY_GITHUB_TOKEN ? 'token found' : 'FACTORY_GITHUB_TOKEN is NOT set, so runs will be refused'}). Nothing is merged automatically.`);
     if (project) {
       console.log(`Project: ${project.dir}\n  tests run with: ${project.testCommand}\n  agents may write: ${project.writable.join(', ')}`);
+      if (project.depsDir) console.log(`  dependencies: ${project.depsDir} (${project.depsMode === 'copy' ? 'copied' : 'linked'} into each sandbox)`);
+      if (project.writeBack === 'branch') console.log('  approved changes can be written to a new git branch here (--write-back branch); the current branch and your files are never touched');
+      if (project.passEnv?.length) console.log(`  environment variables passed to the tests (besides PATH and HOME): ${project.passEnv.join(', ')}`);
+      checkBaseline(project.dir, project).then((b) => {
+        console.log(b.ok ? `  baseline: the tests pass on the untouched copy (${b.passed} passed)` : `BASELINE FAILS: the tests already fail on the untouched copy of your project (${b.failed} failed), before any agent changed anything. Fix this first, or every run will fail. Output:\n${b.output.slice(-1500)}`);
+      }, (err) => console.log(`  baseline: could not run the tests (${err.message})`));
       console.log('WARNING: live mode runs code written by a model, on this computer, with your user rights. Only use a project you can afford to break, on a computer with nothing private on it. See "Use your own project" in the README.');
     }
     console.log(`Software factory demo: http://127.0.0.1:${port}  (live mode ${providerInfo.ready ? `ready, provider ${providerInfo.type}, model ${providerInfo.model}` : `off: ${providerInfo.problem ?? `set ${providerInfo.keyEnv}`}`})`);
