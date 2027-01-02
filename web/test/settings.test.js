@@ -157,3 +157,23 @@ test('with a provider other than Anthropic, the default model reads as the provi
     assert.equal(modelLabel(DEFAULT_MODEL), 'Claude Sonnet 5.5');
   } finally { setActiveProvider(undefined); }
 });
+
+test('budget caps: empty (null) means no cap; a positive amount in dollars is accepted', () => {
+  assert.equal(DEFAULT_POLICY.budgetPerRequest, null);
+  assert.equal(DEFAULT_POLICY.budgetPerRun, null);
+  const ok = validateSettings({ budgetPerRequest: 0.5, budgetPerRun: 2, });
+  assert.deepEqual(ok.errors, []);
+  assert.equal(ok.settings.policy.budgetPerRequest, 0.5);
+  assert.equal(ok.settings.policy.budgetPerRun, 2);
+  assert.deepEqual(errs({ budgetPerRequest: null, budgetPerRun: null }), []);
+  assert.deepEqual(toConfig(ok.settings), { budgetPerRequest: 0.5, budgetPerRun: 2 });
+  assert.deepEqual(changedFields(ok.settings), ['budgetPerRequest', 'budgetPerRun']);
+});
+
+test('budget caps: zero, negative, huge, text and NaN are refused with a message naming the setting', () => {
+  for (const bad of [0, -1, 100001, '5', NaN, Infinity, true]) {
+    assert.deepEqual(paths({ budgetPerRequest: bad }), ['budgetPerRequest'], String(bad));
+    assert.deepEqual(paths({ budgetPerRun: bad }), ['budgetPerRun'], String(bad));
+  }
+  assert.match(errs({ budgetPerRun: 0 })[0].message, /budgetPerRun must be an amount in US dollars/);
+});

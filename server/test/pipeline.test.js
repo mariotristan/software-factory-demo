@@ -442,3 +442,100 @@ test('usage events carry the provider, and say local only for a local provider',
     assert.ok(usage.every((e) => e.provider === id && (e.local === true) === local));
   }
 });
+
+// ---------- budget gate ----------
+
+// Each call is reported as 10,000 input tokens: $0.03 at the illustrative default price.
+function pricedLlm({ local = false, tokens = 10000 } = {}) {
+  const queue = ['1. plan', coderReply([{ path: 'test/d.test.js', content: passingTest() }]), reviewReply([])];
+  const calls = [];
+  return { calls, capabilities: { local }, complete: async (system, user, opts) => { calls.push(opts); opts?.onUsage?.({ inputTokens: tokens, outputTokens: 0 }); return queue.shift(); } };
+}
+async function runBudget({ limits = {}, runSpent = 0, answer = true, llm = pricedLlm(), isStopped } = {}) {
+  const events = [];
+  const asked = [];
+  const budget = { limits: { perRequest: null, perRun: null, ...limits }, run: { spent: runSpent } };
+  await runPipeline({
+    llm, requirement: 'Add a discount code endpoint', srcDir: SRC, budget, isStopped,
+    emit: (e) => events.push(e),
+    waitForApproval: async (arg) => { asked.push(arg); return arg?.kind === 'budget' ? answer : true; },
+  });
+  return { events, asked, budget, llm };
+}
+const budgetGates = (events) => events.filter((e) => e.type === 'gate' && e.kind === 'budget');
+
+test('with no caps set there is no budget gate and every gate is an approval', async () => {
+  const { events, asked } = await runBudget();
+  assert.equal(budgetGates(events).length, 0);
+  assert.equal(events.filter((e) => e.type === 'gate').every((e) => (e.kind ?? 'approval') === 'approval'), true);
+  assert.equal(asked.length, 1);
+  assert.equal(end(events).outcome, 'deployed');
+});
+
+test('the deploy gate event now says it is an approval', async () => {
+  const { events } = await runBudget();
+  assert.equal(events.find((e) => e.type === 'gate').kind, 'approval');
+});
+
+test('crossing the per-item cap pauses before the call that would go over, with the spend so far and an estimate of what is left', async () => {
+  const { events, asked, llm } = await runBudget({ limits: { perRequest: 0.05 } });
+  const [waiting] = budgetGates(events);
+  assert.equal(waiting.status, 'waiting');
+  assert.equal(waiting.stage, 'coder');
+  assert.equal(waiting.budget.scope, 'request');
+  assert.equal(waiting.budget.cap, 0.05);
+  assert.ok(Math.abs(waiting.budget.spent - 0.03) < 1e-9);
+  assert.ok(Math.abs(waiting.budget.estimateLeft - 0.06) < 1e-9, 'this call and the reviewer at the average cost so far');
+  assert.equal(asked[0].kind, 'budget');
+  assert.deepEqual(asked[0].budget, waiting.budget);
+  assert.equal(events.filter((e) => e.type === 'usage').length, 1 + 0 + 2, 'planner before the gate, coder and reviewer after');
+  assert.equal(llm.calls.length, 3);
+});
+
+test('continue finishes the item without asking again for the same cap', async () => {
+  const { events } = await runBudget({ limits: { perRequest: 0.05 }, answer: true });
+  const gates = budgetGates(events);
+  assert.deepEqual(gates.map((g) => `${g.status}:${g.decision ?? ''}`), ['waiting:', 'approved:continue']);
+  assert.equal(end(events).outcome, 'deployed');
+  const i = events.indexOf(gates[1]);
+  assert.deepEqual(events.slice(i + 1).find((e) => e.type === 'stage'), { at: events[i + 1].at, type: 'stage', stage: 'coder', status: 'running' });
+});
+
+test('raising the cap for this run records the new cap and applies it to the whole run', async () => {
+  const { events, budget } = await runBudget({ limits: { perRequest: 0.05 }, answer: { approved: true, cap: 1 } });
+  const done = budgetGates(events)[1];
+  assert.equal(done.decision, 'raise');
+  assert.equal(done.budget.cap, 1);
+  assert.equal(budget.limits.perRequest, 1);
+  assert.equal(end(events).outcome, 'deployed');
+});
+
+test('stop ends the item as stopped by the person, and no more model calls are made', async () => {
+  const { events, llm } = await runBudget({ limits: { perRequest: 0.05 }, answer: false });
+  const done = budgetGates(events)[1];
+  assert.equal(done.status, 'rejected');
+  assert.equal(done.decision, 'stop');
+  assert.equal(end(events).outcome, 'rejected');
+  assert.equal(llm.calls.length, 1);
+  assert.equal(events.some((e) => e.type === 'error'), false);
+});
+
+test('the per-run cap counts every item in the run, not just this one', async () => {
+  const { events } = await runBudget({ limits: { perRun: 0.05 }, runSpent: 0.04 });
+  const [waiting] = budgetGates(events);
+  assert.equal(waiting.budget.scope, 'run');
+  assert.equal(waiting.stage, 'coder');
+  assert.ok(Math.abs(waiting.budget.spent - 0.07) < 1e-9);
+});
+
+test('local calls have no price, so they never trip a cap', async () => {
+  const { events } = await runBudget({ limits: { perRequest: 0.001, perRun: 0.001 }, llm: pricedLlm({ local: true }) });
+  assert.equal(budgetGates(events).length, 0);
+  assert.equal(end(events).outcome, 'deployed');
+});
+
+test('stopping the item while it waits at a budget gate ends it as stopped', async () => {
+  let stopped = false;
+  const { events } = await runBudget({ limits: { perRequest: 0.05 }, answer: false, isStopped: () => stopped || (stopped = true) });
+  assert.equal(end(events).outcome, 'stopped');
+});

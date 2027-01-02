@@ -24,6 +24,7 @@ import { typedSlice, parseTestSummary, progressFraction } from './motion.js';
 import { captionFor, STAGE_INFO } from './captions.js';
 import { DEFAULT_POLICY, describePolicy } from './policy.js';
 import { initTabs, badgeText } from './tabs.js';
+import { gateText, budgetSentence } from './gates.js';
 import { mountScrubber, stateAt } from './scrubber.js';
 import { mountBoard } from './board-ui.js';
 import { initPresenter } from './presenter-ui.js';
@@ -463,6 +464,21 @@ function questionCardsHtml(asking) {
   }).join('');
 }
 
+// A gate that is not an approval (see gates.js): the numbers, Continue and Stop, and for a budget gate in live mode a
+// new cap for the run. The box keeps what was typed outside the HTML, so a redraw never loses it.
+function gatePauseHtml(l, i) {
+  const kind = l.state.gateKind;
+  const info = l.state.gateInfo ?? {};
+  const raise = kind === 'budget' && runMode === 'live'
+    ? `<div class="field"><label for="cap-${i}">${esc(gateText(kind, 'raiseLabel'))}</label> <input type="number" id="cap-${i}" data-cap data-key="cap:${i}" data-suggest="${Math.ceil(Math.max(info.cap ?? 0, info.spent ?? 0) * 200) / 100}" min="0.01" step="0.01" inputmode="decimal" aria-describedby="cap-err-${i}">
+      <button type="button" data-act="raise" data-floor="${info.cap ?? 0}" aria-label="${esc(t('gate.budget.raiseAria', { title: l.title }))}">${esc(t('gate.budget.raise'))}</button>
+      <p class="field-error" id="cap-err-${i}" hidden></p></div>` : '';
+  return `<li class="budget" data-lane="${i}" data-gate="${kind}"><span class="who">${esc(l.title)}</span>
+    <p class="muted">${esc(kind === 'budget' ? budgetSentence(info, formatUsd) : gateText(kind, 'say', { title: l.title }))}</p>${raise}
+    <p class="merge-row"><button class="primary" data-act="approve" aria-label="${esc(gateText(kind, 'yesLabel', { title: l.title }))}">${esc(gateText(kind, 'yes'))}</button>
+    <button data-act="reject" aria-label="${esc(gateText(kind, 'noLabel', { title: l.title }))}">${esc(gateText(kind, 'no'))}</button></p></li>`;
+}
+
 // Sends the answers (or a skip). Live mode tells the server; recorded mode records them here and lets the replay go on.
 function answerQuestions(lane, answers) {
   const questions = batch.lanes[lane].state.clarify?.questions ?? [];
@@ -488,10 +504,10 @@ function renderQueue() {
   const blocked = blockedLanes(batch);
   const waiting = batch.lanes.map((l, i) => ({ l, i })).filter(({ l }) => l.state.gate === 'waiting' && !l.state.outcome);
   const asking = batch.lanes.map((l, i) => ({ l, i })).filter(({ l }) => l.state.clarify?.status === 'asking' && !l.state.outcome);
-  const html = conflictCardsHtml() + questionCardsHtml(asking) + waiting.map(({ l, i }) => `<li data-lane="${i}"><span class="who">${esc(l.title)}</span>${policy.approvals === 2 && runMode === 'live' ? `<span class="muted">${esc(t('queue.approvalOf', { n: (l.state.approvals?.have ?? 0) + 1 }))}</span>` : ''}
-      <button class="primary" data-act="approve" ${blocked.has(i) ? `disabled title="${esc(t('queue.resolveFirst'))}"` : ''} aria-label="${esc(t(blocked.has(i) ? 'queue.approveBlockedLabel' : 'queue.approveLabel', { title: l.title }))}">${esc(t('queue.approve'))}</button><button data-act="reject" aria-label="${esc(t('queue.rejectLabel', { title: l.title }))}">${esc(t('queue.reject'))}</button></li>`).join('');
+  const html = conflictCardsHtml() + questionCardsHtml(asking) + waiting.map(({ l, i }) => (l.state.gateKind && l.state.gateKind !== 'approval' ? gatePauseHtml(l, i) : `<li data-lane="${i}"><span class="who">${esc(l.title)}</span>${policy.approvals === 2 && runMode === 'live' ? `<span class="muted">${esc(t('queue.approvalOf', { n: (l.state.approvals?.have ?? 0) + 1 }))}</span>` : ''}
+      <button class="primary" data-act="approve" ${blocked.has(i) ? `disabled title="${esc(t('queue.resolveFirst'))}"` : ''} aria-label="${esc(t(blocked.has(i) ? 'queue.approveBlockedLabel' : 'queue.approveLabel', { title: l.title }))}">${esc(t('queue.approve'))}</button><button data-act="reject" aria-label="${esc(t('queue.rejectLabel', { title: l.title }))}">${esc(t('queue.reject'))}</button></li>`)).join('');
   $('queue').hidden = waiting.length + asking.length === 0;
-  $('queue-note').textContent = waiting.length ? t('queue.note.ok') : t('queue.note.ask');
+  $('queue-note').textContent = waiting.some(({ l }) => !l.state.gateKind || l.state.gateKind === 'approval') ? t('queue.note.ok') : waiting.length ? t('queue.note.budget') : t('queue.note.ask');
   $('tab-badge').textContent = badgeText(waiting.length + asking.length);
   document.title = titleFor(baseTitle, waiting.length + asking.length);
   if (html !== lastQueueHtml) {
@@ -500,10 +516,11 @@ function renderQueue() {
     const list = $('queue-list');
     const hadFocus = list.contains(document.activeElement);
     const label = hadFocus ? document.activeElement.getAttribute('aria-label') : null;
-    const typing = hadFocus && document.activeElement.matches('input[data-q]') ? document.activeElement.id : null;
+    const typing = hadFocus && document.activeElement.matches('input[data-q], input[data-cap]') ? document.activeElement.id : null;
     list.innerHTML = html;
     lastQueueHtml = html;
     for (const input of list.querySelectorAll('input[data-q]')) input.value = clarifyDraft.get(input.dataset.key) ?? '';
+    for (const input of list.querySelectorAll('input[data-cap]')) input.value = clarifyDraft.get(input.dataset.key) ?? input.dataset.suggest;
     if (typing) { const again = document.getElementById(typing); if (again) { again.focus(); again.setSelectionRange(again.value.length, again.value.length); return; } }
     if (hadFocus) {
       const same = label && [...list.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === label && !b.disabled);
@@ -752,10 +769,10 @@ async function playRecordedMerge(runs) {
   heldGates.delete(b);
 }
 
-function decide(lane, approved) {
+function decide(lane, approved, raiseCap) {
   if (approved && blockedLanes(batch).has(lane)) return; // resolve the conflict first
   if (runMode === 'live') {
-    const body = liveTagged ? { approved, run: lane } : { approved };
+    const body = { approved, ...(liveTagged ? { run: lane } : {}), ...(raiseCap !== undefined ? { raiseCap } : {}) };
     fetch('/api/approve', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
       .catch((err) => showMessage(t('err.server', { message: err.message })));
     return;
@@ -766,8 +783,10 @@ function decide(lane, approved) {
   if (!approved) {
     // Stamp local events with the lane's last real time so the lane's active time stays right.
     const at = batch.lanes[lane].events.at(-1)?.at ?? 0;
-    apply({ at, type: 'gate', stage: 'deployer', status: 'rejected', run: lane });
-    apply({ at, type: 'stage', stage: 'deployer', status: 'idle', run: lane });
+    const gate = batch.lanes[lane].events.findLast((e) => e.type === 'gate' && e.status === 'waiting'); // the gate being answered, of any kind
+    const stage = gate?.stage ?? 'deployer';
+    apply({ at, type: 'gate', ...(gate?.kind ? { kind: gate.kind, decision: 'stop', budget: gate.budget } : {}), stage, status: 'rejected', run: lane });
+    apply({ at, type: 'stage', stage, status: 'idle', run: lane });
     apply({ at, type: 'end', outcome: 'rejected', run: lane });
     dropped.add(lane);
   }
@@ -1091,7 +1110,7 @@ $('scenario').addEventListener('change', () => { recordedItems = null; if (!runn
 for (const radio of document.querySelectorAll('input[name=mode]')) radio.addEventListener('change', applyMode);
 $('requirement').addEventListener('input', () => { if (!running && mode === 'live') showIdleLanes(); });
 $('manual-minutes').addEventListener('input', renderItemCosts);
-$('queue-list').addEventListener('input', (ev) => { if (ev.target.matches('input[data-q]')) clarifyDraft.set(ev.target.dataset.key, ev.target.value); });
+$('queue-list').addEventListener('input', (ev) => { if (ev.target.matches('input[data-q], input[data-cap]')) clarifyDraft.set(ev.target.dataset.key, ev.target.value); });
 $('queue-list').addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ev.target.matches('input[data-q]')) { ev.preventDefault(); ev.target.closest('li').querySelector('[data-act=answer]').click(); } });
 $('queue-list').addEventListener('click', (ev) => {
   const btn = ev.target.closest('button[data-act]');
@@ -1100,6 +1119,18 @@ $('queue-list').addEventListener('click', (ev) => {
     const card = btn.closest('li');
     const lane = Number(card.dataset.lane);
     answerQuestions(lane, btn.dataset.act === 'answer' ? [...card.querySelectorAll('input[data-q]')].map((i) => i.value) : null);
+    return;
+  }
+  if (btn.dataset.act === 'raise') {
+    const card = btn.closest('li');
+    const box = card.querySelector('input[data-cap]');
+    const error = card.querySelector('.field-error');
+    const cap = Number(box.value);
+    const ok = box.value.trim() !== '' && Number.isFinite(cap) && cap > Number(btn.dataset.floor) && cap <= 100000;
+    box.setAttribute('aria-invalid', String(!ok));
+    error.hidden = ok;
+    error.textContent = ok ? '' : t('gate.budget.raiseInvalid');
+    if (ok) { clarifyDraft.delete(box.dataset.key); decide(Number(card.dataset.lane), true, cap); } else { box.focus(); announce(t('gate.budget.raiseInvalid')); }
     return;
   }
   if (btn.dataset.act === 'reject-conflict') { decide(Number(btn.dataset.lane), false); return; }
@@ -1224,8 +1255,9 @@ addEventListener('keydown', (ev) => {
 });
 // ---------- keyboard shortcuts (single keys; never while typing) ----------
 function decideFirstWaiting(approved) {
-  const i = firstWaiting(batch.lanes);
-  if (i < 0) { announce(t('announce.nothingWaiting')); return; }
+  // The A key only approves an approval. A gate of another kind (a budget pause) needs a deliberate click.
+  const i = firstWaiting(approved ? batch.lanes.map((l) => ((l.state.gateKind ?? 'approval') === 'approval' ? l : null)) : batch.lanes);
+  if (i < 0) { announce(approved && firstWaiting(batch.lanes) >= 0 ? t('announce.gateNeedsClick') : t('announce.nothingWaiting')); return; }
   if (approved && blockedLanes(batch).has(i)) { announce(t('announce.resolveFirst')); return; }
   decide(i, approved);
 }

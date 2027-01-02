@@ -1077,3 +1077,59 @@ test('intake also asks the provider for its own model, not the default Claude na
     assert.ok(asked.length >= 1 && asked.every((m) => m === 'local-model:1b'), `asked: ${asked}`); // more than one call is the retry on a reply that did not parse
   } finally { await s.close(); }
 });
+
+// ---------- budget gate ----------
+
+const pricedLlm = () => {
+  const replies = [
+    '1. add tests',
+    JSON.stringify({ files: [{ path: 'test/d.test.js', content: "import { test } from 'node:test'; test('d', () => {});" }] }),
+    JSON.stringify({ findings: [] }),
+  ];
+  return { complete: async (s, u, opts) => { opts?.onUsage?.({ inputTokens: 10000, outputTokens: 0 }); return replies.shift(); } }; // $0.03 a call
+};
+const post = (base, body) => fetch(`${base}/api/approve`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+const isBudgetWaiting = (e) => e.type === 'gate' && e.kind === 'budget' && e.status === 'waiting';
+
+test('a run over its cap waits at a budget gate; raising the cap continues, and the deploy gate is still an approval', async () => {
+  const s = await start(pricedLlm, { budgetPerRequest: 0.05 });
+  try {
+    const run = await openRun(s.base);
+    const events = await run.until(isBudgetWaiting);
+    assert.equal(events.find(isBudgetWaiting).budget.scope, 'request');
+    const tooLow = await post(s.base, { approved: true, raiseCap: 0.01 });
+    assert.equal(tooLow.status, 400);
+    assert.match((await tooLow.json()).error, /above the current cap/);
+    assert.equal((await post(s.base, { approved: true, raiseCap: 1 })).status, 200);
+    await run.until((e) => e.type === 'gate' && e.kind === 'approval' && e.status === 'waiting');
+    assert.ok(events.some((e) => e.type === 'gate' && e.kind === 'budget' && e.decision === 'raise' && e.budget.cap === 1));
+    await approve(s.base, true);
+    assert.equal((await run.until(isEnd)).find(isEnd).outcome, 'deployed');
+  } finally { await s.close(); }
+});
+
+test('stopping at a budget gate ends the item as rejected, and a second budget decision finds nothing waiting', async () => {
+  const s = await start(pricedLlm, { budgetPerRequest: 0.05 });
+  try {
+    const run = await openRun(s.base);
+    await run.until(isBudgetWaiting);
+    assert.equal((await approve(s.base, false)).status, 200);
+    const events = await run.until(isEnd);
+    assert.equal(events.find(isEnd).outcome, 'rejected');
+    assert.ok(events.some((e) => e.type === 'gate' && e.kind === 'budget' && e.decision === 'stop'));
+    assert.equal((await approve(s.base, true)).status, 409);
+  } finally { await s.close(); }
+});
+
+test('the settings only change for the next run: raising a cap never edits the saved policy', async () => {
+  const s = await start(pricedLlm, { budgetPerRequest: 0.05 });
+  try {
+    const run = await openRun(s.base);
+    await run.until(isBudgetWaiting);
+    await post(s.base, { approved: true, raiseCap: 5 });
+    assert.equal((await (await fetch(`${s.base}/api/status`)).json()).policy.budgetPerRequest, 0.05);
+    await run.until((e) => e.type === 'gate' && e.kind === 'approval');
+    await approve(s.base, false);
+    await run.until(isEnd);
+  } finally { await s.close(); }
+});

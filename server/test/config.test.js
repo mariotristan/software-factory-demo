@@ -6,14 +6,15 @@ import path from 'node:path';
 import { DEFAULT_POLICY, validatePolicy, loadPolicy } from '../config.js';
 
 test('the default policy is today\'s behavior', () => {
-  assert.deepEqual(DEFAULT_POLICY, { maxFixes: 2, securityBlocksOn: 'high', approvals: 1, maxParallel: 4 });
+  assert.deepEqual(DEFAULT_POLICY, { maxFixes: 2, securityBlocksOn: 'high', approvals: 1, maxParallel: 4, budgetPerRequest: null, budgetPerRun: null });
   assert.deepEqual(validatePolicy({}), DEFAULT_POLICY);
   assert.notEqual(validatePolicy({}), DEFAULT_POLICY, 'a copy, so nobody can change the defaults');
 });
 
 test('valid settings override the defaults one by one', () => {
   assert.deepEqual(validatePolicy({ maxFixes: 0, securityBlocksOn: 'medium', approvals: 'auto', maxParallel: 1 }),
-    { maxFixes: 0, securityBlocksOn: 'medium', approvals: 'auto', maxParallel: 1 });
+    { maxFixes: 0, securityBlocksOn: 'medium', approvals: 'auto', maxParallel: 1, budgetPerRequest: null, budgetPerRun: null });
+  assert.deepEqual(validatePolicy({ budgetPerRequest: 0.5, budgetPerRun: 2 }), { ...DEFAULT_POLICY, budgetPerRequest: 0.5, budgetPerRun: 2 });
   assert.equal(validatePolicy({ approvals: 2 }).approvals, 2);
 });
 
@@ -25,6 +26,8 @@ test('invalid settings fail with a message naming the setting and the allowed va
   assert.match(bad({ approvals: 3 }), /approvals.*1, 2 or "auto"/);
   assert.match(bad({ maxParallel: 0 }), /maxParallel.*1 to 4/);
   assert.match(bad({ maxParallel: 9 }), /maxParallel/);
+  assert.match(bad({ budgetPerRun: 0 }), /budgetPerRun must be an amount in US dollars/);
+  assert.match(bad({ budgetPerRequest: 'five' }), /budgetPerRequest must be an amount/);
   assert.match(bad({ colour: 'red' }), /colour.*not a known setting/);
   assert.match(bad([]), /must be a JSON object/);
   assert.match(bad(null), /must be a JSON object/);

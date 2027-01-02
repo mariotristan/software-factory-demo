@@ -5,6 +5,10 @@ import { sampleProject } from './project.js';
 import { plan, code, fix, fixSecurity, review, clarify } from './agents.js';
 import { DEFAULT_POLICY } from '../web/policy.js';
 import { DEFAULT_SETTINGS, DEFAULT_MODEL } from '../web/settings.js';
+import { reduce, initialState } from '../web/state.js';
+import { costOf } from '../web/metrics.js';
+
+class BudgetStop extends Error {}
 
 export const MAX_FIXES = 2;
 export const MAX_SECURITY_FIXES = 1; // medium findings go back to the coder this many times; high ones stop the run
@@ -25,20 +29,74 @@ export function diffFile(file, oldText) {
   ].join('\n');
 }
 
-export async function runPipeline({ llm: model, requirement, srcDir, project: projectIn, emit, waitForApproval, onPlan, hold, isStopped, askQuestions, policy = DEFAULT_POLICY, baseline = {}, agents = DEFAULT_SETTINGS.agents, deliver, now = Date.now, signal }) {
+export async function runPipeline({ llm: model, requirement, srcDir, project: projectIn, emit, waitForApproval, onPlan, hold, isStopped, askQuestions, policy = DEFAULT_POLICY, baseline = {}, agents = DEFAULT_SETTINGS.agents, deliver, now = Date.now, signal, budget }) {
   const t0 = now();
   const project = projectIn ?? sampleProject(srcDir); // the sample orders API unless the operator chose a project
-  const send = (e) => emit({ at: now() - t0, ...e });
+  const send = (e) => { if (e.type === 'usage') meter(e); emit({ at: now() - t0, ...e }); };
+  // Budget gate: `budget` is { limits: { perRequest, perRun }, run: { spent } }, shared by every item of a run, in US
+  // dollars at the illustrative prices. Local calls have no price and add nothing. Without a cap nothing here acts.
+  let laneUsage = initialState();
+  let laneSpent = 0;
+  const waived = new Set(); // scopes the person chose to continue past for this item
+  const meter = (e) => {
+    laneUsage = reduce(laneUsage, e);
+    const spent = costOf(laneUsage.usage) ?? 0;
+    if (budget?.run) budget.run.spent += spent - laneSpent;
+    laneSpent = spent;
+  };
   const stage = (id, status) => send({ type: 'stage', stage: id, status });
   let current = 'requirement';
   // Every model call reports its token usage, tagged with the stage that asked.
   // The agent settings name the default Claude model when nothing else is chosen. That means "the provider's own
   // model", so a provider with a different model (set in factory.config.json) is not sent a Claude name.
   const modelFor = (opts) => (opts?.model === DEFAULT_MODEL && model.defaultModel ? model.defaultModel : opts?.model ?? model.defaultModel ?? DEFAULT_MODEL);
-  const llm = { complete: (system, user, opts) => model.complete(system, user, { ...opts, ...(opts?.model === DEFAULT_MODEL && model.defaultModel ? { model: model.defaultModel } : {}), onUsage: (u) => send({ type: 'usage', stage: current, model: modelFor(opts), ...(model.id ? { provider: model.id } : {}), ...(model.capabilities?.local === true ? { local: true } : {}), ...u }) }),
+  const guard = async () => {
+    if (!budget) return;
+    for (;;) {
+      const trip = overCap();
+      if (!trip) return;
+      await budgetGate(trip);
+    }
+  };
+  const llm = { complete: async (system, user, opts) => { await guard(); return model.complete(system, user, { ...opts, ...(opts?.model === DEFAULT_MODEL && model.defaultModel ? { model: model.defaultModel } : {}), onUsage: (u) => send({ type: 'usage', stage: current, model: modelFor(opts), ...(model.id ? { provider: model.id } : {}), ...(model.capabilities?.local === true ? { local: true } : {}), ...u }) }); },
     // An agent whose reply did not parse is asked once more; say so in the log of the stage that asked.
     onRetry: ({ what, problem }) => send({ type: 'log', stage: current, text: `${what}'s reply could not be used (${problem.replace(/\.$/, '')}). Asking once more.` }) };
   let sandbox;
+
+  // The model calls still to come after this one: the stages that call a model and have not started.
+  const CALLING = ['planner', 'coder', 'security'];
+  const callsAhead = () => {
+    const i = CALLING.indexOf(current);
+    const later = i < 0 ? CALLING : CALLING.slice(i + 1);
+    return later.filter((s) => s !== 'security' || agents.reviewer?.enabled !== false).length;
+  };
+  // Which cap the next call would cross, if any. The next call is guessed at the average hosted call so far.
+  function overCap() {
+    const u = laneUsage.usage;
+    const hosted = u ? u.calls - (u.local?.calls ?? 0) : 0;
+    const next = hosted > 0 ? laneSpent / hosted : 0;
+    const estimateLeft = next > 0 ? next * (1 + callsAhead()) : null;
+    const lim = budget.limits ?? {};
+    if (Number.isFinite(lim.perRequest) && !waived.has('request') && laneSpent + next > lim.perRequest) return { scope: 'request', cap: lim.perRequest, spent: laneSpent, estimateLeft };
+    if (Number.isFinite(lim.perRun) && !waived.has('run') && budget.run.spent + next > lim.perRun) return { scope: 'run', cap: lim.perRun, spent: budget.run.spent, estimateLeft };
+    return null;
+  }
+  // Pauses before a call that would go over a cap. Continue waives that cap for this item; raising it sets the new cap
+  // for the whole run; stop ends the item as stopped by the person (BudgetStop is caught below).
+  async function budgetGate(info) {
+    const stageId = current;
+    send({ type: 'stage', stage: stageId, status: 'waiting' });
+    send({ type: 'gate', kind: 'budget', stage: stageId, status: 'waiting', budget: info });
+    const answer = await waitForApproval({ kind: 'budget', budget: info });
+    if (isStopped?.()) throw new Error('stopped');
+    const approved = answer === true || answer?.approved === true;
+    const raised = approved && Number.isFinite(answer?.cap) && answer.cap > info.cap ? answer.cap : null;
+    if (raised !== null) budget.limits[info.scope === 'run' ? 'perRun' : 'perRequest'] = raised;
+    else if (approved) waived.add(info.scope);
+    send({ type: 'gate', kind: 'budget', stage: stageId, status: approved ? 'approved' : 'rejected', decision: approved ? (raised !== null ? 'raise' : 'continue') : 'stop', budget: { scope: info.scope, cap: raised ?? info.cap } });
+    if (!approved) throw new BudgetStop();
+    send({ type: 'stage', stage: stageId, status: 'running' });
+  }
 
   // `hold` lets the presenter pause this lane before a stage starts; `isStopped` tells a stop from a failure.
   const begin = async (id) => { await hold?.(id, send); current = id; stage(id, 'running'); };
@@ -157,10 +215,10 @@ export async function runPipeline({ llm: model, requirement, srcDir, project: pr
     }
 
     current = 'deployer';
-    send({ type: 'gate', stage: 'deployer', status: 'waiting' });
+    send({ type: 'gate', kind: 'approval', stage: 'deployer', status: 'waiting' });
     const decision = await waitForApproval({ changes: Object.fromEntries(written), originals: Object.fromEntries(originals), clean: lastFindings.length === 0 });
     if (decision === 'merged') { // another lane's change absorbed this one: nothing of its own to deploy
-      send({ type: 'gate', stage: 'deployer', status: 'merged' });
+      send({ type: 'gate', kind: 'approval', stage: 'deployer', status: 'merged' });
       send({ type: 'end', outcome: 'merged' });
       return;
     }
@@ -169,7 +227,7 @@ export async function runPipeline({ llm: model, requirement, srcDir, project: pr
       return;
     }
     const approved = decision === true;
-    send({ type: 'gate', stage: 'deployer', status: approved ? 'approved' : 'rejected' });
+    send({ type: 'gate', kind: 'approval', stage: 'deployer', status: approved ? 'approved' : 'rejected' });
     if (!approved) {
       send({ type: 'end', outcome: 'rejected' });
       return;
@@ -195,6 +253,11 @@ export async function runPipeline({ llm: model, requirement, srcDir, project: pr
     });
     send({ type: 'end', outcome: 'deployed' });
   } catch (err) {
+    if (err instanceof BudgetStop) { // the person stopped the item at a budget gate
+      stage(current, 'idle');
+      send({ type: 'end', outcome: 'rejected' });
+      return;
+    }
     if (isStopped?.()) {
       send({ type: 'end', outcome: 'stopped' });
       return;
