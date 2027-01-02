@@ -25,7 +25,7 @@ test('a gate without a kind is an approval; an unknown kind is treated as one to
   assert.equal(gateKindOf({ type: 'gate', status: 'waiting' }), 'approval');
   assert.equal(gateKindOf({ kind: 'budget' }), 'budget');
   assert.equal(gateKindOf({ kind: 'nonsense' }), 'approval');
-  assert.deepEqual(GATE_KINDS, ['approval', 'budget']);
+  assert.deepEqual(GATE_KINDS, ['approval', 'budget', 'policy']);
 });
 
 test('every gate kind has every text part in English and Spanish, with the same placeholders', () => {

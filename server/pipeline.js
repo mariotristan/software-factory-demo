@@ -7,8 +7,11 @@ import { DEFAULT_POLICY } from '../web/policy.js';
 import { DEFAULT_SETTINGS, DEFAULT_MODEL } from '../web/settings.js';
 import { reduce, initialState } from '../web/state.js';
 import { costOf } from '../web/metrics.js';
+import { checkRules } from './rules.js';
 
-class BudgetStop extends Error {}
+class BudgetStop extends Error {} // the person chose Stop at a budget or policy gate
+
+const describeViolation = (v) => `- ${v.rule}: ${v.detail}${v.file ? ` (${v.file}${v.line ? `:${v.line}` : ''})` : ''}`;
 
 export const MAX_FIXES = 2;
 export const MAX_SECURITY_FIXES = 1; // medium findings go back to the coder this many times; high ones stop the run
@@ -29,7 +32,7 @@ export function diffFile(file, oldText) {
   ].join('\n');
 }
 
-export async function runPipeline({ llm: model, requirement, srcDir, project: projectIn, emit, waitForApproval, onPlan, hold, isStopped, askQuestions, policy = DEFAULT_POLICY, baseline = {}, agents = DEFAULT_SETTINGS.agents, deliver, now = Date.now, signal, budget }) {
+export async function runPipeline({ llm: model, requirement, srcDir, project: projectIn, emit, waitForApproval, onPlan, hold, isStopped, askQuestions, policy = DEFAULT_POLICY, baseline = {}, agents = DEFAULT_SETTINGS.agents, deliver, now = Date.now, signal, budget, rules = [] }) {
   const t0 = now();
   const project = projectIn ?? sampleProject(srcDir); // the sample orders API unless the operator chose a project
   const send = (e) => { if (e.type === 'usage') meter(e); emit({ at: now() - t0, ...e }); };
@@ -96,6 +99,19 @@ export async function runPipeline({ llm: model, requirement, srcDir, project: pr
     send({ type: 'gate', kind: 'budget', stage: stageId, status: approved ? 'approved' : 'rejected', decision: approved ? (raised !== null ? 'raise' : 'continue') : 'stop', budget: { scope: info.scope, cap: raised ?? info.cap } });
     if (!approved) throw new BudgetStop();
     send({ type: 'stage', stage: stageId, status: 'running' });
+  }
+
+  // The policy gate: the item stops here and a person chooses Override (go on to the approval gate, recorded in the
+  // audit trail) or Stop. The rules themselves are never changed from here.
+  async function policyGate(violations) {
+    send({ type: 'stage', stage: 'tester', status: 'waiting' });
+    send({ type: 'gate', kind: 'policy', stage: 'tester', status: 'waiting', policy: { violations } });
+    const answer = await waitForApproval({ kind: 'policy', policy: { violations } });
+    if (isStopped?.()) throw new Error('stopped');
+    const approved = answer === true;
+    send({ type: 'gate', kind: 'policy', stage: 'tester', status: approved ? 'approved' : 'rejected', decision: approved ? 'override' : 'stop', policy: { violations } });
+    if (!approved) throw new BudgetStop();
+    send({ type: 'stage', stage: 'tester', status: 'done' });
   }
 
   // `hold` lets the presenter pause this lane before a stage starts; `isStopped` tells a stop from a failure.
@@ -181,6 +197,31 @@ export async function runPipeline({ llm: model, requirement, srcDir, project: pr
         stage('coder', 'done');
       }
       stage('tester', 'done');
+
+      // Policy as code: the rules file's checks run after the tester and before the review and the gate. They are
+      // deterministic, so the same files always give the same answer; a model only explains, it never decides.
+      if (rules.length) {
+        const violations = checkRules(rules, { written, originals });
+        send({ type: 'policy', status: violations.length ? 'violated' : 'passed', rules: rules.length, violations });
+        if (violations.length) {
+          const summary = violations.map(describeViolation).join('\n');
+          send({ type: 'log', stage: 'tester', text: `Policy: ${violations.length} violation${violations.length === 1 ? '' : 's'}.\n${summary}` });
+          const fixable = violations.filter((v) => v.onViolation === 'fix');
+          const blocking = violations.filter((v) => v.onViolation === 'block');
+          if (!blocking.length && fixable.length && fixes < policy.maxFixes) {
+            stage('tester', 'failed');
+            fixes++;
+            await begin('coder');
+            send({ type: 'log', stage: 'coder', text: `A policy rule was broken. Fixing it (attempt ${fixes} of ${policy.maxFixes}).` });
+            const fixed = await fix(llm, planText, [...written].map(([p, content]) => ({ path: p, content })), `Policy rules broken (fix these, keep the tests passing):\n${summary}`, agents.fixer, project);
+            send({ type: 'output', stage: 'coder', kind: 'diff', content: await apply(fixed.files) });
+            stage('coder', 'done');
+            continue; // tests, the rules and the review run again on the fixed code
+          }
+          // A "block" rule, or a "fix" rule still broken after the fix attempts: only a person can let it through.
+          await policyGate(violations);
+        }
+      }
 
       const diffText = [...written].map(([p, content]) => diffFile({ path: p, content }, originals.get(p))).join('\n\n');
       await begin('security');

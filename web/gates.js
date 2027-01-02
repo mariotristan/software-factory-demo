@@ -6,8 +6,9 @@
 // A test fails until every part exists in both languages. State, status badge, board, queue, audit, scrubber,
 // narrator and alerts all read the kind from here, so none of them needs a new code path.
 import { t } from './i18n.js';
+import { violationSentence } from './rules.js';
 
-export const GATE_KINDS = ['approval', 'budget'];
+export const GATE_KINDS = ['approval', 'budget', 'policy'];
 export const DEFAULT_KIND = 'approval';
 
 // Texts every kind has. The approval kind keeps the wording the page has always used.
@@ -30,6 +31,13 @@ export const gateText = (kind, part, params) => t(gateKey(kind, part), params);
 export function budgetSentence(b, usd) {
   const left = Number.isFinite(b?.estimateLeft) ? t('gate.budget.left', { left: usd(b.estimateLeft) }) : t('gate.budget.leftUnknown');
   return t(b?.scope === 'run' ? 'gate.budget.detail.run' : 'gate.budget.detail.request', { spent: usd(b?.spent ?? 0), cap: usd(b?.cap ?? 0), left });
+}
+
+// The rules a policy gate stopped at, one sentence each (which rule, what, where). Capped so a long list stays readable.
+export function policySentences(info, max = 5) {
+  const list = Array.isArray(info?.violations) ? info.violations : [];
+  const shown = list.slice(0, max).map(violationSentence);
+  return list.length > max ? [...shown, t('gate.policy.more', { count: list.length - max })] : shown;
 }
 
 // The actor and action a gate event adds to the audit trail, or null when it adds nothing.

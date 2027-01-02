@@ -1133,3 +1133,53 @@ test('the settings only change for the next run: raising a cap never edits the s
     await run.until(isEnd);
   } finally { await s.close(); }
 });
+
+// ---------- policy gate ----------
+
+const netLlm = () => {
+  const replies = [
+    '1. add a call',
+    JSON.stringify({ files: [{ path: 'test/d.test.js', content: "import { test } from 'node:test'; test('d', () => {});" }, { path: 'src/n.js', content: "export const go = () => fetch('http://x.test');\n" }] }),
+    JSON.stringify({ findings: [] }),
+  ];
+  return { complete: async () => replies.shift() };
+};
+async function startWithRules(rules) {
+  const server = createServer({ llmFactory: netLlm, srcDir: SRC, webDir: WEB, rules });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  return { base, close: () => new Promise((r) => { server.closeAllConnections?.(); server.close(r); }) };
+}
+const isPolicyWaiting = (e) => e.type === 'gate' && e.kind === 'policy' && e.status === 'waiting';
+
+test('a blocking rule waits at a policy gate; Override goes on to the approval gate, and the rules are on /api/status', async () => {
+  const s = await startWithRules([{ id: 'net', check: 'noNetwork', onViolation: 'block' }]);
+  try {
+    assert.equal((await (await fetch(`${s.base}/api/status`)).json()).rules[0].id, 'net');
+    assert.equal((await (await fetch(`${s.base}/api/settings`)).json()).rules[0].check, 'noNetwork');
+    const run = await openRun(s.base);
+    const events = await run.until(isPolicyWaiting);
+    assert.equal(events.find(isPolicyWaiting).policy.violations[0].file, 'src/n.js');
+    assert.equal((await post(s.base, { approved: true, raiseCap: 5 })).status, 200, 'a policy gate takes only a yes or a no');
+    await run.until((e) => e.type === 'gate' && e.kind === 'approval' && e.status === 'waiting');
+    assert.ok(events.some((e) => e.type === 'gate' && e.kind === 'policy' && e.decision === 'override'));
+    await approve(s.base, true);
+    assert.equal((await run.until(isEnd)).find(isEnd).outcome, 'deployed');
+  } finally { await s.close(); }
+});
+
+test('Stop at a policy gate ends the item as rejected', async () => {
+  const s = await startWithRules([{ id: 'net', check: 'noNetwork', onViolation: 'block' }]);
+  try {
+    const run = await openRun(s.base);
+    await run.until(isPolicyWaiting);
+    assert.equal((await approve(s.base, false)).status, 200);
+    const events = await run.until(isEnd);
+    assert.equal(events.find(isEnd).outcome, 'rejected');
+    assert.ok(events.some((e) => e.type === 'gate' && e.kind === 'policy' && e.decision === 'stop'));
+  } finally { await s.close(); }
+});
+
+test('createServer refuses a bad rule', () => {
+  assert.throws(() => createServer({ llmFactory: () => null, srcDir: SRC, webDir: WEB, rules: [{ id: 'x', check: 'nope' }] }), /unknown check "nope"/);
+});
