@@ -1,4 +1,5 @@
 import { systemPrompt } from './prompts.js';
+import { parseFileBlocks } from './file-blocks.js';
 
 // The model options one agent's settings ask for. Nothing set means the call is made exactly as before.
 function callOpts(cfg) {
@@ -18,6 +19,17 @@ function parseJson(text, what) {
   }
 }
 
+const BLOCKS_SHAPE = 'Reply with only file blocks: === FILE: <path> === on its own line, the complete file, then === END FILE === on its own line, for each file.';
+// The four code-writing agents reply in the format their provider asks for (capability replyFormat); default JSON.
+// Either way the result is {files:[{path,content}]}, with the same retry-once behaviour.
+function askFiles(llm, agent, cfg, project, user, what, valid) {
+  const blocks = llm.replyFormat === 'blocks';
+  const system = systemPrompt(agent, cfg, project, blocks ? 'blocks' : undefined);
+  if (!blocks) return askJson(llm, system, user, callOpts(cfg), what, valid, FILES_SHAPE);
+  const parse = (text) => ({ files: parseFileBlocks(text) });
+  return askJson(llm, system, user, callOpts(cfg), what, valid, BLOCKS_SHAPE, parse, 'file blocks');
+}
+
 const FILES_SHAPE = 'Reply with only a JSON object {"files":[{"path":"...","content":"..."}]}.';
 const filesOk = (d) => Array.isArray(d?.files) && d.files.every((f) => typeof f?.path === 'string' && typeof f?.content === 'string');
 
@@ -25,21 +37,21 @@ const filesOk = (d) => Array.isArray(d?.files) && d.files.every((f) => typeof f?
 // once more with the problem appended, then fails as before. At most one retry per call, and never for a failed or
 // cancelled model call (only a bad reply is retried). Every model call reports its own token usage, so the retry
 // counts toward usage and cost without extra work here. Not used by the advisory agents (comparer, clarifier).
-async function askJson(llm, system, user, opts, what, valid, shape) {
+async function askJson(llm, system, user, opts, what, valid, shape, parse = parseJson, kind = 'JSON') {
   let problem = null;
   for (let attempt = 0; attempt < 2; attempt++) {
     const prompt = problem ? `${user}\n\nYour previous reply could not be used: ${problem}\n${shape}` : user;
     const reply = await llm.complete(system, prompt, opts);
     try {
-      const data = parseJson(reply, what);
+      const data = parse(reply, what);
       if (valid(data)) return data;
       problem = 'it parsed, but did not have the expected shape.';
     } catch (err) {
-      problem = `${err.detail ?? 'it was not valid JSON'}.`;
+      problem = `${err.detail ?? `it was not valid ${kind}`}.`;
     }
     if (attempt === 0) llm.onRetry?.({ what, problem });
   }
-  throw new Error(`${what} returned invalid JSON`);
+  throw new Error(`${what} returned invalid ${kind}`);
 }
 
 // What the agents are shown of the code: the one sample file, or (custom project) the file list and key files.
@@ -50,28 +62,28 @@ export async function plan(llm, requirement, sourceText, cfg, project) {
 }
 
 export async function code(llm, planText, sourceText, cfg, project) {
-  const data = await askJson(llm, systemPrompt('coder', cfg, project), `Plan:\n${planText}\n\n${sourceLabel(project)}:\n${sourceText}`, callOpts(cfg), 'Coder', filesOk, FILES_SHAPE);
+  const data = await askFiles(llm, 'coder', cfg, project, `Plan:\n${planText}\n\n${sourceLabel(project)}:\n${sourceText}`, 'Coder', filesOk);
   return { files: data.files };
 }
 
 export async function fix(llm, planText, files, testOutput, cfg, project) {
   const current = files.map((f) => `--- ${f.path}\n${f.content}`).join('\n\n');
-  const data = await askJson(llm, systemPrompt('fixer', cfg, project), `Plan:\n${planText}\n\nYour files:\n${current}\n\nTest output (tail):\n${testOutput.slice(-3000)}`, callOpts(cfg), 'Coder', filesOk, FILES_SHAPE);
+  const data = await askFiles(llm, 'fixer', cfg, project, `Plan:\n${planText}\n\nYour files:\n${current}\n\nTest output (tail):\n${testOutput.slice(-3000)}`, 'Coder', filesOk);
   return { files: data.files };
 }
 
 export async function fixSecurity(llm, planText, files, findingsText, cfg, project) {
   const current = files.map((f) => `--- ${f.path}\n${f.content}`).join('\n\n');
-  const data = await askJson(llm, systemPrompt('securityFixer', cfg, project), `Plan:\n${planText}\n\nYour files:\n${current}\n\nSecurity findings:\n${findingsText}`, callOpts(cfg), 'Coder', filesOk, FILES_SHAPE);
+  const data = await askFiles(llm, 'securityFixer', cfg, project, `Plan:\n${planText}\n\nYour files:\n${current}\n\nSecurity findings:\n${findingsText}`, 'Coder', filesOk);
   return { files: data.files };
 }
 
 export async function merge(llm, { requirements, originals, changesA, changesB }, cfg, project) {
   const show = (title, files) => `${title}\n${Object.entries(files).map(([p, c]) => `--- ${p}\n${c ?? '(new file)'}`).join('\n\n')}`;
-  const data = await askJson(llm, systemPrompt('merger', cfg, project), [
+  const data = await askFiles(llm, 'merger', cfg, project, [
     `Requirement A:\n${requirements[0]}`, `Requirement B:\n${requirements[1]}`,
     show('Original files:', originals), show('Version A:', changesA), show('Version B:', changesB),
-  ].join('\n\n'), callOpts(cfg), 'Merger', (d) => filesOk(d) && d.files.length > 0, FILES_SHAPE);
+  ].join('\n\n'), 'Merger', (d) => filesOk(d) && d.files.length > 0);
   return { files: data.files };
 }
 

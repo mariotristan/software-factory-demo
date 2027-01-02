@@ -35,7 +35,8 @@ export async function runPipeline({ llm: model, requirement, srcDir, project: pr
   // The agent settings name the default Claude model when nothing else is chosen. That means "the provider's own
   // model", so a provider with a different model (set in factory.config.json) is not sent a Claude name.
   const modelFor = (opts) => (opts?.model === DEFAULT_MODEL && model.defaultModel ? model.defaultModel : opts?.model ?? model.defaultModel ?? DEFAULT_MODEL);
-  const llm = { complete: (system, user, opts) => model.complete(system, user, { ...opts, ...(opts?.model === DEFAULT_MODEL && model.defaultModel ? { model: model.defaultModel } : {}), onUsage: (u) => send({ type: 'usage', stage: current, model: modelFor(opts), ...(model.id ? { provider: model.id } : {}), ...(model.capabilities?.local === true ? { local: true } : {}), ...u }) }),
+  const llm = { replyFormat: model.capabilities?.replyFormat, // how the code-writing agents are asked to reply
+    complete: (system, user, opts) => model.complete(system, user, { ...opts, ...(opts?.model === DEFAULT_MODEL && model.defaultModel ? { model: model.defaultModel } : {}), onUsage: (u) => send({ type: 'usage', stage: current, model: modelFor(opts), ...(model.id ? { provider: model.id } : {}), ...(model.capabilities?.local === true ? { local: true } : {}), ...u }) }),
     // An agent whose reply did not parse is asked once more; say so in the log of the stage that asked.
     onRetry: ({ what, problem }) => send({ type: 'log', stage: current, text: `${what}'s reply could not be used (${problem.replace(/\.$/, '')}). Asking once more.` }) };
   let sandbox;

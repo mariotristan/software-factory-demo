@@ -238,7 +238,7 @@ test('ollama config: needs a model, takes no key, reads OLLAMA_HOST, and says pl
   const p = createProvider(OLL, {});
   assert.equal(p.id, 'ollama');
   assert.equal(p.defaultModel, 'qwen2.5-coder:7b');
-  assert.deepEqual(describeProvider(OLL, {}), { type: 'ollama', model: 'qwen2.5-coder:7b', capabilities: { replyFormat: 'json', jsonMode: true, local: true }, ready: true, keyEnv: null });
+  assert.deepEqual(describeProvider(OLL, {}), { type: 'ollama', model: 'qwen2.5-coder:7b', capabilities: { replyFormat: 'blocks', jsonMode: true, local: true }, ready: true, keyEnv: null });
   const wrong = describeProvider(OLL, { OLLAMA_HOST: 'evil.example.test:1' });
   assert.equal(wrong.ready, false);
   assert.match(wrong.problem, /^OLLAMA_HOST must be a local address/);
