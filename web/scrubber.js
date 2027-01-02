@@ -22,6 +22,7 @@ export const TEXT = {
   gate: lazy('scrub.gate', ['waiting', 'approved', 'rejected', 'none']),
   log: (stage) => t('scrub.log', { stage }),
   output: (stage, kind) => t('scrub.output', { stage, kind: kind || t('scrub.outputDefault') }),
+  policy: lazy('scrub.policy', ['passed', 'violated']),
   get metrics() { return t('scrub.metrics'); },
   get usage() { return t('scrub.usage'); },
   clarify: lazy('scrub.clarify', ['asking', 'answered', 'skipped']),
@@ -48,6 +49,7 @@ export function eventLabel(e) {
     case 'log': return TEXT.log(name(e.stage));
     case 'output': return TEXT.output(name(e.stage), e.kind);
     case 'gate': return GATE_PART[e.status] ? gateText(gateKindOf(e), GATE_PART[e.status]) : TEXT.gate.none;
+    case 'policy': return TEXT.policy[e.status] ?? TEXT.other('policy');
     case 'metrics': return TEXT.metrics;
     case 'usage': return TEXT.usage;
     case 'clarify': return TEXT.clarify[e.status] ?? TEXT.other('clarify');

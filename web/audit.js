@@ -1,7 +1,8 @@
 import { changedFiles } from './summary.js';
 import { describePolicy } from './policy.js';
+import { describeRules } from './rules.js';
 import { t } from './i18n.js';
-import { gateAuditRow } from './gates.js';
+import { gateAuditRow, policySentences } from './gates.js';
 import { usageOfEvents, formatUsd } from './metrics.js';
 
 const agent = (stage) => (['requirement', 'planner', 'coder', 'tester', 'security', 'deployer'].includes(stage) ? t(`agent.long.${stage}`) : t('agent.factory'));
@@ -31,6 +32,9 @@ function laneRows(title, events) {
       const row = gateAuditRow(e, formatUsd, { agentFactory: t('agent.factory'), agentPerson: t('agent.person') });
       if (row) add(e, row.actor, row.action);
       else if (e.status === 'merged') add(e, t('agent.factory'), t('audit.gateMerged'));
+    } else if (e.type === 'policy') {
+      if (e.status === 'passed') add(e, t('agent.factory'), t('audit.policy.passed', { count: e.rules ?? 0 }));
+      else if (e.status === 'violated') add(e, t('agent.factory'), t('audit.policy.violated', { details: policySentences({ violations: e.violations }, 20).join(' ') }));
     } else if (e.type === 'clarify') {
       if (e.status === 'asking') add(e, t('agent.clarifier'), t(e.questions.length === 1 ? 'audit.asked.one' : 'audit.asked.other', { count: e.questions.length, questions: e.questions.join(' ') }));
       else if (e.status === 'answered') add(e, t('agent.person'), t('audit.answered', { answers: (e.answers ?? []).map((a) => `${a.question} ${a.answer || t('audit.noAnswer')}`).join(' | ') }));
@@ -63,10 +67,10 @@ export function auditEntries(batch) {
 const cell = (v) => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
 export const auditCsv = (rows) => ['item,seconds,actor,action', ...rows.map((r) => [r.item, r.seconds, r.actor, r.action].map(cell).join(','))].join('\n');
 
-export const auditBundle = (batch, policy, now = new Date()) => ({
+export const auditBundle = (batch, policy, now = new Date(), rules = []) => ({
   format: 'software-factory-audit',
   version: 1,
   savedAt: now.toISOString(),
-  rules: describePolicy(policy),
+  rules: [...describePolicy(policy), ...describeRules(rules)],
   entries: auditEntries(batch),
 });

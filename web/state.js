@@ -11,6 +11,7 @@ export function initialState() {
     gateKind: null, // what the latest gate event was for: 'approval', 'budget', ... (see gates.js)
     gateInfo: null, // the numbers a waiting gate shows (a budget gate: scope, cap, spent, estimateLeft)
     approvals: null,
+    policyCheck: null, // the latest rules check: { status: 'passed' | 'violated', rules, violations } (see rules.js)
     metrics: null,
     outcome: null,
     error: null,
@@ -36,10 +37,14 @@ export function reduce(state, e) {
       return withStage(state, e.stage, (s) => ({ outputs: [...s.outputs, { kind: e.kind, content: e.content }] }));
     case 'gate': {
       const waiting = e.status === 'waiting';
-      const info = waiting && e.budget && typeof e.budget === 'object' ? { ...e.budget } : null;
+      const carried = e.budget ?? e.policy;
+      const info = waiting && carried && typeof carried === 'object' ? { ...carried } : null;
       const next = { ...state, gate: e.status, gateKind: gateKindOf(e), gateInfo: info, approvals: waiting && e.approvals ? { have: e.approvals.have, need: e.approvals.need } : null };
       return e.status === 'waiting' ? withStage(next, e.stage, () => ({ status: 'waiting' })) : next;
     }
+    case 'policy':
+      // The rules check after the tester. Older recordings have none, so policyCheck stays null for them.
+      return e.status === 'passed' || e.status === 'violated' ? { ...state, policyCheck: { status: e.status, rules: Number.isInteger(e.rules) ? e.rules : 0, violations: Array.isArray(e.violations) ? e.violations : [] } } : state;
     case 'metrics':
       return { ...state, metrics: { cycleSeconds: e.cycleSeconds, checksPassed: e.checksPassed, checksTotal: e.checksTotal, fixes: e.fixes ?? 0, securityFixes: e.securityFixes ?? 0 } };
     case 'usage': {

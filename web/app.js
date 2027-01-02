@@ -24,7 +24,8 @@ import { typedSlice, parseTestSummary, progressFraction } from './motion.js';
 import { captionFor, STAGE_INFO } from './captions.js';
 import { DEFAULT_POLICY, describePolicy } from './policy.js';
 import { initTabs, badgeText } from './tabs.js';
-import { gateText, budgetSentence } from './gates.js';
+import { gateText, budgetSentence, policySentences } from './gates.js';
+import { describeRules } from './rules.js';
 import { mountScrubber, stateAt } from './scrubber.js';
 import { mountBoard } from './board-ui.js';
 import { initPresenter } from './presenter-ui.js';
@@ -448,11 +449,14 @@ function conflictCardsHtml() {
   }).join('');
 }
 
+let rules = []; // the server's policy rules (factory.rules.json), from /api/status
 let policy = DEFAULT_POLICY; // replaced by the server's when it answers /api/status
 let agents = DEFAULT_SETTINGS.agents; // the per-agent settings (the defaults until the server answers)
 let pullRequest = DEFAULT_SETTINGS.pullRequest;
 function renderPolicy() {
-  $('policy-list').innerHTML = [...describePolicy(policy), describePullRequest(pullRequest), ...describeAgents(agents)].filter(Boolean).map((line) => `<li>${esc(line)}</li>`).join('');
+  const ruleLines = describeRules(rules);
+  $('settings-rules-list').innerHTML = (ruleLines.length ? ruleLines : [t('rules.none')]).map((line) => `<li>${esc(line)}</li>`).join('');
+  $('policy-list').innerHTML = [...describePolicy(policy), ...describeRules(rules), describePullRequest(pullRequest), ...describeAgents(agents)].filter(Boolean).map((line) => `<li>${esc(line)}</li>`).join('');
 }
 
 // A question card for each item the clarifier is asking about. Typed text is kept outside the HTML, so a redraw never loses it.
@@ -476,7 +480,7 @@ function gatePauseHtml(l, i) {
       <button type="button" data-act="raise" data-floor="${info.cap ?? 0}" aria-label="${esc(t('gate.budget.raiseAria', { title: l.title }))}">${esc(t('gate.budget.raise'))}</button>
       <p class="field-error" id="cap-err-${i}" hidden></p></div>` : '';
   return `<li class="budget" data-lane="${i}" data-gate="${kind}"><span class="who">${esc(l.title)}</span>
-    <p class="muted">${esc(kind === 'budget' ? budgetSentence(info, formatUsd) : gateText(kind, 'say', { title: l.title }))}</p>${raise}
+    <p class="muted">${esc(kind === 'budget' ? budgetSentence(info, formatUsd) : gateText(kind, 'say', { title: l.title }))}</p>${kind === 'policy' ? `<ul class="policy-violations">${policySentences(info).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}${raise}
     <p class="merge-row"><button class="primary" data-act="approve" aria-label="${esc(gateText(kind, 'yesLabel', { title: l.title }))}">${esc(gateText(kind, 'yes'))}</button>
     <button data-act="reject" aria-label="${esc(gateText(kind, 'noLabel', { title: l.title }))}">${esc(gateText(kind, 'no'))}</button></p></li>`;
 }
@@ -509,7 +513,7 @@ function renderQueue() {
   const html = conflictCardsHtml() + questionCardsHtml(asking) + waiting.map(({ l, i }) => (l.state.gateKind && l.state.gateKind !== 'approval' ? gatePauseHtml(l, i) : `<li data-lane="${i}"><span class="who">${esc(l.title)}</span>${policy.approvals === 2 && runMode === 'live' ? `<span class="muted">${esc(t('queue.approvalOf', { n: (l.state.approvals?.have ?? 0) + 1 }))}</span>` : ''}
       <button class="primary" data-act="approve" ${blocked.has(i) ? `disabled title="${esc(t('queue.resolveFirst'))}"` : ''} aria-label="${esc(t(blocked.has(i) ? 'queue.approveBlockedLabel' : 'queue.approveLabel', { title: l.title }))}">${esc(t('queue.approve'))}</button><button data-act="reject" aria-label="${esc(t('queue.rejectLabel', { title: l.title }))}">${esc(t('queue.reject'))}</button></li>`)).join('');
   $('queue').hidden = waiting.length + asking.length === 0;
-  $('queue-note').textContent = waiting.some(({ l }) => !l.state.gateKind || l.state.gateKind === 'approval') ? t('queue.note.ok') : waiting.length ? t('queue.note.budget') : t('queue.note.ask');
+  $('queue-note').textContent = waiting.some(({ l }) => !l.state.gateKind || l.state.gateKind === 'approval') ? t('queue.note.ok') : waiting.length ? t(waiting.some(({ l }) => l.state.gateKind === 'budget') ? 'queue.note.budget' : 'queue.note.policy') : t('queue.note.ask');
   $('tab-badge').textContent = badgeText(waiting.length + asking.length);
   document.title = titleFor(baseTitle, waiting.length + asking.length);
   if (html !== lastQueueHtml) {
@@ -565,7 +569,7 @@ function renderSummary() {
 
 function renderAudit() {
   const rows = auditEntries(batch);
-  $('audit-rules').innerHTML = describePolicy(policy).map((line) => `<li>${esc(line)}</li>`).join('');
+  $('audit-rules').innerHTML = [...describePolicy(policy), ...describeRules(rules)].map((line) => `<li>${esc(line)}</li>`).join('');
   $('audit-empty').hidden = rows.length > 0;
   $('audit-table').hidden = rows.length === 0;
   $('audit-json').disabled = $('audit-csv').disabled = rows.length === 0;
@@ -821,7 +825,7 @@ function decide(lane, approved, raiseCap) {
     const at = batch.lanes[lane].events.at(-1)?.at ?? 0;
     const gate = batch.lanes[lane].events.findLast((e) => e.type === 'gate' && e.status === 'waiting'); // the gate being answered, of any kind
     const stage = gate?.stage ?? 'deployer';
-    apply({ at, type: 'gate', ...(gate?.kind ? { kind: gate.kind, decision: 'stop', budget: gate.budget } : {}), stage, status: 'rejected', run: lane });
+    apply({ at, type: 'gate', ...(gate?.kind ? { kind: gate.kind, decision: 'stop', budget: gate.budget, policy: gate.policy } : {}), stage, status: 'rejected', run: lane });
     apply({ at, type: 'stage', stage, status: 'idle', run: lane });
     apply({ at, type: 'end', outcome: 'rejected', run: lane });
     dropped.add(lane);
@@ -1086,7 +1090,7 @@ $('compare-a').addEventListener('change', renderCompare);
 $('compare-b').addEventListener('change', renderCompare);
 $('tab-audit').addEventListener('click', renderAudit);
 for (const tab of document.querySelectorAll('[role=tab]')) tab.addEventListener('click', renderSummary); // the banner hides on Results
-$('audit-json').addEventListener('click', async () => saveFile('software-factory-audit.json', await sealAudit(auditBundle(batch, policy))));
+$('audit-json').addEventListener('click', async () => saveFile('software-factory-audit.json', await sealAudit(auditBundle(batch, policy, new Date(), rules))));
 $('audit-csv').addEventListener('click', () => {
   const csv = auditCsv(auditEntries(batch));
   const found = findSecrets(csv);
@@ -1349,6 +1353,7 @@ fetch('/api/status').then((r) => (r.ok ? r.json() : null)).then((s) => {
   setActiveProvider(s.provider);
   $('local-only-note').hidden = !s.localOnly;
   if (s.policy) { policy = { ...DEFAULT_POLICY, ...s.policy }; }
+  if (Array.isArray(s.rules)) rules = s.rules;
   renderPolicy();
   render();
   shipTargets = s.project?.targets ?? [];

@@ -266,6 +266,11 @@
     </div>
     <p id="settings-problems" class="field-error" role="alert" hidden></p>
     <form id="settings-form" novalidate></form>
+    <section class="settings-rules" aria-labelledby="settings-rules-title">
+      <h3 id="settings-rules-title" data-i18n="rules.settingsTitle">Policy rules</h3>
+      <p class="muted" data-i18n="rules.settingsNote">Read from factory.rules.json when the server starts. The checks are deterministic: the same files always give the same answer, and a model never decides. To change them, edit the file and restart the server.</p>
+      <ul id="settings-rules-list"></ul>
+    </section>
   </section>
   </div>
 </main>

@@ -12,6 +12,7 @@ import { merge, fix, compare, intake } from './agents.js';
 import { createSandbox, assertSafePath, checkBaseline } from './sandbox.js';
 import { writeBack, availableTargets, WriteBackError } from './writeback.js';
 import { sampleProject, isTestPath, loadProject, projectOptions, ProjectError } from './project.js';
+import { loadRules, validateRules } from './rules.js';
 import { findConflicts } from './conflicts.js';
 import { openPullRequest } from './github.js';
 
@@ -77,7 +78,8 @@ const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 const HOST_OK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/;
 const clip = (text, n) => (text.length > n ? `${text.slice(0, n)}…` : text);
 
-export function createServer({ providerInfo: providerInfoIn, llmFactory, srcDir, project: projectIn, webDir, policy: policyIn, agents: agentsIn, pullRequest: pullRequestIn, githubToken: githubTokenIn, githubFetch, configFile, localOnly = false }) {
+export function createServer({ providerInfo: providerInfoIn, llmFactory, srcDir, project: projectIn, webDir, policy: policyIn, agents: agentsIn, pullRequest: pullRequestIn, githubToken: githubTokenIn, githubFetch, configFile, localOnly = false, rules: rulesIn = [] }) {
+  const rules = validateRules({ rules: rulesIn }); // the rules file, checked once more here so a caller cannot pass a bad rule
   const project = projectIn ?? sampleProject(srcDir); // chosen when the server starts; nothing in a request can change it
   // Changed only by a saved settings request, which is refused while a run is in progress,
   // so a run always finishes under the settings it started with.
@@ -177,6 +179,7 @@ export function createServer({ providerInfo: providerInfoIn, llmFactory, srcDir,
         agents,
         deliver: deliverFor(),
         baseline,
+        rules,
         budget: run.budget.limits.perRequest !== null || run.budget.limits.perRun !== null ? run.budget : undefined,
         llm: laneLlm,
         requirement,
@@ -192,11 +195,11 @@ export function createServer({ providerInfo: providerInfoIn, llmFactory, srcDir,
         },
         onPlan: requirements.length > 1 ? onPlan(i) : undefined,
         emit: (e) => { if (e.type === 'end') lane.ended = true; write(tag ? { ...e, run: i } : e); },
-        waitForApproval: ({ changes, originals, clean, kind = 'approval', budget } = {}) => (run.closed
+        waitForApproval: ({ changes, originals, clean, kind = 'approval', budget, policy: policyInfo } = {}) => (run.closed
           ? Promise.resolve(false)
           : new Promise((resolve) => {
             run.gates.set(i, resolve);
-            run.kinds.set(i, { kind, budget });
+            run.kinds.set(i, { kind, budget, policy: policyInfo });
             if (kind !== 'approval') return; // only an approval has changes to compare, and only an approval can ship by itself
             run.changes.set(i, { changes: changes ?? {}, originals: originals ?? {} });
             announceConflicts(run);
@@ -305,6 +308,13 @@ export function createServer({ providerInfo: providerInfoIn, llmFactory, srcDir,
     }
     if (lane === undefined) return sendJson(res, 409, { error: 'No approval is waiting' });
     const gate = active.kinds.get(lane) ?? { kind: 'approval' };
+    if (gate.kind === 'policy') { // override (approved) or stop (not approved); nothing else can be chosen
+      const resolvePolicy = gates.get(lane);
+      gates.delete(lane);
+      active.kinds.delete(lane);
+      resolvePolicy(body.approved === true);
+      return sendJson(res, 200, { ok: true });
+    }
     if (gate.kind === 'budget') { // continue (approved), raise the cap for this run (approved with raiseCap) or stop (not approved)
       let answer = body.approved === true;
       if (answer && body.raiseCap !== undefined) {
@@ -515,10 +525,10 @@ export function createServer({ providerInfo: providerInfoIn, llmFactory, srcDir,
   return http.createServer((req, res) => {
     const { pathname } = new URL(req.url, 'http://localhost');
     const route =
-      req.method === 'GET' && pathname === '/api/status' ? async () => sendJson(res, 200, { live: Boolean(llmFactory()), localOnly, provider: { type: providerInfo.type, model: providerInfo.model, capabilities: providerInfo.capabilities, keyEnv: providerInfo.keyEnv, ready: Boolean(llmFactory()) }, project: { ...project.summary(), targets: availableTargets(project) }, policy, pullRequest: { ...pullRequest, ready: Boolean(githubToken) }, agents: Object.fromEntries(Object.entries(agents).map(([n, a]) => [n, { ...a, instructions: clip(a.instructions, 200) }])) })
+      req.method === 'GET' && pathname === '/api/status' ? async () => sendJson(res, 200, { live: Boolean(llmFactory()), localOnly, rules, provider: { type: providerInfo.type, model: providerInfo.model, capabilities: providerInfo.capabilities, keyEnv: providerInfo.keyEnv, ready: Boolean(llmFactory()) }, project: { ...project.summary(), targets: availableTargets(project) }, policy, pullRequest: { ...pullRequest, ready: Boolean(githubToken) }, agents: Object.fromEntries(Object.entries(agents).map(([n, a]) => [n, { ...a, instructions: clip(a.instructions, 200) }])) })
       : req.method === 'POST' && pathname === '/api/run' ? () => handleRun(req, res)
       : req.method === 'GET' && pathname === '/api/provider/models' ? () => handleProviderModels(res)
-      : req.method === 'GET' && pathname === '/api/settings' ? async () => sendJson(res, 200, { settings: { policy, pullRequest, agents }, defaults: DEFAULT_SETTINGS, canEdit: Boolean(configFile) })
+      : req.method === 'GET' && pathname === '/api/settings' ? async () => sendJson(res, 200, { settings: { policy, pullRequest, agents }, rules, defaults: DEFAULT_SETTINGS, canEdit: Boolean(configFile) })
       : req.method === 'PUT' && pathname === '/api/settings' ? () => handleSettingsPut(req, res)
       : req.method === 'POST' && pathname === '/api/intake' ? () => handleIntake(req, res)
       : req.method === 'POST' && pathname === '/api/batch' ? () => handleBatch(req, res)
@@ -543,7 +553,8 @@ if (isMain) {
   const configFile = path.join(root, 'factory.config.json');
   let settings;
   let providerConfig;
-  try { settings = loadSettings(configFile); providerConfig = loadProviderConfig(configFile); } catch (err) {
+  let rules;
+  try { settings = loadSettings(configFile); providerConfig = loadProviderConfig(configFile); rules = loadRules(path.join(root, 'factory.rules.json')); } catch (err) {
     console.error(`Cannot start: ${err.message}`);
     process.exit(1);
   }
@@ -565,6 +576,7 @@ if (isMain) {
     policy: settings.policy,
     agents: settings.agents,
     pullRequest: settings.pullRequest,
+    rules,
     githubToken: process.env.FACTORY_GITHUB_TOKEN || undefined,
     configFile,
     llmFactory: () => {
