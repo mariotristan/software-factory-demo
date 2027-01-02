@@ -1279,6 +1279,7 @@ paintLiveTitle();
 fetch('/api/status').then((r) => (r.ok ? r.json() : null)).then((s) => {
   if (!s) return;
   setActiveProvider(s.provider);
+  $('local-only-note').hidden = !s.localOnly;
   if (s.policy) { policy = { ...DEFAULT_POLICY, ...s.policy }; }
   renderPolicy();
   render();

@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describeProvider, createProvider, DEFAULT_PROVIDER } from './providers/index.js';
+import { localOnlyRequested } from './providers/local-only.js';
 import { ProviderConfigError } from './providers/common.js';
 import { runPipeline, diffFile } from './pipeline.js';
 import { DEFAULT_POLICY, loadSettings, loadProviderConfig, writeSettings } from './config.js';
@@ -75,12 +76,15 @@ const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 const HOST_OK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/;
 const clip = (text, n) => (text.length > n ? `${text.slice(0, n)}…` : text);
 
-export function createServer({ providerInfo: providerInfoIn, llmFactory, srcDir, project: projectIn, webDir, policy: policyIn, agents: agentsIn, pullRequest: pullRequestIn, githubToken, githubFetch, configFile }) {
+export function createServer({ providerInfo: providerInfoIn, llmFactory, srcDir, project: projectIn, webDir, policy: policyIn, agents: agentsIn, pullRequest: pullRequestIn, githubToken: githubTokenIn, githubFetch, configFile, localOnly = false }) {
   const project = projectIn ?? sampleProject(srcDir); // chosen when the server starts; nothing in a request can change it
   // Changed only by a saved settings request, which is refused while a run is in progress,
   // so a run always finishes under the settings it started with.
   let policy = { ...DEFAULT_POLICY, ...policyIn };
-  let pullRequest = validateSettings({ pullRequest: pullRequestIn }).settings.pullRequest;
+  // Local-only mode: pull request output is always off and the GitHub token is ignored, whatever the settings say.
+  const githubToken = localOnly ? undefined : githubTokenIn;
+  const effectivePr = (pr) => (localOnly ? { ...pr, enabled: false } : pr);
+  let pullRequest = effectivePr(validateSettings({ pullRequest: pullRequestIn }).settings.pullRequest);
   const prNotReady = () => (pullRequest.enabled && !githubToken ? 'Pull requests are switched on in the settings, but FACTORY_GITHUB_TOKEN is not set.' : null);
   // Set only when pull requests are on: the deployer then opens a pull request instead of the simulated deploy.
   const deliverFor = () => (pullRequest.enabled
@@ -244,9 +248,9 @@ export function createServer({ providerInfo: providerInfoIn, llmFactory, srcDir,
       return sendJson(res, refused ? 400 : 500, { error: err.message, errors: refused ? [{ path: '', message: err.message }] : [] });
     }
     policy = settings.policy;
-    pullRequest = settings.pullRequest;
+    pullRequest = effectivePr(settings.pullRequest);
     agents = settings.agents;
-    sendJson(res, 200, { settings, defaults: DEFAULT_SETTINGS, canEdit: true });
+    sendJson(res, 200, { settings: { ...settings, pullRequest }, defaults: DEFAULT_SETTINGS, canEdit: true });
   }
 
   async function handleIntake(req, res) {
@@ -469,7 +473,7 @@ export function createServer({ providerInfo: providerInfoIn, llmFactory, srcDir,
   return http.createServer((req, res) => {
     const { pathname } = new URL(req.url, 'http://localhost');
     const route =
-      req.method === 'GET' && pathname === '/api/status' ? async () => sendJson(res, 200, { live: Boolean(llmFactory()), provider: { type: providerInfo.type, model: providerInfo.model, capabilities: providerInfo.capabilities, keyEnv: providerInfo.keyEnv, ready: Boolean(llmFactory()) }, project: project.summary(), policy, pullRequest: { ...pullRequest, ready: Boolean(githubToken) }, agents: Object.fromEntries(Object.entries(agents).map(([n, a]) => [n, { ...a, instructions: clip(a.instructions, 200) }])) })
+      req.method === 'GET' && pathname === '/api/status' ? async () => sendJson(res, 200, { live: Boolean(llmFactory()), localOnly, provider: { type: providerInfo.type, model: providerInfo.model, capabilities: providerInfo.capabilities, keyEnv: providerInfo.keyEnv, ready: Boolean(llmFactory()) }, project: project.summary(), policy, pullRequest: { ...pullRequest, ready: Boolean(githubToken) }, agents: Object.fromEntries(Object.entries(agents).map(([n, a]) => [n, { ...a, instructions: clip(a.instructions, 200) }])) })
       : req.method === 'POST' && pathname === '/api/run' ? () => handleRun(req, res)
       : req.method === 'GET' && pathname === '/api/provider/models' ? () => handleProviderModels(res)
       : req.method === 'GET' && pathname === '/api/settings' ? async () => sendJson(res, 200, { settings: { policy, pullRequest, agents }, defaults: DEFAULT_SETTINGS, canEdit: Boolean(configFile) })
@@ -510,8 +514,10 @@ if (isMain) {
     console.error(`Cannot start: ${err.message}`);
     process.exit(1);
   }
-  const providerInfo = describeProvider(providerConfig, process.env);
+  const localOnly = localOnlyRequested(process.argv.slice(2), process.env);
+  const providerInfo = describeProvider(providerConfig, process.env, { localOnly });
   createServer({
+    localOnly,
     providerInfo,
     policy: settings.policy,
     agents: settings.agents,
@@ -519,7 +525,7 @@ if (isMain) {
     githubToken: process.env.FACTORY_GITHUB_TOKEN || undefined,
     configFile,
     llmFactory: () => {
-      try { return createProvider(providerConfig, process.env); } catch (err) {
+      try { return createProvider(providerConfig, process.env, fetch, { localOnly }); } catch (err) {
         if (err instanceof ProviderConfigError) return null; // live mode stays off; the message names the variable
         throw err;
       }
@@ -528,7 +534,8 @@ if (isMain) {
     project,
     webDir: path.join(root, 'web'),
   }).listen(port, '127.0.0.1', () => {
-    if (settings.pullRequest.enabled) console.log(`Pull requests: on, for ${settings.pullRequest.repo} (${process.env.FACTORY_GITHUB_TOKEN ? 'token found' : 'FACTORY_GITHUB_TOKEN is NOT set, so runs will be refused'}). Nothing is merged automatically.`);
+    if (localOnly) console.log(`Local-only mode: on. Hosted providers and pull requests are refused${settings.pullRequest.enabled ? ' (pull requests in the settings are ignored)' : ''}.`);
+    else if (settings.pullRequest.enabled) console.log(`Pull requests: on, for ${settings.pullRequest.repo} (${process.env.FACTORY_GITHUB_TOKEN ? 'token found' : 'FACTORY_GITHUB_TOKEN is NOT set, so runs will be refused'}). Nothing is merged automatically.`);
     if (project) {
       console.log(`Project: ${project.dir}\n  tests run with: ${project.testCommand}\n  agents may write: ${project.writable.join(', ')}`);
       console.log('WARNING: live mode runs code written by a model, on this computer, with your user rights. Only use a project you can afford to break, on a computer with nothing private on it. See "Use your own project" in the README.');
