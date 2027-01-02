@@ -9,6 +9,7 @@ import { DEFAULT_POLICY, loadSettings, loadProviderConfig, writeSettings } from 
 import { DEFAULT_SETTINGS, DEFAULT_MODEL, validateSettings } from '../web/settings.js';
 import { merge, fix, compare, intake } from './agents.js';
 import { createSandbox, assertSafePath, checkBaseline } from './sandbox.js';
+import { writeBack, availableTargets, WriteBackError } from './writeback.js';
 import { sampleProject, isTestPath, loadProject, projectOptions, ProjectError } from './project.js';
 import { findConflicts } from './conflicts.js';
 import { openPullRequest } from './github.js';
@@ -89,6 +90,7 @@ export function createServer({ providerInfo: providerInfoIn, llmFactory, srcDir,
   // What the page may know about the provider: its name, model and capabilities, and the NAME of the key variable.
   const providerInfo = providerInfoIn ?? describeProvider(DEFAULT_PROVIDER, {});
   let agents = agentsIn ? validateSettings({ agents: agentsIn }).settings.agents : validateSettings({}).settings.agents;
+  let lastRun = null; // the latest run, kept after it ends: its approved changes can still be given back
   let active = null; // { closed, controller, gates: Map<lane, (approved:boolean)=>void> }
 
   // Starts every requirement at once. `tag` adds the lane index as `run` on each event (batch mode).
@@ -101,6 +103,7 @@ export function createServer({ providerInfo: providerInfoIn, llmFactory, srcDir,
     const llm = ownModel(llmIn);
     const run = { closed: false, controller: new AbortController(), gates: new Map(), questions: new Map(), asked: new Map(), changes: new Map(), conflicts: [], shipped: new Map(), lanes: new Map(), tag, t0: Date.now(), write: null, llm: null, requirements };
     active = run;
+    lastRun = run;
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
 
     // Disconnect (including the presenter's Reset): reject every waiting gate, cancel in-flight
@@ -309,6 +312,25 @@ export function createServer({ providerInfo: providerInfoIn, llmFactory, srcDir,
     sendJson(res, 200, { ok: true });
   }
 
+  // Gives an approved item back to the person's project: a patch to download, or (when the operator allows it) a new branch.
+  async function handleShip(req, res) {
+    if (!isJson(req)) return sendJson(res, 415, { error: 'Content-Type must be application/json' });
+    let body;
+    try { body = await readJson(req); } catch (err) { return sendJson(res, 400, { error: err.message }); }
+    const shipped = lastRun?.shipped;
+    let lane;
+    if (body.run === undefined) { if (shipped?.size === 1) lane = [...shipped.keys()][0]; } else if (Number.isInteger(body.run) && shipped?.has(body.run)) lane = body.run;
+    if (lane === undefined) return sendJson(res, 409, { error: 'No approved change to write back' });
+    if (typeof body.target !== 'string') return sendJson(res, 400, { error: 'target must be a string' });
+    try {
+      const result = await writeBack({ project, target: body.target, changes: shipped.get(lane).changes, title: lastRun.requirements[lane] ?? 'change', confirmed: body.confirm === true });
+      sendJson(res, 200, result);
+    } catch (err) {
+      if (err instanceof WriteBackError) return sendJson(res, 400, { error: err.message });
+      throw err;
+    }
+  }
+
   // Answers (or skips) the questions the clarifier asked. `answers` is one short text per question.
   async function handleAnswer(req, res) {
     if (!isJson(req)) return sendJson(res, 415, { error: 'Content-Type must be application/json' });
@@ -469,7 +491,7 @@ export function createServer({ providerInfo: providerInfoIn, llmFactory, srcDir,
   return http.createServer((req, res) => {
     const { pathname } = new URL(req.url, 'http://localhost');
     const route =
-      req.method === 'GET' && pathname === '/api/status' ? async () => sendJson(res, 200, { live: Boolean(llmFactory()), provider: { type: providerInfo.type, model: providerInfo.model, capabilities: providerInfo.capabilities, keyEnv: providerInfo.keyEnv, ready: Boolean(llmFactory()) }, project: project.summary(), policy, pullRequest: { ...pullRequest, ready: Boolean(githubToken) }, agents: Object.fromEntries(Object.entries(agents).map(([n, a]) => [n, { ...a, instructions: clip(a.instructions, 200) }])) })
+      req.method === 'GET' && pathname === '/api/status' ? async () => sendJson(res, 200, { live: Boolean(llmFactory()), provider: { type: providerInfo.type, model: providerInfo.model, capabilities: providerInfo.capabilities, keyEnv: providerInfo.keyEnv, ready: Boolean(llmFactory()) }, project: { ...project.summary(), targets: availableTargets(project) }, policy, pullRequest: { ...pullRequest, ready: Boolean(githubToken) }, agents: Object.fromEntries(Object.entries(agents).map(([n, a]) => [n, { ...a, instructions: clip(a.instructions, 200) }])) })
       : req.method === 'POST' && pathname === '/api/run' ? () => handleRun(req, res)
       : req.method === 'GET' && pathname === '/api/provider/models' ? () => handleProviderModels(res)
       : req.method === 'GET' && pathname === '/api/settings' ? async () => sendJson(res, 200, { settings: { policy, pullRequest, agents }, defaults: DEFAULT_SETTINGS, canEdit: Boolean(configFile) })
@@ -477,6 +499,7 @@ export function createServer({ providerInfo: providerInfoIn, llmFactory, srcDir,
       : req.method === 'POST' && pathname === '/api/intake' ? () => handleIntake(req, res)
       : req.method === 'POST' && pathname === '/api/batch' ? () => handleBatch(req, res)
       : req.method === 'POST' && pathname === '/api/approve' ? () => handleApprove(req, res)
+      : req.method === 'POST' && pathname === '/api/ship' ? () => handleShip(req, res)
       : req.method === 'POST' && pathname === '/api/answer' ? () => handleAnswer(req, res)
       : req.method === 'POST' && pathname === '/api/lane' ? () => handleLane(req, res)
       : req.method === 'POST' && pathname === '/api/resolve' ? () => handleResolve(req, res)
@@ -532,6 +555,7 @@ if (isMain) {
     if (project) {
       console.log(`Project: ${project.dir}\n  tests run with: ${project.testCommand}\n  agents may write: ${project.writable.join(', ')}`);
       if (project.depsDir) console.log(`  dependencies: ${project.depsDir} (${project.depsMode === 'copy' ? 'copied' : 'linked'} into each sandbox)`);
+      if (project.writeBack === 'branch') console.log('  approved changes can be written to a new git branch here (--write-back branch); the current branch and your files are never touched');
       if (project.passEnv?.length) console.log(`  environment variables passed to the tests (besides PATH and HOME): ${project.passEnv.join(', ')}`);
       checkBaseline(project.dir, project).then((b) => {
         console.log(b.ok ? `  baseline: the tests pass on the untouched copy (${b.passed} passed)` : `BASELINE FAILS: the tests already fail on the untouched copy of your project (${b.failed} failed), before any agent changed anything. Fix this first, or every run will fail. Output:\n${b.output.slice(-1500)}`);

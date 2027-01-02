@@ -107,6 +107,8 @@ let intro = null; // stage whose "Meet the team" card was clicked (only used whi
 let pinned = false; // the user clicked a chip: stop auto-following
 let abort = null;
 let recordedItems = null; // {title, text} for the scenario currently selected (reset when it changes)
+let shipTargets = []; // what the server can give an approved item back as: 'patch', and 'branch' when the operator allowed it
+const shipNotes = new Map(); // lane -> the last result or error text of a write-back
 let ownProject = null; // set from /api/status when the server was started on the operator's own project (live mode only)
 let armed = 'none'; // a failure the presenter armed for the next recorded run
 let injectedReject = null; // the item whose deploy approval will come back as "no"
@@ -586,7 +588,7 @@ function renderShipped() {
   $('shipped-items').innerHTML = sum.items.map((it) => {
     const ok = it.outcome === 'deployed' || it.outcome === 'merged';
     const label = batch.lanes[sum.items.indexOf(it)]?.revertOf !== undefined && it.outcome === 'deployed' ? t('out.rollbackShipped') : it.outcome ? outcomeLabel(it.outcome) : t('out.notFinished');
-    return `<li><span class="pill ${ok ? 'ok' : it.outcome ? 'stop' : 'wait'}">${esc(label)}</span> <strong>${esc(it.title)}</strong>${it.reason ? `<span class="why">${esc(it.reason)}</span>` : ''}${it.link ? `<span class="why"><a href="${esc(it.link)}" target="_blank" rel="noopener noreferrer">${esc(t('ship.reviewPr'))}<span class="sr-only">${esc(t('ship.newTab'))}</span></a></span>` : ''}</li>`;
+    return `<li><span class="pill ${ok ? 'ok' : it.outcome ? 'stop' : 'wait'}">${esc(label)}</span> <strong>${esc(it.title)}</strong>${it.reason ? `<span class="why">${esc(it.reason)}</span>` : ''}${it.link ? `<span class="why"><a href="${esc(it.link)}" target="_blank" rel="noopener noreferrer">${esc(t('ship.reviewPr'))}<span class="sr-only">${esc(t('ship.newTab'))}</span></a></span>` : ''}${shipButtons(sum.items.indexOf(it), it, ok)}</li>`;
   }).join('');
   const rb = rollbackRows(batch);
   $('rollbacks').hidden = rb.length === 0;
@@ -596,6 +598,40 @@ function renderShipped() {
   $('shipped-files').querySelector('tbody').innerHTML = sum.files.map((f) =>
     `<tr><th scope="row"><code>${esc(f.path)}</code></th><td>${f.items.map(esc).join(', ')}${f.shared ? ` <span class="pill note">${esc(t('ship.sharedFile'))}</span>` : ''}</td></tr>`).join('');
 }
+
+// Give an approved item back to the project (live runs only): a patch to download, or a new branch when the operator allowed it.
+function shipButtons(lane, it, ok) {
+  if (runMode !== 'live' || !ok || batch.lanes[lane]?.revertOf !== undefined || !shipTargets.length) return '';
+  const btn = (target, key) => `<button type="button" data-ship="${target}" data-lane="${lane}" aria-label="${esc(t(`${key}Label`, { title: it.title }))}">${esc(t(key))}</button>`;
+  const note = shipNotes.get(lane);
+  return `<span class="why ship-actions">${btn('patch', 'ship.patch')}${shipTargets.includes('branch') ? ` ${btn('branch', 'ship.branch')}` : ''}${note ? ` <span class="muted" data-ship-note>${esc(note)}</span>` : ''}</span>`;
+}
+
+async function shipItem(lane, target) {
+  if (target === 'branch' && !window.confirm(t('ship.confirmBranch'))) return;
+  const title = batch.lanes[lane]?.title ?? '';
+  let note;
+  try {
+    const res = await fetch('/api/ship', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ target, confirm: target === 'branch', ...(liveTagged ? { run: lane } : {}) }) });
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.error ?? res.statusText);
+    if (target === 'patch') {
+      const url = URL.createObjectURL(new Blob([body.patch], { type: 'text/x-diff' }));
+      const a = document.createElement('a');
+      a.href = url; a.download = body.filename; document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      note = t('ship.patchDone', { count: body.files.length });
+    } else note = t('ship.branchDone', { branch: body.branch });
+  } catch (err) { note = t('ship.failed', { message: err.message }); }
+  shipNotes.set(lane, note);
+  renderShipped();
+  announce(`${title}: ${note}`);
+  $('shipped-items').querySelector(`button[data-ship="${target}"][data-lane="${lane}"]`)?.focus();
+}
+$('shipped-items').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-ship]');
+  if (b) shipItem(Number(b.dataset.lane), b.dataset.ship);
+});
 
 const outcomeLabel = (o) => (['deployed', 'merged', 'rejected', 'failed', 'stopped'].includes(o) ? t(`out.${o}`) : o);
 function renderItemCosts() {
@@ -1282,6 +1318,8 @@ fetch('/api/status').then((r) => (r.ok ? r.json() : null)).then((s) => {
   if (s.policy) { policy = { ...DEFAULT_POLICY, ...s.policy }; }
   renderPolicy();
   render();
+  shipTargets = s.project?.targets ?? [];
+  renderShipped();
   if (s.project?.custom) {
     ownProject = s.project;
     applyMode();
