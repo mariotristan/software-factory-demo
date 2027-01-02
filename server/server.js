@@ -101,7 +101,10 @@ export function createServer({ providerInfo: providerInfoIn, llmFactory, srcDir,
 
   async function startRuns(res, llmIn, requirements, tag) {
     const llm = ownModel(llmIn);
-    const run = { closed: false, controller: new AbortController(), gates: new Map(), questions: new Map(), asked: new Map(), changes: new Map(), conflicts: [], shipped: new Map(), lanes: new Map(), tag, t0: Date.now(), write: null, llm: null, requirements };
+    const run = { closed: false, controller: new AbortController(), gates: new Map(), questions: new Map(), asked: new Map(), changes: new Map(), conflicts: [], shipped: new Map(), lanes: new Map(), tag, t0: Date.now(), write: null, llm: null, requirements,
+      kinds: new Map(), // lane -> the kind of gate it waits at ('approval' or 'budget'), with its numbers for a budget gate
+      // Spending caps in US dollars at the illustrative prices, for this run only: raising one changes this copy, not the settings.
+      budget: { limits: { perRequest: policy.budgetPerRequest ?? null, perRun: policy.budgetPerRun ?? null }, run: { spent: 0 } } };
     active = run;
     lastRun = run;
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
@@ -164,12 +167,13 @@ export function createServer({ providerInfo: providerInfoIn, llmFactory, srcDir,
         for (const entry of run.shipped.values()) Object.assign(baseline, entry.changes);
         lane.builtOn = new Set(run.shipped.keys());
         const laneSignal = AbortSignal.any([run.controller.signal, lane.controller.signal]);
-        const laneLlm = { id: guardedLlm.id, defaultModel: guardedLlm.defaultModel, complete: (system, user, opts) => guardedLlm.complete(system, user, { ...opts, signal: laneSignal }) };
+        const laneLlm = { id: guardedLlm.id, capabilities: guardedLlm.capabilities, defaultModel: guardedLlm.defaultModel, complete: (system, user, opts) => guardedLlm.complete(system, user, { ...opts, signal: laneSignal }) };
         try { await runPipeline({
         policy,
         agents,
         deliver: deliverFor(),
         baseline,
+        budget: run.budget.limits.perRequest !== null || run.budget.limits.perRun !== null ? run.budget : undefined,
         llm: laneLlm,
         requirement,
         srcDir,
@@ -184,10 +188,12 @@ export function createServer({ providerInfo: providerInfoIn, llmFactory, srcDir,
         },
         onPlan: requirements.length > 1 ? onPlan(i) : undefined,
         emit: (e) => { if (e.type === 'end') lane.ended = true; write(tag ? { ...e, run: i } : e); },
-        waitForApproval: ({ changes, originals, clean } = {}) => (run.closed
+        waitForApproval: ({ changes, originals, clean, kind = 'approval', budget } = {}) => (run.closed
           ? Promise.resolve(false)
           : new Promise((resolve) => {
             run.gates.set(i, resolve);
+            run.kinds.set(i, { kind, budget });
+            if (kind !== 'approval') return; // only an approval has changes to compare, and only an approval can ship by itself
             run.changes.set(i, { changes: changes ?? {}, originals: originals ?? {} });
             announceConflicts(run);
             // Auto policy: a clean item ships by itself, unless it clashes with other work (a person decides that).
@@ -294,6 +300,20 @@ export function createServer({ providerInfo: providerInfoIn, llmFactory, srcDir,
       lane = body.run;
     }
     if (lane === undefined) return sendJson(res, 409, { error: 'No approval is waiting' });
+    const gate = active.kinds.get(lane) ?? { kind: 'approval' };
+    if (gate.kind === 'budget') { // continue (approved), raise the cap for this run (approved with raiseCap) or stop (not approved)
+      let answer = body.approved === true;
+      if (answer && body.raiseCap !== undefined) {
+        const cap = body.raiseCap;
+        if (typeof cap !== 'number' || !Number.isFinite(cap) || cap <= gate.budget.cap || cap > 100000) return sendJson(res, 400, { error: `raiseCap must be an amount in US dollars above the current cap of ${gate.budget.cap}, up to 100000.` });
+        answer = { approved: true, cap };
+      }
+      const resolveBudget = gates.get(lane);
+      gates.delete(lane);
+      active.kinds.delete(lane);
+      resolveBudget(answer);
+      return sendJson(res, 200, { ok: true });
+    }
     if (body.approved === true && isBlocked(active, lane)) {
       return sendJson(res, 409, { error: 'This change conflicts with another one waiting for approval. Resolve the conflict first.' });
     }

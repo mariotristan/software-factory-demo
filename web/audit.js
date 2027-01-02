@@ -1,6 +1,7 @@
 import { changedFiles } from './summary.js';
 import { describePolicy } from './policy.js';
 import { t } from './i18n.js';
+import { gateAuditRow } from './gates.js';
 import { usageOfEvents, formatUsd } from './metrics.js';
 
 const agent = (stage) => (['requirement', 'planner', 'coder', 'tester', 'security', 'deployer'].includes(stage) ? t(`agent.long.${stage}`) : t('agent.factory'));
@@ -27,9 +28,8 @@ function laneRows(title, events) {
         add(e, agent(e.stage), list.length ? `${t(list.length === 1 ? 'audit.findings.one' : 'audit.findings.other', { count: list.length })}${high ? t('audit.findings.high', { high }) : ''}` : t('audit.findings.none'));
       }
     } else if (e.type === 'gate') {
-      if (e.status === 'waiting') add(e, t('agent.factory'), `${t('audit.waiting')}${e.approvals ? t('audit.approvalOf', { have: e.approvals.have + 1, need: e.approvals.need }) : ''}`);
-      else if (e.status === 'approved') add(e, t('agent.person'), t('audit.approved'));
-      else if (e.status === 'rejected') add(e, t('agent.person'), t('audit.rejected'));
+      const row = gateAuditRow(e, formatUsd, { agentFactory: t('agent.factory'), agentPerson: t('agent.person') });
+      if (row) add(e, row.actor, row.action);
       else if (e.status === 'merged') add(e, t('agent.factory'), t('audit.gateMerged'));
     } else if (e.type === 'clarify') {
       if (e.status === 'asking') add(e, t('agent.clarifier'), t(e.questions.length === 1 ? 'audit.asked.one' : 'audit.asked.other', { count: e.questions.length, questions: e.questions.join(' ') }));

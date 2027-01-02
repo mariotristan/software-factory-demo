@@ -1,6 +1,7 @@
 import { laneActiveMs, corrections, reduce, initialState } from './state.js';
 import { MODELS } from './settings.js';
 import { t } from './i18n.js';
+import { formatUsd } from './money.js';
 
 // Illustrative rates in US dollars per million tokens. They are an assumption, not a quote:
 // replace them with the rates on your own contract for the models in MODELS (web/settings.js).
@@ -10,7 +11,7 @@ export const PRICES = { input: 3, output: 15 };
 // viewer can change on the Results tab.
 export const DEFAULT_MANUAL_MINUTES = 180;
 
-export const formatUsd = (v) => (v === null || v === undefined ? '—' : `$${v < 0.1 ? v.toFixed(3) : v.toFixed(2)}`);
+export { formatUsd };
 
 // True when every call in the usage was local (no per-token price), and when some were.
 export const isLocalOnly = (usage) => Boolean(usage?.local?.calls) && usage.local.calls >= usage.calls;

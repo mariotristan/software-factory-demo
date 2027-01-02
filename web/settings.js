@@ -1,6 +1,6 @@
 // The factory's settings: the rules (see policy.js) plus one block per agent. The server and the Settings tab
 // both validate with this module, so they cannot disagree.
-import { DEFAULT_POLICY } from './policy.js';
+import { DEFAULT_POLICY, validCap, CAP_MESSAGE } from './policy.js';
 import { t } from './i18n.js';
 
 export const AGENT_NAMES = ['planner', 'coder', 'fixer', 'securityFixer', 'merger', 'comparer', 'reviewer', 'intake', 'clarifier'];
@@ -56,6 +56,8 @@ export function validateSettings(input) {
   take('securityBlocksOn', (v) => ['high', 'medium'].includes(v), 'securityBlocksOn must be "high" or "medium".');
   take('approvals', (v) => [1, 2, 'auto'].includes(v), 'approvals must be 1, 2 or "auto".');
   take('maxParallel', (v) => intIn(v, 1, 4), 'maxParallel must be a whole number from 1 to 4.');
+  take('budgetPerRequest', validCap, CAP_MESSAGE('budgetPerRequest'));
+  take('budgetPerRun', validCap, CAP_MESSAGE('budgetPerRun'));
 
   if (input.pullRequest !== undefined) {
     if (!isObject(input.pullRequest)) bad('pullRequest', '"pullRequest" must be an object with enabled, repo and base.');

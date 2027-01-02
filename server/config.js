@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync, renameSync, unlinkSync } from 'node:fs';
 import { validateSettings, toConfig } from '../web/settings.js';
 import { findSecrets } from '../web/export.js';
-import { DEFAULT_POLICY } from '../web/policy.js';
+import { DEFAULT_POLICY, validCap, CAP_MESSAGE } from '../web/policy.js';
 import { validateProviderConfig } from './providers/index.js';
 
 export { DEFAULT_POLICY };
@@ -21,6 +21,7 @@ export function validatePolicy(cfg) {
   if (!['high', 'medium'].includes(p.securityBlocksOn)) throw new Error('securityBlocksOn must be "high" or "medium".');
   if (![1, 2, 'auto'].includes(p.approvals)) throw new Error('approvals must be 1, 2 or "auto".');
   if (!intIn(p.maxParallel, 1, 4)) throw new Error('maxParallel must be a whole number from 1 to 4.');
+  for (const key of ['budgetPerRequest', 'budgetPerRun']) if (!validCap(p[key])) throw new Error(CAP_MESSAGE(key));
   return p;
 }
 

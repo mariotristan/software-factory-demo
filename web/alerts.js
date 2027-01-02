@@ -1,4 +1,5 @@
 import { t } from './i18n.js';
+import { gateKindOf, gateText } from './gates.js';
 
 // Sounds and notifications. The mapping functions are pure (tested); the player and notifier touch the browser.
 
@@ -20,7 +21,8 @@ export function cueFor(e) {
 export function notificationFor(e, title) {
   if (!e || typeof e !== 'object') return null;
   if (e.type === 'gate' && e.status === 'waiting') {
-    return { title: t('alerts.approval.title'), body: t('alerts.approval.body', { title }) };
+    const kind = gateKindOf(e);
+    return { title: gateText(kind, 'notifyTitle'), body: gateText(kind, 'notifyBody', { title }) };
   }
   if (e.type === 'clarify' && e.status === 'asking') return { title: t('alerts.question.title'), body: t('alerts.question.body', { title }) };
   if (e.type === 'conflict' && e.status === 'found') {
@@ -37,7 +39,7 @@ export function notificationFor(e, title) {
 // Short sentences for the page's live region (screen readers). Only the moments that need attention.
 export function announcementFor(e, title) {
   if (!e || typeof e !== 'object') return null;
-  if (e.type === 'gate' && e.status === 'waiting') return t('say.needsApproval', { title });
+  if (e.type === 'gate' && e.status === 'waiting') return gateText(gateKindOf(e), 'say', { title });
   if (e.type === 'clarify' && e.status === 'asking') return t('say.hasQuestion', { title });
   if (e.type === 'end') {
     const key = {

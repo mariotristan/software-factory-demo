@@ -53,6 +53,9 @@ The rules live in an optional `factory.config.json` next to `package.json` (copy
 | `securityBlocksOn` | `"high"` or `"medium"` | `high`: a serious finding stops the item and a medium one goes back to the coder once. `medium`: any medium finding stops it. |
 | `approvals` | `1`, `2` or `"auto"` | One approval, two separate approvals, or automatic when the checks pass with no findings (items that clash with other work still wait for a person). |
 | `maxParallel` | 1 to 4 | How many items work at once; the others wait for a free slot. |
+| `budgetPerRequest`, `budgetPerRun` | an amount in US dollars above 0, or `null` (the default) for no cap | A spending cap for one item and for the whole run. Before a model call that would take the spend past a cap, the item pauses at a **budget gate** showing the spend so far and an estimate of what is left. You can continue (no further question about that cap for the item), raise the cap for this run (`POST /api/approve {approved: true, raiseCap: 1.5}`), or stop the item. Prices are illustrative, and local-model calls count as free. Results, the audit trail and the scrubber record the pause and what was decided. |
+
+Gates are typed: a gate event carries a `kind` (`approval` for the deploy gate, `budget` for a spending pause). A new kind is one entry in `web/gates.js` plus its texts in `web/i18n/*.json`; the lane status, board, queue, audit trail, scrubber, narrator and alerts read the kind from there.
 
 The page explains the active rules in "The rules this factory follows" (recorded runs show the defaults). Not configurable yet: the list of stages itself. Adding or removing a stage also needs an avatar, a caption and test hooks, so it is a follow-up on issue #17.
 
