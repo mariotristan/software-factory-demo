@@ -84,6 +84,8 @@ export function validateDepsDir(p) {
 }
 
 export const DEPS_MODES = ['link', 'copy'];
+// What a person may do with an approved change: a patch to download always; a new branch only when the operator allows it.
+export const WRITE_BACK = ['patch', 'branch'];
 
 // ---------- the test command: split into words, never run through a shell ----------
 
@@ -252,19 +254,20 @@ export async function buildContext(scan, { keyFiles = [], writable = DEFAULT_WRI
 // The sample orders API: the behavior this demo always had.
 export function sampleProject(dir) {
   return {
-    custom: false, dir, name: 'sample-app', testCommand: DEFAULT_TEST_COMMAND, argv: null, writable: DEFAULT_WRITABLE, keyFiles: ['src/orders.js'], moduleShim: true, depsDir: null, depsMode: 'link', passEnv: [],
+    custom: false, dir, name: 'sample-app', testCommand: DEFAULT_TEST_COMMAND, argv: null, writable: DEFAULT_WRITABLE, keyFiles: ['src/orders.js'], moduleShim: true, depsDir: null, depsMode: 'link', passEnv: [], writeBack: 'patch',
     async context(baseline = {}) { return baseline['src/orders.js'] ?? readFile(path.join(dir, 'src/orders.js'), 'utf8'); },
-    summary() { return { name: this.name, custom: false, testCommand: this.testCommand, writable: this.writable }; },
+    summary() { return { name: this.name, custom: false, testCommand: this.testCommand, writable: this.writable, writeBack: this.writeBack }; },
   };
 }
 
-export async function loadProject({ dir, testCommand, writable = DEFAULT_WRITABLE, keyFiles = [], deps, depsMode = 'link', passEnv = [], limits = LIMITS }) {
+export async function loadProject({ dir, testCommand, writable = DEFAULT_WRITABLE, keyFiles = [], deps, depsMode = 'link', passEnv = [], writeBack = 'patch', limits = LIMITS }) {
   if (typeof dir !== 'string' || !dir) throw new ProjectError('The project folder is missing.');
   const argv = parseCommand(testCommand ?? '');
   const allow = validateWritable(writable);
   if (!Array.isArray(keyFiles) || keyFiles.length > 8) throw new ProjectError('keyFiles must be a list of up to 8 files.');
   const keys = keyFiles.map((k) => checkRelative(k, 'A key file'));
   if (!DEPS_MODES.includes(depsMode)) throw new ProjectError(`The dependency mode must be one of: ${DEPS_MODES.join(', ')}.`);
+  if (!WRITE_BACK.includes(writeBack)) throw new ProjectError(`--write-back must be one of: ${WRITE_BACK.join(', ')}.`);
   const env = validatePassEnv(passEnv);
   const depsDir = deps ? validateDepsDir(deps) : null;
   if (depsDir && allow.some((w) => (w.endsWith('/') ? `${depsDir}/`.startsWith(w) || w.startsWith(`${depsDir}/`) : w === depsDir || w.startsWith(`${depsDir}/`)))) {
@@ -279,15 +282,15 @@ export async function loadProject({ dir, testCommand, writable = DEFAULT_WRITABL
   }
   return {
     custom: true, dir: scan.root, name: path.basename(scan.root), testCommand: testCommand.trim(), argv, writable: allow, keyFiles: keys, moduleShim: false, limits,
-    depsDir, depsMode, passEnv: env,
+    depsDir, depsMode, passEnv: env, writeBack,
     context: async (baseline = {}) => buildContext(await scanProject(scan.root, limits, skip), { keyFiles: keys, writable: allow, baseline, limits }),
-    summary() { return { name: this.name, custom: true, testCommand: this.testCommand, writable: this.writable, files: scan.files.length, ...(depsDir ? { deps: depsDir, depsMode } : {}), ...(env.length ? { passEnv: env } : {}) }; },
+    summary() { return { name: this.name, custom: true, testCommand: this.testCommand, writable: this.writable, writeBack, files: scan.files.length, ...(depsDir ? { deps: depsDir, depsMode } : {}), ...(env.length ? { passEnv: env } : {}) }; },
   };
 }
 
 // ---------- start-up options: flags, then an optional factory.project.json next to the server ----------
 
-const FLAGS = { '--app': 'app', '--test-command': 'testCommand', '--writable': 'writable', '--key-files': 'keyFiles', '--deps': 'deps', '--deps-mode': 'depsMode', '--pass-env': 'passEnv' };
+const FLAGS = { '--app': 'app', '--test-command': 'testCommand', '--writable': 'writable', '--key-files': 'keyFiles', '--deps': 'deps', '--deps-mode': 'depsMode', '--pass-env': 'passEnv', '--write-back': 'writeBack' };
 
 export function parseCliArgs(argv) {
   const out = {};
@@ -315,9 +318,9 @@ export function projectOptions({ argv = [], file, cwd = process.cwd() } = {}) {
   if (flags.app) flags.app = path.resolve(cwd, flags.app);
   const merged = { ...given, ...flags };
   if (!merged.app) {
-    if (merged.testCommand || merged.writable || merged.keyFiles || merged.deps || merged.depsMode || merged.passEnv) throw new ProjectError('--test-command, --writable, --key-files, --deps, --deps-mode and --pass-env only apply together with --app <folder>.');
+    if (merged.testCommand || merged.writable || merged.keyFiles || merged.deps || merged.depsMode || merged.passEnv || merged.writeBack) throw new ProjectError('--test-command, --writable, --key-files, --deps, --deps-mode, --pass-env and --write-back only apply together with --app <folder>.');
     return null;
   }
   if (!merged.testCommand) throw new ProjectError('--app needs --test-command too, for example --test-command "pytest -q". The factory does not guess how to run your tests.');
-  return { dir: merged.app, testCommand: merged.testCommand, ...(merged.writable ? { writable: merged.writable } : {}), ...(merged.keyFiles ? { keyFiles: merged.keyFiles } : {}), ...(merged.deps ? { deps: merged.deps } : {}), ...(merged.depsMode ? { depsMode: merged.depsMode } : {}), ...(merged.passEnv ? { passEnv: merged.passEnv } : {}) };
+  return { dir: merged.app, testCommand: merged.testCommand, ...(merged.writable ? { writable: merged.writable } : {}), ...(merged.keyFiles ? { keyFiles: merged.keyFiles } : {}), ...(merged.deps ? { deps: merged.deps } : {}), ...(merged.depsMode ? { depsMode: merged.depsMode } : {}), ...(merged.passEnv ? { passEnv: merged.passEnv } : {}), ...(merged.writeBack ? { writeBack: merged.writeBack } : {}) };
 }

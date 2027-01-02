@@ -138,7 +138,7 @@ test('loadProject validates the command, the allow-list and the key files, and d
   const p = await loadProject({ dir, testCommand: 'python3 -m unittest discover -s tests', writable: ['calc.py', 'tests/'], keyFiles: ['calc.py'] });
   assert.equal(p.custom, true);
   assert.deepEqual(p.argv, ['python3', '-m', 'unittest', 'discover', '-s', 'tests']);
-  assert.deepEqual(p.summary(), { name: path.basename(p.dir), custom: true, testCommand: 'python3 -m unittest discover -s tests', writable: ['calc.py', 'tests/'], files: 2 });
+  assert.deepEqual(p.summary(), { name: path.basename(p.dir), custom: true, testCommand: 'python3 -m unittest discover -s tests', writable: ['calc.py', 'tests/'], writeBack: 'patch', files: 2 });
   assert.match(await p.context({ 'calc.py': 'NEWER' }), /--- calc\.py\nNEWER/);
   await assert.rejects(loadProject({ dir, testCommand: '' }), ProjectError);
   await assert.rejects(loadProject({ dir, testCommand: 'x', writable: ['../x/'] }), ProjectError);
