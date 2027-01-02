@@ -154,7 +154,7 @@ export function initSettings({ announce = () => {}, onSettings = () => {}, saveF
     const path = el.dataset.path;
     const f = fieldMeta().find((x) => x.path === path);
     if (f.kind === 'check') return el.checked;
-    if (f.kind === 'number') return el.value === '' ? NaN : Number(el.value);
+    if (f.kind === 'number') return el.value === '' ? (f.nullable ? null : NaN) : Number(el.value); // an empty cap means no cap
     if (path === 'approvals') return el.value === 'auto' ? 'auto' : Number(el.value);
     return el.value;
   }

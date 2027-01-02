@@ -4,6 +4,7 @@
 import { boardOf, durationText, moves } from './board.js';
 import { costText } from './metrics.js';
 import { t, localeTag } from './i18n.js';
+import { gateText } from './gates.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 // Moves into these columns are already announced by the alerts (needs approval, shipped, stopped).
@@ -12,9 +13,11 @@ const ANNOUNCED_ELSEWHERE = new Set(['approval', 'shipped', 'stopped', 'request'
 function cardHtml(c, blocked) {
   const meta = [t('board.time', { time: durationText(c.ms) })];
   if (c.tokens > 0) meta.push(t('board.tokens', { tokens: c.tokens.toLocaleString(localeTag()), cost: costText(c.costUsd, c.priceUnknown, c.local) }));
+  // An approval has Approve and Reject; any other kind of gate names its own two buttons (gates.js).
+  const kind = c.gateKind && c.gateKind !== 'approval' ? c.gateKind : null;
   const approve = c.canDecide
-    ? `<button type="button" class="primary" data-act="approve" data-lane="${c.index}" ${blocked ? 'disabled' : ''} aria-label="${esc(t('board.approveLabel', { title: c.title }))}">${esc(t('queue.approve'))}</button>
-       <button type="button" data-act="reject" data-lane="${c.index}" aria-label="${esc(t('board.rejectLabel', { title: c.title }))}">${esc(t('queue.reject'))}</button>` : '';
+    ? `<button type="button" class="primary" data-act="approve" data-lane="${c.index}" ${blocked ? 'disabled' : ''} aria-label="${esc(kind ? gateText(kind, 'yesLabel', { title: c.title }) : t('board.approveLabel', { title: c.title }))}">${esc(kind ? gateText(kind, 'yes') : t('queue.approve'))}</button>
+       <button type="button" data-act="reject" data-lane="${c.index}" aria-label="${esc(kind ? gateText(kind, 'noLabel', { title: c.title }) : t('board.rejectLabel', { title: c.title }))}">${esc(kind ? gateText(kind, 'no') : t('queue.reject'))}</button>` : '';
   return `<li class="board-card${c.needsYou ? ' needs-you' : ''}" data-lane="${c.index}" data-column="${c.column}">
     <h4 class="board-title">${esc(c.title)}</h4>
     <span class="board-status" data-tone="${c.status.tone}">${esc(c.status.label)}</span>

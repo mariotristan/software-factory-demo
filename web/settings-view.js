@@ -43,6 +43,8 @@ export const RULES = [
   field({ path: 'securityBlocksOn', kind: 'select' }, 'sv.rule.securityBlocksOn', { options: ['high', 'medium'] }),
   field({ path: 'approvals', kind: 'select' }, 'sv.rule.approvals', { options: ['1', '2', 'auto'] }),
   field({ path: 'maxParallel', kind: 'number', min: 1, max: 4 }, 'sv.rule.maxParallel'),
+  field({ path: 'budgetPerRequest', kind: 'number', min: 0.01, max: 100000, step: 0.01, nullable: true }, 'sv.rule.budgetPerRequest'),
+  field({ path: 'budgetPerRun', kind: 'number', min: 0.01, max: 100000, step: 0.01, nullable: true }, 'sv.rule.budgetPerRun'),
 ];
 
 export const PULL_REQUEST = [
@@ -103,6 +105,7 @@ export function formatValue(field, value) {
   if (field.kind === 'select') return field.options.find(([v]) => String(v) === String(value))?.[1] ?? String(value);
   if (field.kind === 'text') return value ? STRINGS.instructionsSet(String(value).length) : STRINGS.empty;
   if (typeof value === 'number' && Number.isNaN(value)) return STRINGS.empty;
+  if (field.nullable && value === null) return STRINGS.unset;
   return value === '' || value == null ? STRINGS.empty : String(value);
 }
 

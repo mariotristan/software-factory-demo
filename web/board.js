@@ -64,7 +64,8 @@ export function cardOf(lane, index) {
     column,
     status, // { label, tone }: the same words and tone as the lane
     needsYou: status.tone === 'attention',
-    canDecide: decidable, // Approve and Reject are offered
+    gateKind: decidable ? state.gateKind ?? 'approval' : null,
+    canDecide: decidable, // the gate's two buttons are offered (Approve and Reject, or Continue and Stop for a budget gate)
     asking: state.clarify?.status === 'asking' && !state.outcome,
     ms: Math.max(0, lastAt - enteredAt),
     tokens,

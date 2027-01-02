@@ -1,3 +1,5 @@
+import { gateKindOf } from './gates.js';
+
 export const STAGE_IDS = ['requirement', 'planner', 'coder', 'tester', 'security', 'deployer'];
 
 const emptyStage = () => ({ status: 'idle', logs: [], outputs: [] });
@@ -6,6 +8,8 @@ export function initialState() {
   return {
     stages: Object.fromEntries(STAGE_IDS.map((id) => [id, emptyStage()])),
     gate: 'none',
+    gateKind: null, // what the latest gate event was for: 'approval', 'budget', ... (see gates.js)
+    gateInfo: null, // the numbers a waiting gate shows (a budget gate: scope, cap, spent, estimateLeft)
     approvals: null,
     metrics: null,
     outcome: null,
@@ -31,7 +35,9 @@ export function reduce(state, e) {
     case 'output':
       return withStage(state, e.stage, (s) => ({ outputs: [...s.outputs, { kind: e.kind, content: e.content }] }));
     case 'gate': {
-      const next = { ...state, gate: e.status, approvals: e.status === 'waiting' && e.approvals ? { have: e.approvals.have, need: e.approvals.need } : null };
+      const waiting = e.status === 'waiting';
+      const info = waiting && e.budget && typeof e.budget === 'object' ? { ...e.budget } : null;
+      const next = { ...state, gate: e.status, gateKind: gateKindOf(e), gateInfo: info, approvals: waiting && e.approvals ? { have: e.approvals.have, need: e.approvals.need } : null };
       return e.status === 'waiting' ? withStage(next, e.stage, () => ({ status: 'waiting' })) : next;
     }
     case 'metrics':
@@ -115,7 +121,7 @@ function reduceConflict(batch, e) {
 
 // Lanes that may not be approved yet: both sides of an open conflict still waiting at the gate.
 export function blockedLanes(batch) {
-  const waiting = (i) => batch.lanes[i].state.gate === 'waiting' && !batch.lanes[i].state.outcome;
+  const waiting = (i) => batch.lanes[i].state.gate === 'waiting' && batch.lanes[i].state.gateKind === 'approval' && !batch.lanes[i].state.outcome; // only an approval waits on a conflict
   const out = new Set();
   for (const c of batch.conflicts ?? []) {
     if (c.status !== 'open' && c.status !== 'merging') continue;
