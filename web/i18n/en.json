@@ -213,6 +213,7 @@
  "notify.on": "Notifications are on. You will get one when an item needs your approval or finishes while you are in another window or tab.",
  "notify.sampleTitle": "Notifications are on",
  "notify.sampleBody": "This is how an approval request will look.",
+ "lo.note": "Local-only mode is on. This server refuses hosted model providers and pull requests, and sends its model calls only to this computer. Code the model writes is not network-restricted.",
  "live.titleLocal": "Live mode runs locally",
  "live.titleReady": "Real agents, real tests",
  "live.titleNoKey": "Needs ANTHROPIC_API_KEY on the server",

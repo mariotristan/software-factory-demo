@@ -213,6 +213,7 @@
  "notify.on": "Las notificaciones están activadas. Recibirás una cuando un elemento necesite tu aprobación o termine mientras estás en otra ventana o pestaña.",
  "notify.sampleTitle": "Las notificaciones están activadas",
  "notify.sampleBody": "Así se verá una solicitud de aprobación.",
+ "lo.note": "El modo solo local está activado. Este servidor rechaza los proveedores de modelos alojados y las pull requests, y envía sus llamadas al modelo únicamente a este equipo. El código que escribe el modelo no tiene restricciones de red.",
  "live.titleLocal": "El modo en vivo se ejecuta en local",
  "live.titleReady": "Agentes reales, pruebas reales",
  "live.titleNoKey": "Necesita ANTHROPIC_API_KEY en el servidor",

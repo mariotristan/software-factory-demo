@@ -202,6 +202,12 @@ npm start
 
 If the key is missing, the Live option explains what to do and Recorded keeps working.
 
+### Local-only mode
+
+Start the server with `npm start -- --local-only` (or set `FACTORY_LOCAL_ONLY=1`) and use the `ollama` provider. In this mode the server ignores `ANTHROPIC_API_KEY` and every other hosted credential, refuses any provider that is not local (Anthropic, Bedrock, Azure OpenAI, OpenAI-compatible) with a clear message instead of falling back to it, turns pull request output off whatever the settings say (`FACTORY_GITHUB_TOKEN` is ignored and the Settings tab cannot switch it on), and checks every model request against a loopback-only rule (`127.0.0.1`, `localhost`, `[::1]`). If the local model fails, the run fails; it never tries a hosted provider. The page shows a notice while the mode is on.
+
+What is proven: `server/test/local-only.test.js` runs a full pipeline with a fake fetch that records every URL, with hosted keys and pull requests switched on, and fails on any non-loopback URL; it also checks that each hosted provider is refused without any request being made. What is not proven: that your browser loads nothing from outside, that Ollama itself never downloads anything, and that code the model writes cannot use the network (live mode is not container isolation, see #6).
+
 ### Model providers
 
 The server talks to the model through a provider (`server/providers/`). Anthropic is the default, so nothing changes unless you add a `provider` block to `factory.config.json`:
