@@ -2,7 +2,7 @@ import { apiError, unreadableReply, capabilities, ProviderConfigError } from './
 
 // A model running on this computer through Ollama's native /api/chat. Calls never leave the machine, and there is no key.
 // jsonMode is true: the provider asks Ollama for JSON-only output when the prompt demands a JSON object.
-export const OLLAMA_CAPABILITIES = capabilities({ replyFormat: 'json', jsonMode: true, local: true });
+export const OLLAMA_CAPABILITIES = capabilities({ replyFormat: 'blocks', jsonMode: true, local: true });
 export const DEFAULT_NUM_CTX = 8192; // set explicitly: a too-small context silently cuts off a prompt that holds a whole file
 export const NUM_CTX_RANGE = [2048, 131072];
 const DEFAULT_TIMEOUT_MS = 600000; // local models can be slow, but not forever

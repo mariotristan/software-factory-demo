@@ -26,7 +26,8 @@ function recordingFetch(replies = [], { fail = false } = {}) {
 
 const happyReplies = () => [
   '1. add tests',
-  JSON.stringify({ files: [{ path: 'test/d.test.js', content: "import { test } from 'node:test'; test('d', () => {});" }] }),
+  // Ollama asks code-writing agents for file blocks (#52), so the fake coder answers in that format.
+  "=== FILE: test/d.test.js ===\nimport { test } from 'node:test'; test('d', () => {});\n=== END FILE ===",
   JSON.stringify({ findings: [] }),
 ];
 

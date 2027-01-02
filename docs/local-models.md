@@ -66,6 +66,8 @@ I tried a **file-block reply format** (`=== FILE: path ===` … `=== END FILE ==
 
 So the block format removes cause 1 (and is why `gemma3:4b`, the smallest model, went from 0 to 2 of 3), but cause 2 remains, and the qwen fixers did not repair it even though the error was in the output they were given. A better format is necessary, and not sufficient.
 
+**Now in the product (#52).** A provider's `replyFormat` capability chooses how the coder, fixer, security fixer and merger reply. Ollama uses `blocks`; every other provider keeps `json`, so hosted prompts are unchanged. The parser is `server/file-blocks.js`: markers must be alone on their line, a block ends at the last `=== END FILE ===` line before the next header (so code that contains the marker stays whole), one markdown fence around a file is removed, and paths go through the same `assertSafePath` check as before. The block prompts also state the `node:test` imports firmly. The one retry from #53 works for both formats. The table above comes from the prototype; it has not been re-run with the shipped prompts (that needs a local Ollama machine: `node server/bench/blocks.mjs <model>`).
+
 **Smallest model that passes:** none of the four, for the coder and fixer. For the reviewer, comparer, planner and intake, all four were fine, including the 4B one.
 
 **One more finding:** the clarifier (#47) asks questions about clear requests on every small model (only 2 of 4 right on three of them). It needs a stricter prompt or a "when in doubt, do not ask" rule before it is used with a local model.

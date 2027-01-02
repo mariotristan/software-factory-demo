@@ -61,7 +61,8 @@ export async function runPipeline({ llm: model, requirement, srcDir, project: pr
       await budgetGate(trip);
     }
   };
-  const llm = { complete: async (system, user, opts) => { await guard(); return model.complete(system, user, { ...opts, ...(opts?.model === DEFAULT_MODEL && model.defaultModel ? { model: model.defaultModel } : {}), onUsage: (u) => send({ type: 'usage', stage: current, model: modelFor(opts), ...(model.id ? { provider: model.id } : {}), ...(model.capabilities?.local === true ? { local: true } : {}), ...u }) }); },
+  const llm = { replyFormat: model.capabilities?.replyFormat, // how the code-writing agents are asked to reply
+    complete: async (system, user, opts) => { await guard(); return model.complete(system, user, { ...opts, ...(opts?.model === DEFAULT_MODEL && model.defaultModel ? { model: model.defaultModel } : {}), onUsage: (u) => send({ type: 'usage', stage: current, model: modelFor(opts), ...(model.id ? { provider: model.id } : {}), ...(model.capabilities?.local === true ? { local: true } : {}), ...u }) }); },
     // An agent whose reply did not parse is asked once more; say so in the log of the stage that asked.
     onRetry: ({ what, problem }) => send({ type: 'log', stage: current, text: `${what}'s reply could not be used (${problem.replace(/\.$/, '')}). Asking once more.` }) };
   let sandbox;
